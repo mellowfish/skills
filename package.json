@@ -1,0 +1,44 @@
+{
+  "name": "skills",
+  "version": "0.0.0",
+  "private": true,
+  "description": "AI agent skills, plugins and small tools.",
+  "license": "MIT-0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "lint:links": "tsx bin/check-ai-links.ts .ai planning",
+    "format": "npm run format:code && npm run format:md",
+    "format:check": "npm run format:code:check && npm run format:md:check",
+    "format:code": "prettier --write \"**/*.ts\"",
+    "format:code:check": "prettier --check \"**/*.ts\"",
+    "format:md": "textlint --fix \"**/*.md\" && remark --ignore-path .remarkignore . --ext md --quiet --output",
+    "format:md:check": "textlint \"**/*.md\" && tsx bin/check-md-format.ts --ignore-path .remarkignore . --ext md --quiet",
+    "test": "vitest run --passWithNoTests",
+    "test:watch": "vitest",
+    "validate": "npm run format && npm run lint && npm run lint:links && npm run typecheck && npm run test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@trivago/prettier-plugin-sort-imports": "^5.2.2",
+    "@types/node": "^24.19.5",
+    "@typescript-eslint/eslint-plugin": "^8.75.0",
+    "@typescript-eslint/parser": "^8.75.0",
+    "eslint": "^9.39.5",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "remark-cli": "^12.0.1",
+    "remark-frontmatter": "^5.0.0",
+    "remark-gfm": "^4.0.1",
+    "textlint": "^15.8.0",
+    "textlint-rule-one-sentence-per-line": "^2.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}

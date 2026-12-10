@@ -1,0 +1,10 @@
+# Per-developer, gitignored context.
+# Reached through symlinks into other repos, so formatting it rewrites files outside this one.
+.ai/local/
+
+# Agent state, including the worktrees agents check out under `.claude/worktrees/` —
+# another branch's working copy, which formatting from here would silently dirty.
+.claude/
+
+node_modules/
+coverage/

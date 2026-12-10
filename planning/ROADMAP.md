@@ -12,7 +12,8 @@ Nothing yet.
 
 ## Up next
 
-Nothing yet.
+- **Decide the skill layout and packaging**: plain skill folders, a plugin marketplace, or both.
+  Settle it before the first skill lands, then record the folder shape in `.ai/project.md`.
 
 ## Later
 

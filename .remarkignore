@@ -1,0 +1,17 @@
+# Per-developer, gitignored context.
+# Reached through symlinks into other repos, so formatting it rewrites files outside this one,
+# and those files carry `[[wikilink]]` syntax remark mangles.
+.ai/local/**
+
+# Agent state, including the worktrees agents check out under `.claude/worktrees/` —
+# another branch's working copy, which formatting from here would silently dirty.
+.claude/**
+
+# Agent manifests and memory/index spines, whose formatting is load-bearing for
+# `@`-import resolution.
+AGENTS.md
+CLAUDE.md
+**/INDEX.md
+**/MEMORY.md
+
+coverage/**

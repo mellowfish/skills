@@ -14,5 +14,5 @@ Everything committed here is world-readable, and so is every pushed branch.
 
 ## Layout
 
-Nothing yet.
-Describe the folder shape here once the first skill lands.
+- `bin/` — repo tooling, TypeScript run with `tsx`.
+- Skill layout is not decided yet; see `planning/ROADMAP.md`.

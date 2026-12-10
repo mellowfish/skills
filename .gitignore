@@ -1,3 +1,17 @@
+# Dependencies and tool output
+node_modules/
+coverage/
+
+# OS and editor files
+.DS_Store
+.idea/
+.vscode/
+
+# Agent state that is per-machine: worktrees and local settings.
+# The rest of `.claude/` stays trackable, since a skills repo may ship skills there.
+.claude/worktrees/
+.claude/settings.local.json
+
 # Per-developer context the agent loads but the repo doesn't carry — see .ai/local/README.md.
 .ai/local/*
 !.ai/local/README.md

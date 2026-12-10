@@ -4,11 +4,21 @@ How to run this repo's checks and how work lands.
 
 ## Checks
 
-No checks yet.
-When the repo gains a formatter, linter, or test runner, list each script here with what it does, and name the one command that is the full gate.
+`npm run validate` is the full gate: it formats, then lints, checks links, typechecks and tests.
 
-| Command | What |
-| --- | --- |
+| Command              | What                                                                           |
+| -------------------- | ------------------------------------------------------------------------------ |
+| `npm run format`     | Prettier on TypeScript, then textlint and remark on markdown; fixes in place   |
+| `npm run lint`       | ESLint over the repo (`lint:fix` to apply fixes)                               |
+| `npm run lint:links` | Every relative `.md` link and `@`-import under `.ai/` and `planning/` resolves |
+| `npm run typecheck`  | `tsc --noEmit`                                                                 |
+| `npm test`           | Vitest                                                                         |
+
+- Run `format`, never `format:check`; the check variants exist for CI.
+- `AGENTS.md`, `CLAUDE.md` and every `INDEX.md` / `MEMORY.md` are skipped by remark, because their line shape is load-bearing for `@`-imports; edit them by hand.
+- Every formatter and linter ignores `.ai/local/` and `.claude/`.
+  `.ai/local/` reaches other repos through symlinks, and `.claude/worktrees/` holds other branches' working copies; keep those ignores whenever a glob is broadened.
+- When a new top-level folder of markdown appears, add it to `lint:links`' roots — never `.`, which reaches the gitignored `.ai/local/personal.md` import and fails on a fresh clone.
 
 ## Pushing is publishing
 

@@ -1,0 +1,9 @@
+{
+  "plugins": ["remark-frontmatter", "remark-gfm"],
+  "settings": {
+    "emphasis": "*",
+    "strong": "*",
+    "bullet": "-",
+    "rule": "-"
+  }
+}
