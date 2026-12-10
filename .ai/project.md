@@ -15,4 +15,20 @@ Everything committed here is world-readable, and so is every pushed branch.
 ## Layout
 
 - `bin/` — repo tooling, TypeScript run with `tsx`.
-- Skill layout is not decided yet; see `planning/ROADMAP.md`.
+- `skills/<skill-name>/SKILL.md` — every skill, flat, in the cross-agent `SKILL.md` format, so agents other than Claude Code can use a folder as is.
+- `.claude-plugin/marketplace.json` — the Claude Code marketplace.
+  Each plugin entry uses `"source": "./"`, `"strict": false` and a `skills` list of paths into `skills/`, so plugins share the flat folder instead of holding copies.
+
+## Why the layout is a flat folder plus a marketplace
+
+Claude Code is the main audience, but the skills should be portable beyond it, so the flat folder is canonical and the marketplace only points into it.
+This was tested end to end on Claude Code 2.1.345 before it was adopted: a plugin loaded only the skills its entry listed, and a live session invoked one.
+If that ever stops working, the fallback is the plain `skills/` folder alone, not plugins holding their own copies.
+
+Things that follow from it:
+
+- `claude plugin validate` does not read the `skills` paths (it reports them as `pathsNotRead`), so a repo check will need to confirm every entry's path exists and every skill folder is listed.
+  Add it with the first skill.
+- Every installed plugin caches a copy of the whole repo; only its listed skills load.
+- Claude Code names a skill `<plugin>:<skill>`, so a plugin named after its only skill reads as `foo:foo`.
+  How skills are grouped into plugins is still open; decide it when the second skill lands.

@@ -23,6 +23,8 @@ Update this file when a choice changes, and record *why* for the non-obvious one
 
 ## Still open
 
-Nothing yet.
+- **How skill scripts run once installed.** An installed skill is a copy without `node_modules`, so `tsx` is not there, which contradicts *No build step* above for anyone outside a checkout.
+  One candidate: skill scripts run as `node script.ts` with Node's built-in type stripping, which needs dependency-free scripts in erasable-only TypeScript (no `enum`, no parameter properties), while `bin/` keeps `tsx`.
+  Decide it before the first skill that ships a script.
 
 Picking an open one unilaterally mid-task is the failure this section exists to prevent, so list a choice here as soon as it is known to be pending.
