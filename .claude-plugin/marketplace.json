@@ -10,7 +10,7 @@
       "description": "Setting up and writing the documents agents read: skills, AGENTS.md and CLAUDE.md, memory and context files.",
       "source": "./",
       "strict": false,
-      "skills": ["./skills/writing-for-agents"]
+      "skills": ["./skills/setup-agent-context", "./skills/writing-for-agents"]
     }
   ]
 }

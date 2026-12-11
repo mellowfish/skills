@@ -1,0 +1,3 @@
+# Per-developer context the agent loads but the repo doesn't carry — see .ai/local/README.md.
+.ai/local/*
+!.ai/local/README.md

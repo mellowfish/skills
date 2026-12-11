@@ -7,7 +7,8 @@ When the repo documents its own memory format, follow that instead, and read thi
 ## The index
 
 A `MEMORY.md` is loaded at startup, so every line in it is always-loaded context.
-It opens with a short preamble saying what the memories in it are scoped to, then four sections — `## Feedback`, `## Project`, `## Reference`, `## User` — each empty one holding `*None yet.*`.
+It opens with a short preamble saying what the memories in it are scoped to, then one section per memory type — `## Feedback`, `## Project`, `## Reference`, `## User` — each empty one saying `Nothing yet.`
+An index committed with a repo leaves out `## User`: a fact about a person belongs in context that stays out of the repo's history.
 
 Each entry is one line:
 
