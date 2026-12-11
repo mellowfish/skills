@@ -12,12 +12,12 @@ When upstream moves, diff it against that commit and fold in what still fits.
   Documents are sorted by distance from the agent's window — always loaded, reached by a pointer, read during review — and that distance sets how hard each is pruned.
   It adds a placement rule upstream does not have: standards that judge finished code go in the review tier, not the always-loaded one, and mechanical standards go to lint or CI.
 - **A pointer is not a compressed copy of its rule.**
-  An index line that restates its rule in miniature is paid every turn, matched as a pattern instead of followed, and drifts from its target.
+  An index line that restates its rule in miniature is paid every turn, and again when its target is opened, and drifts from that target.
 - **Guardrails stay prohibitions.**
   Upstream allows a prohibition only when it cannot be phrased positively.
   This version keeps every hard-line "never" — one backed by a permission deny rule or hook, or written after an incident — and pairs it with its positive target rather than softening it.
 - **Scar tissue is not sediment.**
-  A `Why:` paragraph or a clause naming the incident behind a rule survives pruning, because a shortened rule tends to drop the case it was written for.
+  A `Why:` paragraph or a clause naming the incident behind a rule survives pruning, because it is the reason behind the rule and the environment cannot supply it.
 - **Memory files and agent definitions are in scope.**
   A memory index line is treated as a context pointer, and an agent definition's `description` follows the model-invoked skill rules.
 
@@ -30,10 +30,21 @@ When upstream moves, diff it against that commit and fold in what still fits.
   The description triggers on memory files and context docs as well as skills and `AGENTS.md`.
 - **Style.**
   One sentence per line, so a diff shows the sentence that changed, and tighter prose throughout.
+- **Leading-word examples.**
+  Upstream's *lesson*, *fog of war* and *tracer bullet* are gone from the definition; *tight* and *red* remain as the worked examples.
 
 ## Left out
 
-- **`agents/openai.yaml`**, upstream's display metadata for another agent's skill browser.
-- Some of upstream's explanation, where the shorter form carries the same rule — the router-skill and invocation sections in particular are condensed.
+Upstream material this version does not carry:
 
-The vocabulary is upstream's — context pointer, the two loads, leading word, legwork, premature completion, sediment — and is kept as is, so the two versions can be read side by side.
+- **Legwork** and **post-completion steps** as named terms; the ideas survive inside the completion-criteria section.
+- **"The human is the index"**, from cognitive load.
+- **The co-location test**, that a document should read like documentation written for the agent.
+- **Why negation backfires** — the "don't think of an elephant" explanation — leaving the rule and its positive alternative.
+- **"Assume every document carries restatements. Go find them."**
+- **Settling a no-op dispute by running the document**, and "rather than trim words from it".
+- **"So different runs take different paths"** from the definition of a branch.
+- Condensed router-skill and invocation sections.
+- **`agents/openai.yaml`**, upstream's display metadata for another agent's skill browser.
+
+The core vocabulary is upstream's — context pointer, the two loads, leading word, premature completion, sediment — and is kept as is, so the two versions can be read side by side.

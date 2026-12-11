@@ -8,7 +8,7 @@ A shipped entry moves to Done with a `(shipped YYYY-MM-DD)` stamp and gets trimm
 
 ## In progress
 
-Nothing yet.
+- **Review the writing-for-agents migration**: the wording calls and dropped upstream material, one at a time — [`writing-for-agents-review/`](writing-for-agents-review/README.md).
 
 ## Up next
 
