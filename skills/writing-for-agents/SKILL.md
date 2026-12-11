@@ -1,6 +1,6 @@
 ---
 name: writing-for-agents
-description: Reference for writing anything an agent reads — a skill, an agent definition, an `AGENTS.md` or `CLAUDE.md`, a memory file or its index line, or a context doc an agent loads. Use before creating, editing, trimming, or pruning one, including on "update memory" or "remember this".
+description: Reference for writing anything an agent reads — a skill, an agent definition, an `AGENTS.md` or `CLAUDE.md`, a memory file or its `MEMORY.md` index line, or a context doc such as an `.ai/` file. Use before creating, editing, trimming, or pruning one, including on "update memory" or "remember this", and whenever a retrospective proposes new instructions.
 ---
 
 # Writing for agents
@@ -14,11 +14,11 @@ When the document is a skill or an agent definition, also read [`SKILL-MECHANICS
 
 Every document sits at one of three distances from the agent's window, and the distance decides how hard it must be pruned:
 
-- **Always loaded** — `AGENTS.md` or `CLAUDE.md` and everything it imports, any memory index loaded at startup, and every skill and agent `description`.
+- **Always loaded** — `AGENTS.md` or `CLAUDE.md` and everything it imports, such as a `MEMORY.md` index, and every skill and agent `description`.
   Each word is paid on every turn of every session.
-- **Reached by a pointer** — a doc named by a link, a memory file behind its index line, a skill's body and its reference files.
+- **Reached by a pointer** — an `.ai/` spoke, a memory file behind its `MEMORY.md` index line, a skill's body and its reference files.
   Paid only when the pointer fires.
-- **Read during review** — a reviewer's rubric or calibration file, read by an agent working from a diff, which carries far less context pressure than the one implementing.
+- **Read during review** — a reviewer's rubric, or a per-repo calibration file such as `.ai/review-calibration.md`, read by an agent working from a diff, which carries far less context pressure than the one implementing.
 
 Standards that judge finished code belong in the review tier, not the always-loaded one: the implementer is the agent with the least room to hold them.
 A mechanical standard belongs in neither — a lint rule or CI check enforces it without anyone reading anything.
@@ -30,7 +30,7 @@ A skill description is one; a memory index line is one; a line in `AGENTS.md` na
 The pointer's *wording*, not its target, decides when and how reliably the agent reaches the material.
 A must-have target behind a weakly worded pointer is a variance bug: sharpen the wording first, and inline the material only if sharpening fails.
 
-A pointer does two jobs: say what the material is, and list the **branches** that should trigger reaching it — a branch being a distinct case the material handles.
+A pointer does two jobs: say what the material is, and list the **branches** that should trigger reaching it — a branch being a distinct case the material handles, so different runs take different paths through it.
 Because a pointer is always loaded, it earns harder pruning than the body:
 
 - **Front-load the leading word** — the start of the pointer does the triggering.
@@ -46,6 +46,7 @@ Every document and pointer spends one of two budgets:
 
 - **Context load** is the cost of always-loaded material on the agent's window — tokens and attention spent every turn whether or not it fires.
 - **Cognitive load** is the cost on the human: knowing which documents exist and when to reach for each.
+  The human is the index.
   It is the price of human agency, not something to minimise — spend it where the human's judgement matters, remove it where it does not.
 
 Material behind a pointer escapes context load at the price of the pointer's own line; material with no pointer at all rides entirely on cognitive load.
@@ -57,7 +58,7 @@ The core decision is where each piece sits on a ladder ranked by how immediately
 
 - **In-file step** — what the agent does, in order.
 - **In-file reference** — consulted on demand; often a legitimately flat peer set, which is fine.
-- **Disclosed reference** — pushed to a separate file behind a pointer: a skill's reference files, a memory file, a linked doc.
+- **Disclosed reference** — pushed to a separate file behind a pointer: a skill's reference files, a memory file, an `.ai/` spoke.
 
 Push too little down and the top bloats; push too much and you hide material the agent needs.
 That tension is the whole decision.
@@ -77,11 +78,12 @@ Every step ends on a **completion criterion**, the condition that tells the agen
 Two properties make it a lever:
 
 - **Clarity** — can the agent tell done from not-done?
-  A vague bound invites **premature completion**, attention slipping to *being done* while the visible later steps pull it forward.
+  A vague bound invites **premature completion**, attention slipping to *being done* while the visible later steps, the **post-completion steps**, pull it forward.
   Sharpen the bound first.
   Only if it is irreducibly fuzzy *and* the rush is observed, hide the later steps by splitting the sequence — which only works across a real context boundary, a subagent or a fresh session.
 - **Demand** — how much it requires.
-  "Every modified model accounted for" forces thorough work where "produce a change list" does not, and the same holds over flat reference: "every rule applied".
+  Demand drives **legwork**, the digging the agent does within a step, latent in the wording rather than written as its own step.
+  "Every modified model accounted for" drives it where "produce a change list" does not, and the same holds over flat reference: "every rule applied".
 
 The strongest criteria are both checkable and exhaustive.
 
@@ -89,7 +91,7 @@ The strongest criteria are both checkable and exhaustive.
 
 Splitting one document into two spends one of the two loads, so split only when the cut earns it:
 
-- **By sequence** — where later steps tempt the agent to rush the one in front of it.
+- **By sequence** — where the post-completion steps tempt the agent to rush the one in front of it; keeping them out of view drives more legwork on that step.
   Merging sequences has the reverse effect.
 - **By invocation** — see [`SKILL-MECHANICS.md`](SKILL-MECHANICS.md).
 
@@ -97,7 +99,7 @@ Splitting one document into two spends one of the two loads, so split only when 
 
 A **leading word** is a compact concept the model already holds from pretraining, which the agent thinks with while running the document.
 Repeated as a token, never as a sentence, it anchors a whole region of behaviour in the fewest tokens.
-A coined word recruits no priors, so it pays in definition what a pretrained word gives free; reach for an existing word first, and once a set of documents runs on a word, reuse it rather than paraphrase it.
+A coined word recruits no priors, so it pays in definition what a pretrained word gives free; reach for an existing word first, and once a set of documents runs on a word, reuse it rather than paraphrase it: docs that call a linked context file a *spoke* say *spoke* in every new document, never "sub-doc" or "satellite file".
 
 It anchors twice: in the body, the agent reaches for the same behaviour every time the word appears; in a pointer, a word shared across prompts, docs and code links them and makes the material easier to reach.
 
@@ -109,12 +111,15 @@ Hunt for restatements a leading word would retire — a triad spelled out at thr
 ## Negation
 
 Steering by prohibition drags the forbidden behaviour into context and can make it *more* available.
-Prompt the **positive** wherever the rule allows it: state the target behaviour so the banned one never needs saying.
+Naming a behaviour puts it in the text the model works from, and the negation is the part most easily lost — the common failure of anything that matches on content words — so "never add comments" half-reads as an instruction about adding comments.
+Prompt the **positive** wherever the rule allows it: state the target behaviour ("write one-line comments") so the banned one never needs saying.
 
 That advice stops at guardrails.
 A "never" rule backed by a permission deny rule, or written after a real incident, is a hard line, and it stays worded as a prohibition.
 Pair it with its positive target so attention lands on what to do, but never soften or delete the "never" itself to satisfy this section.
-Under an automated permission mode, the deny rule and the prose rule work as a pair.
+The deny rule and the prose rule cover each other's gaps.
+An automated permission mode judges each command on its own merits and on whether the user asked for it, not against house rules, so a convention with no deny rule behind it is enforced by nothing; and a deny rule matches the start of a command, so an absolute path, an env-var prefix or a wrapper script slips past it.
+The prose "never" keeps the agent from routing around the deny, and the deny holds when the prose loses.
 
 ## Pruning
 
@@ -129,10 +134,12 @@ Under an automated permission mode, the deny rule and the prose rule work as a p
   Without a pruning habit the default fate is **sediment**: stale layers that settle because adding feels safe and removing feels risky.
 - **No-ops.**
   An instruction the model already obeys by default pays load to say nothing.
-  The test is model-relative — does it change behaviour versus the default?
-  When a sentence fails, delete the whole sentence.
+  The test is model-relative, not reader-relative — does it change behaviour versus the default?
+  Two people disagreeing about a no-op disagree about the default, and settle it by running the document, not by debate.
+  When a sentence fails, delete the whole sentence rather than trim words from it.
   A generic booster (*be thorough*) is a no-op too; delete it, or replace it with a demanding completion criterion (*every modified model accounted for*) — a louder word makes current models over-apply the rule.
 
 Sediment and scar tissue look alike and are not the same.
 A `Why:` paragraph, or a clause that names the incident that produced it, is the reason behind a choice — exactly what the environment cannot supply — and it is what stops a rule being re-litigated or compressed into something wrong.
+A rule against committing planning docs unasked, shortened until it lost the clause naming the cases it was aimed at, once let a pull request ship without the plan that explained it.
 Before cutting a clause, check whether an incident stands behind it; if one does, the clause stays.

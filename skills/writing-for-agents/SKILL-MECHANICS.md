@@ -1,6 +1,6 @@
 # Skill mechanics
 
-The skill-specific branch of [`writing-for-agents`](SKILL.md): frontmatter, the invocation choice, and router skills.
+The skill-specific branch of [`writing-for-agents`](SKILL.md): frontmatter, the invocation choice, router skills, and wiring one in.
 Everything else about writing one is in `SKILL.md`.
 
 ## Invocation
@@ -20,7 +20,7 @@ If it only ever fires by hand, make it user-invoked and pay nothing.
 
 Reference two user-invoked skills both need can live in neither, since neither can fire the other; put it in a plain file both point at.
 
-Agent definitions follow the model-invoked rules: their `description` is always loaded wherever the agent type is listed, so it carries when to spawn the agent and nothing the body already says.
+Agent definitions (`.claude/agents/<name>.md`) follow the model-invoked rules: their `description` is always loaded wherever the agent type is listed, so it carries when to spawn the agent and nothing the body already says.
 
 ## Splitting by invocation
 
@@ -31,3 +31,8 @@ The new description is permanent context load, so that independent reach has to 
 
 When user-invoked skills multiply past what the user can remember, one user-invoked **router skill** that names the others and when to reach for each turns many things to remember into one.
 It can only hint, never fire them.
+
+## Wiring one in
+
+A skill or agent is live only where the agent loads from — a skills folder, a plugin, or a symlink into one — and a missing or stale link fails silently.
+Renaming or moving one re-points its link, or its plugin entry, in the same change.

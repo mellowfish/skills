@@ -18,6 +18,8 @@ When upstream moves, diff it against that commit and fold in what still fits.
   This version keeps every hard-line "never" — one backed by a permission deny rule or hook, or written after an incident — and pairs it with its positive target rather than softening it.
 - **Scar tissue is not sediment.**
   A `Why:` paragraph or a clause naming the incident behind a rule survives pruning, because it is the reason behind the rule and the environment cannot supply it.
+- **Wiring a skill or agent in.**
+  `SKILL-MECHANICS.md` notes that a skill or agent loaded through a link fails silently when the link goes stale, so a rename re-points it in the same change.
 - **Memory files and agent definitions are in scope.**
   A memory index line is treated as a context pointer, and an agent definition's `description` follows the model-invoked skill rules.
 
@@ -31,20 +33,16 @@ When upstream moves, diff it against that commit and fold in what still fits.
 - **Style.**
   One sentence per line, so a diff shows the sentence that changed, and tighter prose throughout.
 - **Leading-word examples.**
-  Upstream's *lesson*, *fog of war* and *tracer bullet* are gone from the definition; *tight* and *red* remain as the worked examples.
+  Upstream's *lesson*, *fog of war* and *tracer bullet* are gone from the definition, since a bare word does not show what it anchors; *tight* and *red* remain as the worked examples, and *spoke* illustrates reusing a word.
 
 ## Left out
 
 Upstream material this version does not carry:
 
-- **Legwork** and **post-completion steps** as named terms; the ideas survive inside the completion-criteria section.
-- **"The human is the index"**, from cognitive load.
-- **The co-location test**, that a document should read like documentation written for the agent.
-- **Why negation backfires** — the "don't think of an elephant" explanation — leaving the rule and its positive alternative.
-- **"Assume every document carries restatements. Go find them."**
-- **Settling a no-op dispute by running the document**, and "rather than trim words from it".
-- **"So different runs take different paths"** from the definition of a branch.
+- **The co-location test**, that a document should read like documentation written for the agent; it is too subjective to check.
+- **The "don't think of an elephant" illustration**; the mechanism is kept, framed as a content-word matcher dropping the negation rather than as human psychology.
+- **"Assume every document carries restatements. Go find them."**, which adds emphasis to "hunt for restatements" without adding a criterion.
 - Condensed router-skill and invocation sections.
 - **`agents/openai.yaml`**, upstream's display metadata for another agent's skill browser.
 
-The core vocabulary is upstream's — context pointer, the two loads, leading word, premature completion, sediment — and is kept as is, so the two versions can be read side by side.
+The core vocabulary is upstream's — context pointer, the two loads, leading word, premature completion, post-completion steps, legwork, sediment — and is kept as is, so the two versions can be read side by side.

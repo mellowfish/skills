@@ -9,6 +9,9 @@ Everything committed here is world-readable, and so is every pushed branch.
 - **Keep committed files free of personal and workplace detail**: no names, employers, internal hostnames, repo or project names, ticket keys, or paths from a developer's machine.
   Examples use placeholders (`example.com`, `acme`, `<your-repo>`).
   The copyright line in `LICENSE` is the one deliberate exception.
+- **Generic means free of internal detail, not stripped of structure.**
+  A skill may recommend a layout or practice that came from a private setup — an `.ai/` folder of context docs, a memory index, a review calibration file — as a pattern for others to adopt.
+  What it leaves out is anything that identifies where the pattern came from.
 - **Context about a developer or their workplace belongs in `.ai/local/`**, which is gitignored; see its README.
 - **Before committing, read the staged diff for leaks**, including inside example output, test fixtures and copied snippets.
 

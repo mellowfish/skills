@@ -8,7 +8,7 @@ A shipped entry moves to Done with a `(shipped YYYY-MM-DD)` stamp and gets trimm
 
 ## In progress
 
-- **Review the writing-for-agents migration**: the wording calls and dropped upstream material, one at a time — [`writing-for-agents-review/`](writing-for-agents-review/README.md).
+- **Review the writing-for-agents migration**: the wording calls and dropped upstream material, one at a time, plus the init-style skill for the `.ai/` layout and memory tiers that it spun off — [`writing-for-agents-review/`](writing-for-agents-review/README.md).
 
 ## Up next
 
@@ -16,7 +16,9 @@ Nothing yet.
 
 ## Later
 
-Nothing yet.
+- **A permission-rules skill, lowest priority**: model-invoked when editing permission rules or when auto mode blocks something, covering when to deny versus allow, why a wide allow list is a hole, how a prefix-matched deny gets bypassed, and how to word auto-mode exceptions.
+  Every example has to be generic, and its claims checked against current Claude Code behaviour first.
+  Once it lands, link it from the Negation section of `writing-for-agents`.
 
 ## Done
 
