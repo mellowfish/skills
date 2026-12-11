@@ -9,6 +9,7 @@ Reference for writing any document an agent consumes.
 The packaging differs — a skill, an `AGENTS.md`, a memory file, a doc reached by a link — but the writing does not: the same levers make each one predictable, because the agent takes the same *process* every run rather than producing the same output.
 
 When the document is a skill or an agent definition, also read [`SKILL-MECHANICS.md`](SKILL-MECHANICS.md) for frontmatter and the invocation choice.
+When it is a memory file or a `MEMORY.md` index line, also read [`MEMORY-FORMAT.md`](MEMORY-FORMAT.md) for its shape.
 
 ## Where text loads
 

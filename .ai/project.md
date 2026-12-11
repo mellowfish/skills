@@ -34,4 +34,5 @@ Things that follow from it:
 - `claude plugin validate` does not read the `skills` paths (it reports them as `pathsNotRead`), so `npm run lint:marketplace` confirms every entry's path exists and every skill folder is listed.
 - Every installed plugin caches a copy of the whole repo; only its listed skills load.
 - Claude Code names a skill `<plugin>:<skill>`, so a plugin named after its only skill reads as `foo:foo`.
-  How skills are grouped into plugins is still open; decide it when the second skill lands.
+- **Plugins group skills by theme**, so the names read as `agent-docs:writing-for-agents`; a new skill joins the plugin whose theme it fits, or starts a new one.
+  A single plugin holding every skill is a later call, not ruled out.

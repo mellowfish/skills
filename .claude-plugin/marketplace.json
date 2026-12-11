@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "agent-docs",
-      "description": "Writing the documents agents read: skills, AGENTS.md and CLAUDE.md, memory and context files.",
+      "description": "Setting up and writing the documents agents read: skills, AGENTS.md and CLAUDE.md, memory and context files.",
       "source": "./",
       "strict": false,
       "skills": ["./skills/writing-for-agents"]
