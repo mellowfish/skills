@@ -16,6 +16,7 @@ Everything committed here is world-readable, and so is every pushed branch.
 
 - `bin/` — repo tooling, TypeScript run with `tsx`.
 - `skills/<skill-name>/SKILL.md` — every skill, flat, in the cross-agent `SKILL.md` format, so agents other than Claude Code can use a folder as is.
+  A skill adapted from someone else's carries `CREDITS.md` (source link and its license notice) and `UPSTREAM.md` (how it differs, and the upstream commit it was compared against).
 - `.claude-plugin/marketplace.json` — the Claude Code marketplace.
   Each plugin entry uses `"source": "./"`, `"strict": false` and a `skills` list of paths into `skills/`, so plugins share the flat folder instead of holding copies.
 
@@ -27,8 +28,7 @@ If that ever stops working, the fallback is the plain `skills/` folder alone, no
 
 Things that follow from it:
 
-- `claude plugin validate` does not read the `skills` paths (it reports them as `pathsNotRead`), so a repo check will need to confirm every entry's path exists and every skill folder is listed.
-  Add it with the first skill.
+- `claude plugin validate` does not read the `skills` paths (it reports them as `pathsNotRead`), so `npm run lint:marketplace` confirms every entry's path exists and every skill folder is listed.
 - Every installed plugin caches a copy of the whole repo; only its listed skills load.
 - Claude Code names a skill `<plugin>:<skill>`, so a plugin named after its only skill reads as `foo:foo`.
   How skills are grouped into plugins is still open; decide it when the second skill lands.

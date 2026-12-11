@@ -20,4 +20,5 @@ Nothing yet.
 
 ## Done
 
+- **Migrate `writing-for-agents` (shipped 2026-12-10)**: the first skill, adapted from Matt Pocock's, with `CREDITS.md` and `UPSTREAM.md`, its plugin entry, and a marketplace check.
 - **Decide the skill layout and packaging (shipped 2026-12-10)**: a flat `skills/` folder plus a marketplace whose plugins point into it, recorded in `.ai/project.md`.
