@@ -27,3 +27,9 @@ The remote is public, so a push is publication, not a backup.
 
 - Push only when explicitly asked to — branch or `main`, never as a follow-on to a commit — and read the diff for personal or workplace detail first (see `project.md`).
 - A pushed secret or name stays in forks and caches after a force-push, so the check comes before the push, not after.
+
+## Trialling a skill
+
+Before a skill with steps ships, run it the way a stranger would: give a fresh agent only the skill's own files and a scratch repo, script its answers to any questions it would ask, and have it report every place it had to guess.
+Fix what it found, reset the scratch repo, and run it again until what is left is edge cases rather than gaps in the flow.
+Two scratch repos are the usual minimum, one empty and one with existing content for the skill to work around.

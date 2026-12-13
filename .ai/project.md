@@ -36,3 +36,7 @@ Things that follow from it:
 - Claude Code names a skill `<plugin>:<skill>`, so a plugin named after its only skill reads as `foo:foo`.
 - **Plugins group skills by theme**, so the names read as `agent-docs:writing-for-agents`; a new skill joins the plugin whose theme it fits, or starts a new one.
   A single plugin holding every skill is a later call, not ruled out.
+
+## See also
+
+- [skill-design-calls.md](skill-design-calls.md) — Read before changing what `writing-for-agents` or `setup-agent-context` covers, or how their files are split.
