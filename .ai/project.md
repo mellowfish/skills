@@ -41,4 +41,4 @@ Things that follow from it:
 
 ## See also
 
-- [skill-design-calls.md](skill-design-calls.md) — Read before changing what `writing-for-agents` or `setup-agent-context` covers, or how their files are split.
+- [skill-design-calls.md](skill-design-calls.md) — Read before changing what a skill covers, or how its files are split.
