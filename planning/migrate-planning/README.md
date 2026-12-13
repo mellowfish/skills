@@ -1,6 +1,6 @@
 # Migrate `planning`
 
-- **Status:** Planning
+- **Status:** Blocked on the script-runtime decision
 
 ## Summary
 
@@ -12,14 +12,15 @@ Bring the planning skill into this repo as `skills/planning/`, generic enough to
 - **"Epic" generalizes to parent work with children** — a tracker epic, or a multi-part effort with no tracker at all.
 - **Examples use placeholders**, never a real tracker, org or repo.
 - **`reviews/` holds code-review findings files** with no link to a review skill until one lands here.
+- **Work items ship with their generator, after the script-runtime decision lands** — see 0002.
 - **Trial before shipping**, per `.ai/workflow.md`: one scratch repo with a tracker-style ID, one without, each with existing content.
 
 ## Open questions
 
-- Whether the work-items layout ships now, ships without its generator, or waits for the script-runtime decision; its generator is a script.
 - How the skill finds a team's homes for cross-repo plans and tracker-owned fields; the lean is that the repo's agent context states them and the skill falls back to the repo that owns most of the work.
 - Which plugin it joins, since it doesn't fit `agent-docs`.
 
 ## Decisions
 
 - [0001 — One skill for both planning styles](decisions/0001-one-skill-for-both-planning-styles.md) — read when deciding what the skill covers or where its rules came from.
+- [0002 — Settle the script runtime first, then ship work items whole](decisions/0002-script-runtime-first.md) — read when touching the work-items layout or its generator.
