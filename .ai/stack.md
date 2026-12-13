@@ -7,24 +7,28 @@ Update this file when a choice changes, and record *why* for the non-obvious one
 
 ## Locked
 
-| Layer       | Choice                                                       |
-| ----------- | ------------------------------------------------------------ |
-| Runtime     | Node, ESM (`"type": "module"`)                               |
-| Language    | TypeScript, strict, run directly with `tsx` — no build step  |
-| Tests       | Vitest                                                       |
-| Code format | Prettier, with sorted imports                                |
-| Lint        | ESLint flat config with `@typescript-eslint`                 |
-| Markdown    | textlint (one sentence per line) then remark (normalization) |
+| Layer         | Choice                                                             |
+| ------------- | ------------------------------------------------------------------ |
+| Runtime       | Node, ESM (`"type": "module"`)                                     |
+| Language      | TypeScript, strict                                                 |
+| Repo tools    | `bin/` run with `tsx`                                              |
+| Skill scripts | Node's built-in type stripping (`node script.ts`), no dependencies |
+| Tests         | Vitest                                                             |
+| Code format   | Prettier, with sorted imports                                      |
+| Lint          | ESLint flat config with `@typescript-eslint`                       |
+| Markdown      | textlint (one sentence per line) then remark (normalization)       |
 
 ## Why — the calls worth not relitigating
 
-- **No build step.** Skill scripts are invoked by an agent from a checkout, so `tsx` runs the source; `tsc` only typechecks.
+- **Skill scripts run on Node's type stripping, not `tsx`.** An installed skill is a copy of its folder without `node_modules`, so a script can rely on nothing but Node itself.
+  `npx tsx` would work, but it downloads an unpinned package on every run, which is a supply-chain exposure for strangers installing from a public repo.
+  The cost is a Node floor (22.18 or later, where stripping is on by default) and three rules for scripts under `skills/` only: no runtime dependencies, only erasable TypeScript (no `enum`, parameter properties or namespaces), and relative imports that spell out `.ts`.
+  A `skills/`-scoped `tsconfig.json` with `erasableSyntaxOnly` enforces them, added with the first skill script.
+- **Everything outside `skills/` is ordinary TypeScript.** `bin/` and any other local script run from a checkout under `tsx`, so the skill-script rules never reach them; enums and the rest stay available.
 - **Strict from day one**, including `noUncheckedIndexedAccess`: there is no legacy code to migrate, so loosening later is cheaper than tightening.
 
 ## Still open
 
-- **How skill scripts run once installed.** An installed skill is a copy without `node_modules`, so `tsx` is not there, which contradicts *No build step* above for anyone outside a checkout.
-  One candidate: skill scripts run as `node script.ts` with Node's built-in type stripping, which needs dependency-free scripts in erasable-only TypeScript (no `enum`, no parameter properties), while `bin/` keeps `tsx`.
-  Decide it before the first skill that ships a script.
+Nothing open.
 
 Picking an open one unilaterally mid-task is the failure this section exists to prevent, so list a choice here as soon as it is known to be pending.

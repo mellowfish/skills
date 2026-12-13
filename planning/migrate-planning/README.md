@@ -1,6 +1,6 @@
 # Migrate `planning`
 
-- **Status:** Blocked on the script-runtime decision
+- **Status:** Planning
 
 ## Summary
 
@@ -13,6 +13,8 @@ Bring the planning skill into this repo as `skills/planning/`, generic enough to
 - **Examples use placeholders**, never a real tracker, org or repo.
 - **`reviews/` holds code-review findings files** with no link to a review skill until one lands here.
 - **Work items ship with their generator, after the script-runtime decision lands** — see 0002.
+- **The generator runs as `node <skill-dir>/scripts/<script>.ts`**, per `.ai/stack.md`: no dependencies, erasable TypeScript only, `.ts` on relative imports.
+  Check it runs from a bare copy of the skill folder, outside this repo, where no `package.json` says `"type": "module"`.
 - **Trial before shipping**, per `.ai/workflow.md`: one scratch repo with a tracker-style ID, one without, each with existing content.
 
 ## Open questions
