@@ -8,11 +8,13 @@ A shipped entry moves to Done with a `(shipped YYYY-MM-DD)` stamp and gets trimm
 
 ## In progress
 
-Nothing yet.
+- **Migrate `planning`**: in [migrate-planning/](migrate-planning/README.md); it unblocks offering `planning/` from `setup-agent-context` under Later.
 
 ## Up next
 
-Nothing yet.
+- **Decide how skill scripts run once installed**: the open item in `.ai/stack.md`, settled and moved into its Locked table before the first skill that ships a script.
+- **Migrate `branch-review`**: the two-phase review skill, with the reviewer agents it fans out to, rewritten generic.
+- **Migrate `sessions`**: the skill for running durable agent sessions under tmux, one per checkout or worktree, rewritten generic.
 
 ## Later
 
