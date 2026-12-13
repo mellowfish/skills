@@ -20,6 +20,32 @@
       "source": "./",
       "strict": false,
       "skills": ["./skills/planning"]
+    },
+    {
+      "name": "review",
+      "description": "Reviewing a branch or a teammate's pull request with subagents, into a findings file worked through over later sessions.",
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/branch-review"],
+      "agents": [
+        "./skills/branch-review/agents/review-context.md",
+        "./skills/branch-review/agents/code-reviewer.md",
+        "./skills/branch-review/agents/review-merger.md",
+        "./skills/branch-review/agents/finding-sweeper.md"
+      ],
+      "hooks": {
+        "PreToolUse": [
+          {
+            "matcher": "Write|Edit",
+            "hooks": [
+              {
+                "type": "command",
+                "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/branch-review/scripts/write-fence.ts\""
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

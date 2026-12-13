@@ -25,3 +25,7 @@ Read before changing what a skill covers, or how its files are split.
   Code is the first source of truth, and many decisions end as plain constraints in the code, so close-out promotes only what the code doesn't readily reveal.
 - **The nudge to commit planning changes is aimed at the person as much as the agent**, and kept gentle: leaving plans uncommitted for days is a common habit, and a reminder that nags gets tuned out.
 - **Work items ship with their generator**, so the graph and ready lists are never kept by hand; that made `planning` the first skill to ship a script, and the runtime in `stack.md` was settled for it.
+
+## `review`
+
+- **`branch-review`'s design calls are in its own [`README.md`](../skills/branch-review/README.md)**, so they travel with every copy of the folder; read it before changing the skill, its agents, its scripts or its fence.

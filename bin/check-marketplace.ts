@@ -9,6 +9,9 @@
  *  - every `skills` path in a plugin entry names a folder holding a `SKILL.md`
  *  - every folder under `skills/` is listed by at least one plugin
  *  - every `SKILL.md`'s frontmatter `name` matches its folder name
+ *  - every `agents` path names an existing file whose frontmatter `name` matches its file name
+ *  - every agent file in a skill's `agents/` folder is listed by at least one plugin
+ *  - every path a hook command spells with `${CLAUDE_PLUGIN_ROOT}` exists
  *
  * Exits 0 if clean, 1 if any problem is found.
  *
@@ -24,6 +27,8 @@ const SKILLS_DIR = "skills";
 interface PluginEntry {
   name: string;
   skills?: string[];
+  agents?: string[];
+  hooks?: unknown;
 }
 
 interface Marketplace {
@@ -77,7 +82,53 @@ export function checkMarketplace(root: string): string[] {
     }
   }
 
+  const listedAgents = new Set<string>();
+  for (const plugin of manifest.plugins) {
+    for (const entry of plugin.agents ?? []) {
+      const rel = path.normalize(entry);
+      listedAgents.add(rel);
+      const file = path.join(root, rel);
+      if (!fs.existsSync(file)) {
+        problems.push(`plugin '${plugin.name}' lists agent '${entry}', which does not exist`);
+        continue;
+      }
+      const name = frontmatterName(fs.readFileSync(file, "utf8"));
+      const expected = path.basename(rel, ".md");
+      if (name !== expected) {
+        problems.push(`'${rel}' has name '${name ?? "(none)"}', expected '${expected}'`);
+      }
+    }
+    for (const command of hookCommands(plugin.hooks)) {
+      for (const m of command.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^\s"']+)/g)) {
+        const rel = m[1] ?? "";
+        if (!fs.existsSync(path.join(root, rel))) {
+          problems.push(`plugin '${plugin.name}' has a hook naming '${rel}', which does not exist`);
+        }
+      }
+    }
+  }
+
+  for (const folder of folders) {
+    const agentsDir = path.join(skillsRoot, folder, "agents");
+    if (!fs.existsSync(agentsDir)) continue;
+    for (const file of fs.readdirSync(agentsDir).filter((f) => f.endsWith(".md"))) {
+      const rel = path.join(SKILLS_DIR, folder, "agents", file);
+      if (!listedAgents.has(rel)) {
+        problems.push(`'${rel}' is not listed as an agent by any plugin in ${MARKETPLACE}`);
+      }
+    }
+  }
+
   return problems;
+}
+
+/** Every `command` string anywhere in a plugin entry's inline `hooks` object. */
+export function hookCommands(hooks: unknown): string[] {
+  if (Array.isArray(hooks)) return hooks.flatMap(hookCommands);
+  if (typeof hooks !== "object" || hooks === null) return [];
+  return Object.entries(hooks).flatMap(([k, v]) =>
+    k === "command" && typeof v === "string" ? [v] : hookCommands(v)
+  );
 }
 
 function main(): void {
