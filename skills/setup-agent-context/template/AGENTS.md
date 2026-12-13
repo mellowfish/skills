@@ -17,6 +17,7 @@ It stays small, but it is not a passive manifest: follow the loading rules below
 - Keep the import list in step with `CLAUDE.md`: the preambles may differ, the imported files may not.
 - When asked to update memory, put a rule about this repo in the `.ai/` file that owns its subject.
   Only what has no such home becomes a memory, in `.ai/MEMORY.md` plus a file under `.ai/memory/`.
+- In a shared repo, one developer's preference goes in `.ai/local/`, not in a committed file.
 - Adding or removing `@` imports when files are created or deleted is expected housekeeping.
 - Keep markdown one sentence per line.
 

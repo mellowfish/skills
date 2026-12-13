@@ -14,7 +14,7 @@ Neither holds facts about the project; those live in the files they import.
 The files the manifests `@`-import are the **spine**, loaded in every session: `project.md`, `MEMORY.md`, `stack.md`, `conventions.md` and `workflow.md` under `.ai/`.
 Everything else is a **spoke**, reached by a plain Markdown link from the spine and opened only when its trigger matches the work.
 
-A new repo starts with the spine and nothing else.
+Setup lays down the spine and `.ai/local/`, nothing more.
 Spokes such as a `style/` folder, `rejected-choices.md` or `review-calibration.md` arrive when the project grows into them; an empty file for a doc nobody has needed yet is ceremony.
 
 A link to a spoke is a load trigger, not a contents summary:
@@ -35,8 +35,10 @@ Short of that, one link from the nearest spine file beats a new hub.
 Context comes in levels by who it is true for, and only one rule is fixed: **local context is gitignored, and shared context is committed** with the rest of `.ai/`.
 
 - **Repo** — `.ai/` itself, committed: what is true of this project.
-- **Local** — `.ai/local/`, gitignored except its README, entered through `personal.md`: what is true of one developer or one machine.
+- **Local** — `.ai/local/`, gitignored except its README: what is true of one developer or one machine.
+  Its entry point, `personal.md`, holds imports and links only — it imports a local `MEMORY.md`, a linked tier's index and any standing preferences, and links local spokes — so it stays small however much local context grows.
   It always exists, so the manifests' import of `personal.md` never dangles on the machine that set it up.
+  Whether a preference belongs here depends on the repo's audience, recorded in `project.md`: in a one-developer repo it is repo context and is committed, and only in a shared repo is it one person's and kept local.
 - **Shared** — `.ai/shared/<tier>/`, committed, each tier with an `INDEX.md` the manifests import: what is true of several repos, such as a team's rules or one person's rules across their projects.
   It is created only when a repo has such context.
 
@@ -45,7 +47,8 @@ Two optional enhancements keep the outer levels current:
 - **A symlink in `.ai/local/`** to context kept in another repo, imported from `personal.md`.
   An `@` path leaving the repo may not load, and fails silently when it doesn't; one that stays inside `.ai/local/` and crosses a symlink does.
   Link the directory, so the links inside it resolve.
-- **A synced copy in `.ai/shared/`**, refreshed from a canonical tree by a script, a submodule or a copy by hand.
+- **A synced copy in `.ai/shared/`**, refreshed from a canonical tree by a script or a copy by hand.
+  Setup makes the first copy and authors nothing inside it, so the first refresh changes only what changed upstream.
   Don't edit the copy, since the next refresh overwrites it; a repo that needs to differ states the override in its own `.ai/` doc, naming the default it replaces.
 
 A fact moves inward or outward as its scope becomes clear: a local fact true of the project is promoted into `.ai/`, and a repo fact true of every repo is promoted into its shared tier.
@@ -53,6 +56,7 @@ A fact moves inward or outward as its scope becomes clear: a local fact true of 
 ## Memory
 
 `MEMORY.md` is the inbox for cross-session facts that have no better home yet, and each memory is staging: once durable, it migrates into the `.ai/` doc it belongs in and is retired.
+So setup creates none: content it migrates is already durable, and goes straight to a spine file or a spoke.
 The shape of an entry and its file is [`writing-for-agents`' memory format](../writing-for-agents/MEMORY-FORMAT.md).
 
 ## Review calibration
@@ -64,8 +68,8 @@ Create it when the repo first gets reviewed, not at setup.
 ## Authoring rules
 
 - **Files that carry `@` imports are formatted by hand.**
-  A Markdown formatter can rewrite an import path or escape characters inside it, so exclude `AGENTS.md`, `CLAUDE.md`, `MEMORY.md` and every `INDEX.md` from any formatter that reserializes Markdown.
+  A Markdown formatter can rewrite an import path or escape characters inside it, so exclude `AGENTS.md`, `CLAUDE.md`, `MEMORY.md`, every `INDEX.md` and `.ai/local/` from any formatter that reserializes Markdown.
+  Exclude `.ai/shared/` too: a synced copy is never edited here, not even by a formatter.
 - **One sentence per line**, so a diff shows the sentence that changed; a run of lines that is semantically a list is a real `-` list, or it renders as one paragraph.
 - **Human-facing docs never point into `.ai/`.**
   A `README.md` or runbook states its facts itself; `.ai/` is how the agent understands the repo, not documentation for a person.
-  `planning/` is exempt, since it is written for both.

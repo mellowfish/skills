@@ -7,14 +7,18 @@ Update this file when a choice changes, and record *why* for the non-obvious one
 
 ## Locked
 
-Nothing locked yet.
+Nothing yet.
+
+<!-- A `| Layer | Choice |` table, one row per locked choice. -->
 
 ## Why — the calls worth not relitigating
 
 Nothing yet.
 
+<!-- The reason behind each non-obvious choice in the table. -->
+
 ## Still open
 
 Nothing yet.
 
-Picking an open one unilaterally mid-task is the failure this section exists to prevent, so list a choice here as soon as it is known to be pending.
+<!-- A choice known to be pending. Picking an open one unilaterally mid-task is the failure this section exists to prevent. -->

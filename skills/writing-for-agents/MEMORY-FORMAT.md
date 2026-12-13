@@ -34,7 +34,7 @@ metadata:
 
 - **`type`** sorts it into an index section: `user` for who the person is and how they work, `feedback` for a correction or preference about how to do the work, `project` for a fact about the work itself, `reference` for where to find something.
 - **`description`** is what recall reads when deciding relevance, so it says what the fact is, in one line.
-- **Filename**: `<type>_<slug>.md` in snake case for `feedback`, `project` and `reference`; kebab case with no prefix for `user`.
+- **Filename**: the `name` with its type prefixed and in snake case, `<type>_<slug>.md`, for `feedback`, `project` and `reference`; the `name` as is, with no prefix, for `user`.
 
 The fact follows the frontmatter.
 A `feedback` or `project` memory then carries a `**Why:**` paragraph and a `**How to apply:**` list.

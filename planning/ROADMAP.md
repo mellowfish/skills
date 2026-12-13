@@ -16,6 +16,7 @@ Nothing yet.
 
 ## Later
 
+- **Offer `planning/` from `setup-agent-context`**: once the planning skill is in this repo, step 2 asks whether to set up `planning/`, proposing yes, and `LAYOUT.md` points to the planning skill.
 - **A permission-rules skill, lowest priority**: model-invoked when editing permission rules or when auto mode blocks something, covering when to deny versus allow, why a wide allow list is a hole, how a prefix-matched deny gets bypassed, and how to word auto-mode exceptions.
   Every example has to be generic, and its claims checked against current Claude Code behaviour first.
   Once it lands, link it from the Negation section of `writing-for-agents`.

@@ -7,3 +7,5 @@ This file grows as calls get made.
 An empty section is honest; an invented one is not.
 
 Nothing yet.
+
+<!-- Project-specific code rules and no-go areas, one bullet each. -->
