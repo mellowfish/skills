@@ -23,8 +23,8 @@
  * - **Builds on** and **Ships after** list prerequisites, comma-separated. A link
  *   names another item in the table; plain text names something outside it, such as
  *   another ticket, which is never treated as done. `—` or an empty cell means none.
- * - **Status** starts with `todo`, `in flight` or `done`; anything after that (a PR
- *   link, a note) is ignored.
+ * - **Status** starts with `todo`, `in flight` or `done`; anything after that word (a PR
+ *   link, a note), after a space or punctuation, is ignored.
  *
  * Generated content sits between marker comments, which the doc places where it
  * wants each part:
@@ -103,7 +103,8 @@ function findTable(
 function parseStatus(cell: string, item: string): Status {
   const text = cell.toLowerCase();
   for (const status of ["in flight", "todo", "done"] as const) {
-    if (text === status || text.startsWith(`${status} `)) return status;
+    // Anything after the status word may follow a space or punctuation: `done, #21`, `done (#21)`.
+    if (text.startsWith(status) && !/^[a-z]/.test(text.slice(status.length))) return status;
   }
   throw new WorkItemError(`${item}: status '${cell}' must start with todo, in flight or done`);
 }

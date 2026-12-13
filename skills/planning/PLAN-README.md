@@ -41,11 +41,11 @@ What this work delivers and why, in a paragraph or two.
 ```
 
 **The header lines are conditional.**
-`Ticket` and `Parent` appear only when there is an ID to link; without a tracker the title is the plain name (`# Survey authoring UI`).
+`Ticket` and `Parent` appear only when there is an ID to link, in the URL form the repo's context gives; without a tracker the title is the plain name (`# Survey authoring UI`).
 `Repositories` appears only when the work spans more than one.
 
-**Status** is a few words — `Planning`, `In flight`, `Blocked on <what>`, `Shipped` — never a history.
-Pull requests go on their phase's line in the index; anything longer than a line goes to `LOG.md`.
+**Status** is a few words — `Planning`, `In flight`, `Blocked on <what>` — never a history.
+Each shipped phase's line links where it landed — its pull request, or its commit where there was none, as a plain `#21` or short hash when no URL is known; anything longer than a line goes to `LOG.md`.
 
 ## Phase files
 

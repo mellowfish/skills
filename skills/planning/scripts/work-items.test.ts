@@ -75,6 +75,14 @@ describe("parseWorkItems", () => {
     expect(renderReady([item])).toContain("**Ready to build:** [ABC-1](#abc-1-model)");
   });
 
+  it("reads a status followed by punctuation, but not a longer word", () => {
+    const row = (status: string) =>
+      `| Item | Repo | Builds on | Ships after | Status |\n| - | - | - | - | - |\n| [x](#x) | r | — | — | ${status} |\n`;
+    expect(parse(row("done, PR #21"))[0]!.status).toBe("done");
+    expect(parse(row("done (#21)"))[0]!.status).toBe("done");
+    expect(() => parse(row("todone"))).toThrow(WorkItemError);
+  });
+
   it("refuses an unknown status", () => {
     expect(() => parse(TABLE.replace("| todo |", "| blocked |"))).toThrow(WorkItemError);
   });

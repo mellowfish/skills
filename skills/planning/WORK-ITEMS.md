@@ -1,7 +1,7 @@
 # Work items instead of phases
 
 A plan whose work runs across several repos at once can lay it out as work items with explicit dependencies instead of numbered phases.
-Each item gets a `####` section, grouped under a `###` heading per repo, and one row in a table with these columns, in any order:
+Each item gets a `####` section, grouped under a `###` heading per repo (`### No repo` for items with none), and one row in a table with these columns, in any order:
 
 | Column      | Holds                                                                                                                        |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -12,10 +12,13 @@ Each item gets a `####` section, grouped under a `###` heading per repo, and one
 | Status      | `todo`, `in flight` from the moment someone starts building it (a pull request is not required), or `done`, then any links   |
 | Title       | optional; a short title the graph shows under the item's name, for items named by tracker ID                                 |
 
+**Switching an in-flight plan from phases to work items:** each shipped phase becomes a `done` row, and each remaining phase becomes an item or folds into one; say which in the item's section.
+Planned work that no longer fits any item is dropped only on the person's say-so.
+
 ## Generated, never drawn
 
 The dependency graph and the lists of what is ready are generated from the table.
-Put these markers where each belongs:
+Put these markers where each belongs, usually the ready list above the table and the graph below it:
 
 ```markdown
 <!-- work-items:ready -->

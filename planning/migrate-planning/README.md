@@ -1,6 +1,6 @@
 # Migrate `planning`
 
-- **Status:** Drafted; trials next
+- **Status:** In flight — trialled two rounds, close-out next
 
 ## Summary
 
