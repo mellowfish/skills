@@ -51,6 +51,7 @@ planning/<ID>-<slug>/
 ```
 
 Create `phases/`, `decisions/`, `LOG.md` and `reviews/` when the first thing lands in each, not up front.
+`reviews/` is where the `branch-review` skill writes its findings files, and the plan's README carries their stamps.
 A small piece of work is a folder whose README is the whole plan.
 
 **Why a folder:** a single planning file does three jobs with three lifetimes — the live plan (small, mutable, re-read every session), decisions (durable), and history (append-only).

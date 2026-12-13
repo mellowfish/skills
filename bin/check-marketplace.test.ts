@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { checkMarketplace, frontmatterName } from "./check-marketplace";
+import { checkMarketplace, frontmatterName, hookCommands } from "./check-marketplace";
 
 const roots: string[] = [];
 
@@ -64,4 +64,76 @@ describe("checkMarketplace", () => {
       "'skills/a/SKILL.md' has name 'other', expected 'a'",
     ]);
   });
+
+  it("passes a listed agent and a hook whose script exists", () => {
+    const root = withPlugin({
+      agents: ["./skills/a/agents/helper.md"],
+      hooks: {
+        PreToolUse: [{ hooks: [{ command: 'node "${CLAUDE_PLUGIN_ROOT}/skills/a/hook.ts"' }] }],
+      },
+    });
+    agent(root, "helper", "helper");
+    fs.writeFileSync(path.join(root, "skills", "a", "hook.ts"), "");
+    expect(checkMarketplace(root)).toEqual([]);
+  });
+
+  it("flags a listed agent that does not exist", () => {
+    expect(checkMarketplace(withPlugin({ agents: ["./skills/a/agents/gone.md"] }))).toEqual([
+      "plugin 'p' lists agent './skills/a/agents/gone.md', which does not exist",
+    ]);
+  });
+
+  it("flags an agent whose name does not match its file", () => {
+    const root = withPlugin({ agents: ["./skills/a/agents/helper.md"] });
+    agent(root, "helper", "other");
+    expect(checkMarketplace(root)).toEqual([
+      "'skills/a/agents/helper.md' has name 'other', expected 'helper'",
+    ]);
+  });
+
+  it("flags an agent file no plugin lists", () => {
+    const root = withPlugin({});
+    agent(root, "helper", "helper");
+    expect(checkMarketplace(root)).toEqual([
+      "'skills/a/agents/helper.md' is not listed as an agent by any plugin in .claude-plugin/marketplace.json",
+    ]);
+  });
+
+  it("flags a hook naming a missing script", () => {
+    const hooks = { PreToolUse: [{ hooks: [{ command: "node ${CLAUDE_PLUGIN_ROOT}/gone.ts" }] }] };
+    expect(checkMarketplace(withPlugin({ hooks }))).toEqual([
+      "plugin 'p' has a hook naming 'gone.ts', which does not exist",
+    ]);
+  });
 });
+
+describe("hookCommands", () => {
+  it("finds every command, however deeply nested", () => {
+    const hooks = {
+      PreToolUse: [{ matcher: "Write", hooks: [{ type: "command", command: "one" }] }],
+      PostToolUse: [{ hooks: [{ command: "two" }, { type: "prompt" }] }],
+    };
+    expect(hookCommands(hooks)).toEqual(["one", "two"]);
+  });
+
+  it("is empty without hooks", () => {
+    expect(hookCommands(undefined)).toEqual([]);
+  });
+});
+
+/** A repo with skill `a` listed by plugin `p`, plus the given extra fields on `p`. */
+function withPlugin(extra: Record<string, unknown>): string {
+  const root = repo({ a: "a" }, ["./skills/a"]);
+  const file = path.join(root, ".claude-plugin", "marketplace.json");
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ plugins: [{ name: "p", skills: ["./skills/a"], ...extra }] })
+  );
+  return root;
+}
+
+function agent(root: string, file: string, name: string): void {
+  const dir = path.join(root, "skills", "a", "agents");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${file}.md`), `---\nname: ${name}\n---\n\nBody.\n`);
+}
