@@ -23,7 +23,7 @@ Update this file when a choice changes, and record *why* for the non-obvious one
 - **Skill scripts run on Node's type stripping, not `tsx`.** An installed skill is a copy of its folder without `node_modules`, so a script can rely on nothing but Node itself.
   `npx tsx` would work, but it downloads an unpinned package on every run, which is a supply-chain exposure for strangers installing from a public repo.
   The cost is a Node floor (22.18 or later, where stripping is on by default) and three rules for scripts under `skills/` only: no runtime dependencies, only erasable TypeScript (no `enum`, parameter properties or namespaces), and relative imports that spell out `.ts`.
-  A `skills/`-scoped `tsconfig.json` with `erasableSyntaxOnly` enforces them, added with the first skill script.
+  `skills/tsconfig.json` enforces them, with `erasableSyntaxOnly` and `nodenext` resolution, and the root `tsconfig.json` leaves `skills/` to it.
 - **Everything outside `skills/` is ordinary TypeScript.** `bin/` and any other local script run from a checkout under `tsx`, so the skill-script rules never reach them; enums and the rest stay available.
 - **Strict from day one**, including `noUncheckedIndexedAccess`: there is no legacy code to migrate, so loosening later is cheaper than tightening.
 

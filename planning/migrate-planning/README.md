@@ -1,6 +1,6 @@
 # Migrate `planning`
 
-- **Status:** Planning
+- **Status:** Drafted; trials next
 
 ## Summary
 
@@ -14,8 +14,7 @@ Bring the planning skill into this repo as `skills/planning/`, generic enough to
 - **`reviews/` holds code-review findings files** with no link to a review skill until one lands here.
 - **Work items ship with their generator, after the script-runtime decision lands** — see 0002.
 - **The generator runs as `node <skill-dir>/scripts/<script>.ts`**, per `.ai/stack.md`: no dependencies, erasable TypeScript only, `.ts` on relative imports.
-  It brings the `skills/`-scoped `tsconfig.json` that enforces those rules, wired into `npm run typecheck`.
-  Check it runs from a bare copy of the skill folder, outside this repo, where no `package.json` says `"type": "module"`.
+  It runs from a bare copy of the skill folder outside this repo, with no `package.json` around it, on Node 24.
 - **Homes for cross-repo plans and tracker-owned fields come from local context** — see 0003.
 - **It starts a `workflow` plugin**, read as `workflow:planning`, which `branch-review` and `sessions` join when they land.
 - **Trial before shipping**, per `.ai/workflow.md`: one scratch repo with a tracker-style ID, one without, each with existing content.

@@ -1,0 +1,14 @@
+{
+  // Skill scripts run from an installed copy on Node's built-in type stripping, with no
+  // dependencies: only erasable syntax, and relative imports that spell out `.ts`.
+  // See `.ai/stack.md`. Everything outside `skills/` is ordinary TypeScript.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "erasableSyntaxOnly": true,
+    "allowImportingTsExtensions": true
+  },
+  "include": ["**/*.ts"],
+  "exclude": ["node_modules"]
+}

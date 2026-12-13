@@ -12,7 +12,7 @@ How to run this repo's checks and how work lands.
 | `npm run lint`             | ESLint over the repo (`lint:fix` to apply fixes)                                                            |
 | `npm run lint:links`       | Every relative `.md` link and `@`-import under `.ai/`, `planning/` and `skills/` resolves                   |
 | `npm run lint:marketplace` | Marketplace `skills` paths and the `skills/` folders agree, and each `SKILL.md`'s `name` matches its folder |
-| `npm run typecheck`        | `tsc --noEmit`                                                                                              |
+| `npm run typecheck`        | `tsc --noEmit`, once for the repo and once for `skills/` under its stricter config                          |
 | `npm test`                 | Vitest                                                                                                      |
 
 - Run `format`, never `format:check`; the check variants exist for CI.

@@ -1,6 +1,8 @@
 {
   "name": "mellowfish",
-  "owner": { "name": "mellowfish" },
+  "owner": {
+    "name": "mellowfish"
+  },
   "metadata": {
     "description": "AI agent skills, plugins and small tools."
   },
@@ -11,6 +13,13 @@
       "source": "./",
       "strict": false,
       "skills": ["./skills/setup-agent-context", "./skills/writing-for-agents"]
+    },
+    {
+      "name": "workflow",
+      "description": "How work moves through a repo: planning docs for in-flight work, from first plan to close-out.",
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/planning"]
     }
   ]
 }

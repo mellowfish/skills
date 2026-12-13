@@ -9,7 +9,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p skills",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "lint:links": "tsx bin/check-ai-links.ts .ai planning skills",
