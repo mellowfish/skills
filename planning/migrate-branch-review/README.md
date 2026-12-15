@@ -95,3 +95,9 @@ It is the repo's flagship: sharing it is why the repo exists, so it gets the mos
 - [0007 — The write fence runs on Node, not bash and `jq`](decisions/0007-fence-in-node.md) — read when changing the fence script or what it costs on every write.
 - [0008 — Trial on blind replays of real past reviews](decisions/0008-trial-on-blind-replays.md) — read when setting up or scoring phase 4's trials, or reporting what they found.
 - [0009 — A run brief, with its leads withheld from the reviewers](decisions/0009-run-brief-with-withheld-leads.md) — read when changing what a review takes from the person, or what the reviewers, the context agent or the merger see of it.
+
+## Local Branch Reviews
+
+- **Whole-branch review** — branch `migrate-branch-review`
+  - Ran against base `55c24bb` at 2026-12-15 12:03 (head was `75d4bf7`), findings in `migrate-branch-review-code-review.md`.
+  - 0 High · 7 Medium · 8 Low — a write fence whose allowances and tool boundary are wider than their tests pin, contract gaps between the scripts and the text that drives them, and self-contradicting steering text.
