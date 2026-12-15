@@ -28,4 +28,4 @@ Read before changing what a skill covers, or how its files are split.
 
 ## `review`
 
-- **`branch-review`'s design calls are in its own [`README.md`](../skills/branch-review/README.md)**, so they travel with every copy of the folder; read it before changing the skill, its agents, its scripts or its fence.
+- **`branch-review`'s design calls are in its own [`MAINTAINING.md`](../skills/branch-review/MAINTAINING.md)**, so they travel with every copy of the folder; read it before changing the skill, its agents, its scripts or its fence.

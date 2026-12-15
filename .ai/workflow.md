@@ -4,13 +4,14 @@ How to run this repo's checks and how work lands.
 
 ## Checks
 
-`npm run validate` is the full gate: it formats, then lints, checks links and the marketplace, typechecks and tests.
+`npm run validate` is the full gate: it formats, then lints, checks links, human docs' links and the marketplace, typechecks and tests.
 
 | Command                    | What                                                                                                                                                                   |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `npm run format`           | Prettier on TypeScript, then textlint and remark on markdown; fixes in place                                                                                           |
 | `npm run lint`             | ESLint over the repo (`lint:fix` to apply fixes)                                                                                                                       |
 | `npm run lint:links`       | Every relative `.md` link and `@`-import under `.ai/`, `planning/` and `skills/` resolves                                                                              |
+| `npm run lint:doc-links`   | Every human doc links a neighbouring file or folder on first mention, and none links agent context; see `human-docs.md`                                                |
 | `npm run lint:marketplace` | Marketplace `skills` and `agents` paths and the `skills/` folders agree, each `SKILL.md`'s and agent file's `name` matches its file, and every hook script path exists |
 | `npm run typecheck`        | `tsc --noEmit`, once for the repo and once for `skills/` under its stricter config                                                                                     |
 | `npm test`                 | Vitest                                                                                                                                                                 |

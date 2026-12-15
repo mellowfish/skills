@@ -19,10 +19,10 @@ When upstream moves, diff it against that commit and fold in what still fits.
 - **Scar tissue is not sediment.**
   A `Why:` paragraph or a clause naming the incident behind a rule survives pruning, because it is the reason behind the rule and the environment cannot supply it.
 - **Wiring a skill or agent in.**
-  `SKILL-MECHANICS.md` notes that a skill or agent loaded through a link fails silently when the link goes stale, so a rename re-points it in the same change.
+  [`SKILL-MECHANICS.md`](SKILL-MECHANICS.md) notes that a skill or agent loaded through a link fails silently when the link goes stale, so a rename re-points it in the same change.
 - **Memory files and agent definitions are in scope.**
   A memory index line is treated as a context pointer, and an agent definition's `description` follows the model-invoked skill rules.
-  `MEMORY-FORMAT.md` gives a default shape for a memory file and its `MEMORY.md` line, which a repo's own documented format overrides.
+  [`MEMORY-FORMAT.md`](MEMORY-FORMAT.md) gives a default shape for a memory file and its `MEMORY.md` line, which a repo's own documented format overrides.
 
 ## Changed
 
