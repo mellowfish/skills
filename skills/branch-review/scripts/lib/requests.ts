@@ -8,6 +8,15 @@ export interface RepoRequest {
   errors: string[];
 }
 
+/**
+ * The name of a section's facts file under `context/cross-repo/`, without `.md`: the repo's last
+ * path segment, so `owner/repo` works as well as `repo`; null when that is not a safe file name.
+ */
+export function factsName(repo: string): string | null {
+  const name = repo.split("/").pop() ?? "";
+  return /^[A-Za-z0-9._-]+$/.test(name) && name !== "." && name !== ".." ? name : null;
+}
+
 const unbacktick = (s: string) => {
   const t = s.trim();
   return t.length >= 2 && t.startsWith("`") && t.endsWith("`") ? t.slice(1, -1) : t;

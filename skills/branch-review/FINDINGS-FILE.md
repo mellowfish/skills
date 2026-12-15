@@ -18,6 +18,7 @@ Sibling to [<planning-doc>.md](<planning-doc>.md).
 
 **Calibrated against:** `.ai/review-calibration.md` — <one-line summary of the failure model>.
 <Or, when this review wrote it: "**Calibrated against:** `.ai/review-calibration.md` — derived and filed by this review, unconfirmed — <one-line summary of the failure model>.">.
+<When the manifest names a `calibration-ref`, the review read the file at that ref rather than the working tree's, so say so: "**Calibrated against:** `.ai/review-calibration.md` at `<ref>` — …".>
 
 Each item carries a **Severity** (impact), an **Effort** (size of the fix), and a **Decision** line.
 Severity and Effort are bucketed, spelled-out labels — no numbers, no time estimates.

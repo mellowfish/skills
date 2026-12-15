@@ -67,7 +67,6 @@ export function findPlanningDoc(i: FindPlanningInput): PlanningDoc {
   return { path: null, source: "none" };
 }
 
-/** Repo-relative findings-file path, or null when it cannot be derived (the caller refuses). */
 /**
  * The findings file's default path: beside the planning doc, else named for the ticket, else for
  * the branch's last path segment (`feature/rate-limit` → `rate-limit`).
@@ -77,18 +76,41 @@ export function deriveOutputPath(
   ticket: string | null,
   branch: string
 ): string | null {
+  const id = workIdentity(doc, ticket, branch);
+  if (!id) return null;
   if (doc) {
-    if (basename(doc) === "README.md") {
-      const folder = dirname(doc);
-      return `${folder}/reviews/${ticket ?? basename(folder)}-code-review.md`;
-    }
-    const stem = basename(doc).replace(/\.md$/, "");
-    const dir = dirname(doc);
-    return `${dir ? dir + "/" : ""}${ticket ?? stem}-code-review.md`;
+    const dir = basename(doc) === "README.md" ? `${dirname(doc)}/reviews` : dirname(doc);
+    return `${dir ? dir + "/" : ""}${id}-code-review.md`;
   }
-  if (ticket) return `planning/${ticket}-code-review.md`;
+  return `planning/${id}-code-review.md`;
+}
+
+/**
+ * What every findings file for this work is named for: the ticket, else the plan folder's name or
+ * the flat doc's stem, else the branch name's last segment as a slug; null when none is usable.
+ */
+export function workIdentity(
+  doc: string | null,
+  ticket: string | null,
+  branch: string
+): string | null {
+  if (ticket) return ticket;
+  if (doc) {
+    return basename(doc) === "README.md"
+      ? basename(dirname(doc))
+      : basename(doc).replace(/\.md$/, "");
+  }
   const slug = (branch.split("/").pop() ?? "")
     .replace(/[^A-Za-z0-9._-]+/g, "-")
     .replace(/^[-.]+|-+$/g, "");
-  return slug ? `planning/${slug}-code-review.md` : null;
+  return slug || null;
+}
+
+/**
+ * `name` is a findings file for the work `id`: it starts with the id, case ignored, followed by
+ * `-`, so `ABC-1` does not take `ABC-12-…` and `work` does not take `workflow-…`.
+ */
+export function isFindingsFileFor(name: string, id: string): boolean {
+  const n = name.toLowerCase();
+  return n.startsWith(`${id.toLowerCase()}-`) && n.includes("-code-review") && n.endsWith(".md");
 }

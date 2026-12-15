@@ -99,6 +99,18 @@ describe("checkMarketplace", () => {
     ]);
   });
 
+  it("flags an agent file listed by two plugins", () => {
+    const root = withPlugin({ agents: ["./skills/a/agents/helper.md"] });
+    const file = path.join(root, ".claude-plugin", "marketplace.json");
+    const manifest = JSON.parse(fs.readFileSync(file, "utf8")) as { plugins: unknown[] };
+    manifest.plugins.push({ name: "q", agents: ["./skills/a/agents/helper.md"] });
+    fs.writeFileSync(file, JSON.stringify(manifest));
+    agent(root, "helper", "helper");
+    expect(checkMarketplace(root)).toEqual([
+      "'skills/a/agents/helper.md' is listed as an agent by both 'p' and 'q'",
+    ]);
+  });
+
   it("flags a hook naming a missing script", () => {
     const hooks = { PreToolUse: [{ hooks: [{ command: "node ${CLAUDE_PLUGIN_ROOT}/gone.ts" }] }] };
     expect(checkMarketplace(withPlugin({ hooks }))).toEqual([

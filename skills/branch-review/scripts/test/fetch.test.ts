@@ -107,4 +107,17 @@ describe("fetch", () => {
     expect(fs.existsSync(path.join(run, "context/cross-repo/good.md"))).toBe(true);
     expect(fs.existsSync(path.join(run, "context/cross-repo/bad.md"))).toBe(false);
   });
+
+  it("names an owner/repo section's file for its last segment, and refuses two that collide", () => {
+    const { repo } = sibling();
+    const run = runWith(
+      `## acme/svc\n- checkout: ${repo}\n- ref: HEAD\n- why: w\n\n## acme/dup\n- checkout: ${repo}\n- ref: HEAD\n- why: w\n\n## other/dup\n- checkout: ${repo}\n- ref: HEAD\n- why: w\n\n## acme/..\n- checkout: ${repo}\n- ref: HEAD\n- why: w\n`
+    );
+    const h = harness(tmp());
+    expect(fetchCrossRepo(h.deps, run)).toBe(1);
+    expect(read(run, "context/cross-repo/svc.md")).toContain("- repo: acme/svc");
+    expect(fs.existsSync(path.join(run, "context/cross-repo/dup.md"))).toBe(false);
+    expect(h.err.join("\n")).toMatch(/acme\/dup: more than one section names a repo ending 'dup'/);
+    expect(h.err.join("\n")).toMatch(/acme\/\.\.: its last path segment is not a safe file name/);
+  });
 });

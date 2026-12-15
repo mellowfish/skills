@@ -19,6 +19,7 @@ Everything committed here is world-readable, and so is every pushed branch.
 
 - `bin/` — repo tooling, TypeScript run with `tsx`.
 - `skills/<skill-name>/SKILL.md` — every skill, flat, in the cross-agent `SKILL.md` format, so agents other than Claude Code can use a folder as is.
+  The exception is a skill that relies on subagents or hooks its plugin ships, as `branch-review` does on the `review` plugin's; it works only through that plugin.
   A skill adapted from someone else's carries `CREDITS.md` (source link and its license notice) and `UPSTREAM.md` (how it differs, and the upstream commit it was compared against).
 - `.claude-plugin/marketplace.json` — the Claude Code marketplace.
   Each plugin entry uses `"source": "./"`, `"strict": false` and a `skills` list of paths into `skills/`, so plugins share the flat folder instead of holding copies.
@@ -31,10 +32,10 @@ If that ever stops working, the fallback is the plain `skills/` folder alone, no
 
 Things that follow from it:
 
-- `claude plugin validate` does not read the `skills` paths (it reports them as `pathsNotRead`), so `npm run lint:marketplace` confirms every entry's path exists and every skill folder is listed.
+- `claude plugin validate` does not read the `skills` paths (it reports them as `pathsNotRead`), so `npm run lint:marketplace` checks the entries against the files; `workflow.md`'s checks table says what it covers.
 - Every installed plugin caches a copy of the whole repo; only its listed skills load.
 - **A plugin installs and enables as a whole**: Claude Code has no documented way to take some of its skills and not others.
-  So a plugin's theme decides what a user gets together, and anyone wanting a single skill copies its folder into their own skills directory, which the flat layout keeps easy.
+  So a plugin's theme decides what a user gets together, and anyone wanting a single skill copies its folder into their own skills directory, which the flat layout keeps easy — unless the skill needs its plugin's subagents or hooks.
 - Claude Code names a skill `<plugin>:<skill>`, so a plugin named after its only skill reads as `foo:foo`.
 - **Plugins group skills by theme**, so the names read as `agent-docs:writing-for-agents`; a new skill joins the plugin whose theme it fits, or starts a new one.
   A single plugin holding every skill is a later call, not ruled out.

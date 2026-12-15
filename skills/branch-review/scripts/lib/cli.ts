@@ -35,7 +35,7 @@ function parsePrepare(args: string[]) {
       } else if (a === "--base") out.base = v;
       else if (a === "--brief") out.brief = v;
       else if (a === "--calibration-ref") out.calibrationRef = v;
-      else out.output = v.replace(/^\.?\//, "");
+      else out.output = v.replace(/^\.\//, "");
     } else {
       throw new Refusal(`unknown argument '${a}'`);
     }

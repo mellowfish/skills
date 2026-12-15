@@ -12,17 +12,20 @@ export const RUNS_DIR = ".branch-review";
 export const PLUGIN = "review";
 
 /** The findings file's shape: the only place outside the run directory the merger may write. */
-export const FINDINGS_PATTERN = "*planning/*-code-review*.md";
+export const FINDINGS_PATTERN = "**/planning/**/*-code-review*.md";
+
+/** Anything inside a run directory, but not a file at the top of `RUNS_DIR`, such as its `.gitignore`. */
+const RUN_FILES = `${RUNS_DIR}/*/**`;
 
 /**
- * Repo-relative globs each agent may write, where `*` matches any run of characters, `/` included.
+ * Repo-relative globs each agent may write (see `globMatch`).
  * An agent not listed here, and the main session, are not fenced.
  */
 export const FENCED: Record<string, readonly string[]> = {
-  "review-context": [`${RUNS_DIR}/*`, ".ai/review-calibration.md"],
-  "code-reviewer": [`${RUNS_DIR}/*`],
-  "review-merger": [`${RUNS_DIR}/*`, FINDINGS_PATTERN],
-  "finding-sweeper": [`${RUNS_DIR}/*`],
+  "review-context": [RUN_FILES, ".ai/review-calibration.md"],
+  "code-reviewer": [RUN_FILES],
+  "review-merger": [RUN_FILES, FINDINGS_PATTERN],
+  "finding-sweeper": [RUN_FILES],
 };
 
 /** The file the main session writes into a run directory to prove the hook fires. */
@@ -37,10 +40,16 @@ function escape(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Whole-string glob match where `*` is the only wildcard and crosses `/`. */
+// Whole-string glob match: `*` matches within one path segment, `**` followed by `/` matches zero
+// or more whole segments, and any other `**` matches anything, `/` included.
 export function globMatch(pattern: string, s: string): boolean {
-  const re = new RegExp(`^${pattern.split("*").map(escape).join(".*")}$`);
-  return re.test(s);
+  const body = pattern
+    .split(/(\*\*\/|\*\*|\*)/)
+    .map((part) =>
+      part === "**/" ? "(?:.*/)?" : part === "**" ? ".*" : part === "*" ? "[^/]*" : escape(part)
+    )
+    .join("");
+  return new RegExp(`^${body}$`).test(s);
 }
 
 export type Verdict =
@@ -72,7 +81,7 @@ function repoRoot(cwd: string): string | null {
  * `file` in the same symlink-free form as the root, by resolving its deepest existing ancestor:
  * `/tmp` vs `/private/tmp` matches, and a symlinked directory pointing outside the repo doesn't.
  */
-function resolveFile(file: string): string {
+export function resolveFile(file: string): string {
   let dir = path.dirname(file);
   let rest = path.basename(file);
   while (!fs.existsSync(dir)) {

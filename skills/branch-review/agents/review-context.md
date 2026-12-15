@@ -16,7 +16,7 @@ Your spawn prompt names the run directory, `<run>`.
 ## Inputs
 
 - **`<run>/manifest.md`** — `repo` (the repo root), `mode` (`own` or `teammate-pr`), `branch`, `base` and `head`, `ticket`, `planning-doc` and how it was found (`planning-doc-source`), `findings-file`, `calibration` (`filed` or `missing`).
-  The planning doc is found by the ticket id alone; `none` means the work has no plan, so don't go looking for one elsewhere in the repo.
+  Trust `planning-doc` as the manifest gives it, whatever `ticket` says; `none` means the work has no plan, so don't go looking for one elsewhere in the repo.
 - **`<run>/changed-files.txt`** — the reviewed file set, one repo-relative path per line, exclusions already applied.
 - **`<run>/context/prior/`** — every earlier findings file for this slice, plus `pending-review.md` on a teammate PR when the user has drafts pending.
 - **`<run>/context/calibration.md`** — present only when the repo has one filed, or when the person named another ref's calibration for this run (the manifest's `calibration-ref`); either way it is the one to use.
@@ -28,7 +28,7 @@ Your spawn prompt names the run directory, `<run>`.
 
 ## Outputs
 
-Write all five before returning, every one of them even when its answer is empty.
+Write all six before returning, every one of them even when its answer is empty.
 **An empty answer is a real answer, written out** — a reviewer has always been owed the difference between "nothing is doomed" and "nobody checked".
 
 ### 1. `.ai/review-calibration.md` — only when the manifest says `missing`
@@ -43,7 +43,7 @@ Derive it from what the repo's agent context says the project is, the repo's dep
 - **Write it for any reader.** The file is committed in a shared repo, so it states the repo's position in plain terms — "a missing test on a role predicate is a legitimate finding here, usually High" — and never names this agent, the review skill or its tests.
 
 Write it at `<repo>/.ai/review-calibration.md`; the `assemble` script copies it into the run directory.
-When the manifest says `filed`, leave the filed calibration alone, even when it looks wrong — say what looks wrong in `settled.md`'s last line, and the merge stage carries it to the lead.
+When the manifest says `filed`, leave the filed calibration alone, even when it looks wrong — say what looks wrong in `plan-notes.md` (output 6), and the merge stage raises it as a plan question.
 
 ### 2. `<run>/context/doomed.md` — surfaces that will not outlive this work
 
@@ -61,7 +61,7 @@ List, from the changed-file set and what it touches:
 One line per path or glob, with one clause on why it is doomed.
 With nothing doomed, the body is exactly: `Nothing on this branch is doomed.`
 
-When the branch is building something durable on top of a doomed surface, add a line saying so — that is a plan question for the findings file, not a finding.
+When the branch is building something durable on top of a doomed surface, say so in `plan-notes.md` (output 6), not here — that is a plan question for the findings file, not a finding, and every reviewer reads this file as surfaces to leave alone.
 
 ### 3. `<run>/context/settled.md` — positions this diff takes on purpose
 
@@ -121,6 +121,7 @@ The format is fixed — the `fetch` script parses it:
 ```
 
 One `## <repo>` section per repo, with `checkout`, `ref` and `why` once each and any number of `show` and `grep` lines.
+Name a repo bare (`billing-api`) or as `owner/repo`; its facts are filed under the last segment, so no two sections may share one.
 A `grep` pattern is an extended regular expression, so `a|b` alternates and a literal `(` or `.` needs a backslash.
 With no sibling in scope, write no `## ` sections; the body under the title is exactly: `None — no sibling repo is in scope for this diff.`
 
@@ -145,7 +146,16 @@ Steer: this area holds the migration, so the stored shape is the thing to scruti
 - **Slugs match `[a-z0-9-]+`.**
 - **`Steer:` is optional** and carries only what genuinely differs for that area, including where the brief says to look — "this area mirrors the parallel implementation in the sibling client, so parity gaps count." The reviewers' doctrine lives in their own definition; a steer that restates it drifts from it.
 
+### 6. `<run>/context/plan-notes.md` — for the merge stage only
+
+What you noticed that is a question for the plan rather than a position to apply: a filed calibration that looks wrong, and a durable thing the branch builds on a doomed surface.
+The merge stage reads this file and raises each note as a plan question; no reviewer ever sees it.
+**Keep these out of `settled.md` and `doomed.md`.** Every reviewer reads those two byte for byte, as positions not to reverse and surfaces to file nothing against, so an unconfirmed doubt about the calibration placed there tilts every severity in the review.
+
+One line per note, saying what looks wrong and why.
+With nothing to note, the body is exactly: `No notes for the merge stage.`
+
 ## Return
 
-One line: `wrote context — <a> areas, <d> doomed, <s> settled, <r> cross-repo requests, calibration filed|derived`, or `failed: <reason>`.
+One line: `wrote context — <a> areas, <d> doomed, <s> settled, <n> plan notes, <r> cross-repo requests, calibration filed|derived`, or `failed: <reason>`.
 **Your final message is the return line alone** — the orchestrator reads nothing else you produce, so anything worth saying goes in your files, and prose after the line spends the context this pipeline exists to protect.

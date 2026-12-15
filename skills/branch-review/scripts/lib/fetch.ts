@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { resolveRun } from "./manifest.ts";
-import { parseRequests } from "./requests.ts";
+import { factsName, parseRequests } from "./requests.ts";
 import { type Deps, Refusal } from "./types.ts";
 import { fenced } from "./util.ts";
 
@@ -43,8 +43,13 @@ export function fetchCrossRepo(deps: Deps, runArg: string | undefined): number {
       failed++;
       deps.err(`fetch: ${r.repo}: ${why}`);
     };
-    if (!/^[A-Za-z0-9._-]+$/.test(r.repo)) {
-      fail("repo name is not a safe file name");
+    const name = factsName(r.repo);
+    if (!name) {
+      fail("its last path segment is not a safe file name");
+      continue;
+    }
+    if (requests.filter((o) => factsName(o.repo) === name).length > 1) {
+      fail(`more than one section names a repo ending '${name}' — give each a distinct name`);
       continue;
     }
     if (!r.checkout || !r.ref) {
@@ -58,9 +63,7 @@ export function fetchCrossRepo(deps: Deps, runArg: string | undefined): number {
       fail(`${checkout} is not a git repository`);
       continue;
     }
-    const fetchRes = deps.exec("git", ["-C", checkout, "fetch", "--quiet", "origin"], {
-      env: { GIT_TERMINAL_PROMPT: "0" },
-    });
+    const fetchRes = deps.exec("git", ["-C", checkout, "fetch", "--quiet", "origin"]);
     const fetchNote =
       fetchRes.code === 0
         ? "ok"
@@ -121,8 +124,8 @@ export function fetchCrossRepo(deps: Deps, runArg: string | undefined): number {
         md.push(fenced(cap(body)), "");
       }
     }
-    fs.writeFileSync(path.join(outDir, `${r.repo}.md`), md.join("\n"));
-    written.push(r.repo);
+    fs.writeFileSync(path.join(outDir, `${name}.md`), md.join("\n"));
+    written.push(name);
   }
   deps.out(`fetched ${written.length}/${requests.length} repo(s): ${written.join(", ") || "none"}`);
   return failed > 0 ? 1 : 0;

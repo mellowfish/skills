@@ -45,7 +45,7 @@ If a group's settled batch was split for size, take its parts in order before mo
 3. **Where the finding's `Decision` line reads `None needed`, don't manufacture options.** Restate the fix in a line or two and ask for a straight yes — for a settled wave, every one of them in the same block.
    That is the whole saving the fast lane buys — it removes the round of options-and-tradeoffs, not the confirmation, and it does not make the item any less rejectable.
    Two things still hold: the proportionality tests apply exactly as they do to anything else (a settled fix can still fail one, and then the answer is "this isn't a finding"), and **if restating it turns up a fork, the label was wrong** — say so and work it as a fork from there.
-   That correction is expected and costs a turn; the alternative, quietly picking one side of a fork inside a batch, is the failure the whole one-at-a-time rule exists to prevent.
+   That correction is expected and costs a turn; the alternative, quietly picking one side of a fork inside a batch, is the failure the rule that every finding gets its own decision exists to prevent.
 
    **Otherwise, if there's more than one viable fix, present the options** with a recommendation and the tradeoffs — each option carrying a short label (see "Label every option" below) — then **stop**.
    Do **not** pick the approach yourself, and do **not** start editing.

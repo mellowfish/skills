@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { field, readManifest, resolveRun, stageStates } from "./manifest.ts";
-import { parseRequests } from "./requests.ts";
+import { factsName, parseRequests } from "./requests.ts";
 import { type Deps, Refusal } from "./types.ts";
 import { shortSha } from "./util.ts";
 
@@ -73,6 +73,7 @@ export function assemble(deps: Deps, runArg: string | undefined): void {
   const missing = [
     "context/doomed.md",
     "context/settled.md",
+    "context/plan-notes.md",
     "areas.md",
     "context/cross-repo-requests.md",
     "changed-files.txt",
@@ -86,8 +87,9 @@ export function assemble(deps: Deps, runArg: string | undefined): void {
   const requestsText = fs.readFileSync(p("context", "cross-repo-requests.md"), "utf8");
   const requests = parseRequests(requestsText);
   const absent = requests
-    .filter((r) => !fs.existsSync(p("context", "cross-repo", `${r.repo}.md`)))
-    .map((r) => `context/cross-repo/${r.repo}.md (run fetch)`);
+    .map((r) => `${factsName(r.repo) ?? r.repo}.md`)
+    .filter((f) => !fs.existsSync(p("context", "cross-repo", f)))
+    .map((f) => `context/cross-repo/${f} (run fetch)`);
   if (absent.length)
     throw new Refusal(`assemble needs these first:\n${absent.map((x) => `  - ${x}`).join("\n")}`);
 
@@ -104,7 +106,9 @@ export function assemble(deps: Deps, runArg: string | undefined): void {
     f.calibration === "filed" ? "filed" : "derived by this review, not yet confirmed";
   const crossRepo =
     requests.length > 0
-      ? requests.map((r) => read(["context", "cross-repo", `${r.repo}.md`])).join("\n\n")
+      ? requests
+          .map((r) => read(["context", "cross-repo", `${factsName(r.repo) ?? r.repo}.md`]))
+          .join("\n\n")
       : requestsText.trim();
 
   fs.mkdirSync(p("areas"), { recursive: true });

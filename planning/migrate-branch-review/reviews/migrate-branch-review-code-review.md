@@ -115,6 +115,8 @@ Findings [8](#8-leads-under-any-heading-but-exactly-leads-reach-the-context-agen
 
 **Then edit:** 11 and 12 together in `review-context.md`; 8 and 14 in any order.
 
+Raised during this wave's burn-down: [16](#16-a-stray-doc-comment-sits-above-deriveoutputpath), a settled fix.
+
 #### Wave 7 — the best-effort fetches and the repo's own context
 
 Findings [9](#9-the-best-effort-fetches-in-prepare-can-stall-on-a-credential-prompt), [15](#15-the-repos-own-agent-context-still-describes-the-marketplace-before-review-shipped).
@@ -136,7 +138,8 @@ Each sits in a wave's Decide half beside the findings it bears on, or in its own
 
 ### Q1. Should this branch commit the filed calibration
 
-- **Status:** Open
+- **Status:** Answered
+- **Resolution:** Committed — the brief for this review said to commit the filed calibration in the review's own commit, and [.ai/review-calibration.md](../../../.ai/review-calibration.md) landed there.
 - **Bears on:** phase 7, landing the branch on `main`
 
 `.ai/review-calibration.md` is untracked in this worktree, so it is not in the reviewed diff and will not reach `main` with the branch.
@@ -151,7 +154,11 @@ The plan does not say which is intended.
 - **Severity:** Medium
 - **Effort:** Small
 - **Decision:** Narrow the globs so the findings basename must match `*-code-review*.md` under a segment equal to `planning`, plus refusal tests — or scope each agent to its own run directory and the merger to the run manifest's `findings-file`, which also closes overwriting an earlier pass's file or another run's.
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** Narrowed the globs (the cheaper option: overwriting an earlier findings file has never happened in long use of the original skill, so manifest-scoping was not worth the fence reading manifests).
+  In [fence.ts](../../../skills/branch-review/scripts/lib/fence.ts) `*` now stays inside one path segment and `**/` stands for whole segments; the findings pattern is `**/planning/**/*-code-review*.md` and the run-directory entry is `.branch-review/*/**`, which no longer reaches `.branch-review/.gitignore`.
+  The test pinning `*` across `/` is replaced, with refusal cases for a nested file under a `-code-review` folder, a `replanning/` prefix, `.planning/` and the run directory's `.gitignore`.
+  Earlier findings files and other runs' files stay writable, by choice.
 - **Where:** [fence.ts](../../../skills/branch-review/scripts/lib/fence.ts) — `FINDINGS_PATTERN` (line 15), the doc comment on `FENCED` (lines 17–18), `FENCED`, the `${RUNS_DIR}/*` entry for all four agents and the merger's findings entry (lines 22–25), `globMatch` (line 41); [fence.test.ts](../../../skills/branch-review/scripts/test/fence.test.ts) — "matches the whole string, with \* crossing /" (lines 19–27), "denies everything else" (line 62); [prepare.ts](../../../skills/branch-review/scripts/lib/prepare.ts) — `plan`, the `globMatch(FINDINGS_PATTERN, output)` check (line 271), which shares the pattern; [README.md](../../../skills/branch-review/README.md) — "the findings path `prepare` accepts is the one the merger may write" (line 58)
 
 `*planning/*-code-review*.md` compiles to `^.*planning/.*-code-review.*\.md$`, and `*` crosses `/`.
@@ -172,7 +179,9 @@ A stateless glob still cannot tell this run's findings file from an earlier pass
 - **Severity:** Medium
 - **Effort:** Small
 - **Decision:** Extend `bin/review-plugin.test.ts` to assert every listed agent has a `tools:` line within `Read, Grep, Glob` plus the matcher's tools, and have the marketplace lint refuse an agent file listed by more than one plugin — or also add `disallowedTools` frontmatter to the agents.
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** [review-plugin.test.ts](../../../bin/review-plugin.test.ts) now asserts every listed agent has a `tools: [...]` line within `Read, Grep, Glob` plus the fence matcher's tools, read from the matcher itself; [check-marketplace.ts](../../../bin/check-marketplace.ts) refuses an agent file listed by two plugins.
+  `disallowedTools` was not added: it matters only when `tools:` is missing, which the test now refuses.
 - **Where:** [review-plugin.test.ts](../../../bin/review-plugin.test.ts) — "lists exactly the agents the fence covers" (line 27); [check-marketplace.ts](../../../bin/check-marketplace.ts) — the unlisted-agent check, which requires "at least one plugin" (lines 13, 112–117); [fence.ts](../../../skills/branch-review/scripts/lib/fence.ts) — `judge`, which passes any `<other>:<agent>` unfenced (line 98); [marketplace.json](../../../.claude-plugin/marketplace.json) — the `review` entry's `hooks.PreToolUse[0].matcher` (line 39); `tools:` (line 4) in [review-context.md](../../../skills/branch-review/agents/review-context.md), [code-reviewer.md](../../../skills/branch-review/agents/code-reviewer.md), [review-merger.md](../../../skills/branch-review/agents/review-merger.md) and [finding-sweeper.md](../../../skills/branch-review/agents/finding-sweeper.md); [README.md](../../../skills/branch-review/README.md) — "Every review agent is shell-less" (line 46) and "a repo test ties the two lists together" (line 59), neither enforced beyond names
 
 The fence is three parts: the `Write|Edit` matcher, the `review:` prefix, and the agent names.
@@ -190,7 +199,9 @@ The calibration rates an agent shipping unfenced High; this is Medium because to
 - **Severity:** Medium
 - **Effort:** Extra-small
 - **Decision:** Refuse an absolute or `..`-bearing `--output` — or rewrite one under the repo root to repo-relative and refuse the rest.
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** [cli.ts](../../../skills/branch-review/scripts/lib/cli.ts) strips only a leading `./`; `repoRelativeOutput` in [prepare.ts](../../../skills/branch-review/scripts/lib/prepare.ts) converts an absolute `--output` inside the repo to repo-relative with a warning on stderr, and refuses one outside it or any `.` or `..` segment.
+  Tested through the CLI's `run` in [prepare.test.ts](../../../skills/branch-review/scripts/test/prepare.test.ts).
 - **Where:** [cli.ts](../../../skills/branch-review/scripts/lib/cli.ts) — HELP, `--output <repo-relative path>` (line 9), and `parsePrepare`, `out.output = v.replace(/^\.?\//, "")` (line 38); [prepare.ts](../../../skills/branch-review/scripts/lib/prepare.ts) — `plan`, the glob and existence checks (lines 271–283); [prepare.test.ts](../../../skills/branch-review/scripts/test/prepare.test.ts) — "refuses an --output the merger's write fence would refuse" (line 332); every test calls `prepare()` directly, so the strip in `parsePrepare` is never exercised
 
 The regex strips a bare leading `/` as well as `./`, so `--output /home/alice/acme/planning/x-code-review.md` becomes `home/alice/acme/planning/x-code-review.md`.
@@ -209,7 +220,10 @@ Fix direction: stop stripping a bare `/`; in `plan`, make an absolute path under
 - **Severity:** Medium
 - **Effort:** Small
 - **Decision:** Key the prefix on the work's identity — the ticket with a digit boundary, else the plan folder or branch slug `deriveOutputPath` used — followed by `-`; or keep the stem-from-output and add only the ticket boundary, leaving the ticketless second-pass miss.
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** `priorPasses` in [prepare.ts](../../../skills/branch-review/scripts/lib/prepare.ts) now takes the work's identity — `workIdentity` in [planning.ts](../../../skills/branch-review/scripts/lib/planning.ts), the ticket, else the plan folder or flat doc stem, else the branch slug, which `deriveOutputPath` now names files for too — and matches with `isFindingsFileFor`, which requires a `-` after it.
+  Falls back to the output's stem only when no identity exists.
+  Tests: an `ABC-90` file no longer joins `ABC-9`'s passes, and a ticketless second pass finds `work-code-review.md` but not `workflow-code-review.md`.
 - **Where:** [prepare.ts](../../../skills/branch-review/scripts/lib/prepare.ts) — `priorPasses`, `stem`/`prefix`/`wanted` (lines 85–94), and the refusal message naming `-second-pass` and `-phase-N-` forms (line 281); [planning.ts](../../../skills/branch-review/scripts/lib/planning.ts) — `startsWithTicket` (line 21), the boundary check to share; [prepare.test.ts](../../../skills/branch-review/scripts/test/prepare.test.ts) — "collects prior passes from tracked files and deleted history" (line 434, ticket path only)
 
 Two failures in the same lines:
@@ -231,7 +245,10 @@ Fix direction: derive the prefix from the work identity and require a `-` or the
 - **Severity:** Medium
 - **Effort:** Small
 - **Decision:** Reword each line in place to say each finding is decided on its own while presentation is batched up to four — or replace each restatement with a pointer to `BURN-DOWN.md`'s batching rule (line 24), so the rule has one home.
-- **Status:** Open
+- **Status:** Rejected
+- **Resolution:** The premise does not hold: read in context, each line means that every finding gets its own decision and fixes are applied in sequence, which is what the batching rule keeps — it batches presentation, never acceptance.
+  `FINDINGS-FILE.md` line 26 is about working the fixes in sequence, line 48 about settled fixes still being accepted one by one, `BURN-DOWN.md` line 93 about not folding distinct findings into one decision, and `TEAMMATE-PR.md` line 64 already names block presentation beside it.
+  The one line naming a rule that no longer goes by that name, `BURN-DOWN.md` line 48's "the whole one-at-a-time rule", now reads "the rule that every finding gets its own decision".
 - **Where:** [FINDINGS-FILE.md](../../../skills/branch-review/FINDINGS-FILE.md) — template lead "Work them one at a time" (line 26), waves preamble "still worked one at a time" (line 48); [BURN-DOWN.md](../../../skills/branch-review/BURN-DOWN.md) — intro "one item at a time" (line 8), step 3 of the per-finding loop, "the failure the whole one-at-a-time rule exists to prevent" (line 48), grouping carve-out "Distinct findings go strictly one at a time" (line 93); [TEAMMATE-PR.md](../../../skills/branch-review/TEAMMATE-PR.md) — "one finding at a time, waves as the agenda" (line 64)
 
 `BURN-DOWN.md` line 24 makes batches of up to four the rule, "never one at a time", and GENERATION line 39 repeats it; six other lines still say "one at a time" unqualified.
@@ -247,7 +264,8 @@ Escalated pre-merge: installed copies are not recalled, and every findings file 
 - **Severity:** Medium
 - **Effort:** Small
 - **Decision:** Key the follow-up on `headRefOid` after `git fetch origin pull/<n>/head`, for the rebase and the ancestry check — or keep the branch-name form and stop to ask when the PR is cross-repository.
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** [TEAMMATE-PR.md](../../../skills/branch-review/TEAMMATE-PR.md)'s follow-up round now fetches `pull/<n>/head` and rebases onto the PR's `headRefOid`, and the second-pass ancestry check runs against that sha, so a pull request from a fork works the same as one from a branch on `origin`.
 - **Where:** [TEAMMATE-PR.md](../../../skills/branch-review/TEAMMATE-PR.md) — "Follow-up rounds" step 1, `git fetch origin <headRefName>` and `git rebase --onto origin/<headRefName> HEAD~1` (lines 165–166), and "This works the same whether the author stacked a commit or force-pushed an amend" (line 169); the second-pass step 3, `git merge-base --is-ancestor <last-reviewed-head> origin/<headRefName>` (line 209)
 
 For a PR from a fork, `headRefName` names a branch in the fork, not on `origin`.
@@ -264,7 +282,9 @@ Posting is approval-gated, which keeps this Medium.
 - **Severity:** Medium
 - **Effort:** Small
 - **Decision:** State in the context agent's output 4 that the `## <repo>` name must match `[A-Za-z0-9._-]+`, a bare repo name — or have `fetch` accept `owner/repo` and derive the file name from its last segment, so the common form never fails.
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** `fetch` accepts `owner/repo`: `factsName` in [requests.ts](../../../skills/branch-review/scripts/lib/requests.ts) names the facts file for the last segment, used by both `fetch` and `assemble`, and `fetch` refuses two sections whose names end alike.
+  [review-context.md](../../../skills/branch-review/agents/review-context.md) output 4 says either form works and why two may not share a last segment.
 - **Where:** [review-context.md](../../../skills/branch-review/agents/review-context.md) — output 4, the fixed format and "One `## <repo>` section per repo" (lines 110–125); [fetch.ts](../../../skills/branch-review/scripts/lib/fetch.ts) — `fetchCrossRepo`, the safe-name check (line 46)
 
 `fetch` refuses a section whose name fails `^[A-Za-z0-9._-]+$`, and `assemble` then refuses because `context/cross-repo/<repo>.md` is missing.
@@ -281,7 +301,8 @@ Fix direction: the sentence output 5 already has for area slugs is the documente
 - **Severity:** Low
 - **Effort:** Extra-small
 - **Decision:** Refuse a heading whose text starts with "lead" but isn't exactly `## Leads` — or widen `LEADS_HEADING` to accept a trailing colon or qualifier.
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** [brief.ts](../../../skills/branch-review/scripts/lib/brief.ts) refuses any heading of any level that reads as a leads section but isn't exactly `## Leads`, naming the heading to rename; [prepare.test.ts](../../../skills/branch-review/scripts/test/prepare.test.ts) pins four near misses, and [GENERATION.md](../../../skills/branch-review/GENERATION.md) names the exception beside "Any headings work".
 - **Where:** [brief.ts](../../../skills/branch-review/scripts/lib/brief.ts) — `LEADS_HEADING` (line 16) and `splitBrief`
 
 `## Leads:`, `## Leads (from the parity pass)` and `# Leads` all fall through to the context half: `splitBrief` returns no leads, `prepare` writes them into `context/brief.md`, and the manifest says `leads: none`.
@@ -296,7 +317,9 @@ Writer: the person, or the orchestrator transcribing them; GENERATION says a bri
 - **Severity:** Low
 - **Effort:** Small
 - **Decision:** Pass `env: { GIT_TERMINAL_PROMPT: "0" }` on both `git fetch` calls in `plan`, as `fetchCrossRepo` already does — or extract a shared best-effort fetch helper used by `fetch.ts` and both `prepare` sites, optionally also setting `GIT_SSH_COMMAND="ssh -o BatchMode=yes"` for SSH prompts.
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** Higher than either offered rung: the scripts' one command wrapper, `realExec` in [types.ts](../../../skills/branch-review/scripts/lib/types.ts), sets `GIT_TERMINAL_PROMPT=0` on every call, and `fetchCrossRepo`'s own copy in [fetch.ts](../../../skills/branch-review/scripts/lib/fetch.ts) is gone, so no git call the scripts make — a later fetch included — can wait on a credential prompt.
+  SSH's `BatchMode` was left out: setting `GIT_SSH_COMMAND` would override an installer's own SSH command.
 - **Where:** [prepare.ts](../../../skills/branch-review/scripts/lib/prepare.ts) — `plan`, the comment "Best-effort refresh, like fetch's per-checkout fetch" (line 192), the teammate-mode fetch (line 193) and the own-mode fetch (line 213); sibling: [fetch.ts](../../../skills/branch-review/scripts/lib/fetch.ts) — `fetchCrossRepo` (line 61), which sets it
 
 Both fetches are commented as best-effort, the existing ref standing when offline, and the comment claims parity with the sibling call that this one lacks.
@@ -311,7 +334,8 @@ Copying the env onto two more call sites leaves the next fetch free to skip it; 
 - **Severity:** Low
 - **Effort:** Extra-small
 - **Decision:** None needed — say in the merger's step 8 that `sweep/plan.md` is always written, with only its `# Sweep plan` title when no findings survive, and the return then reads `sweep plan 0 batches`.
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** [review-merger.md](../../../skills/branch-review/agents/review-merger.md) step 8 says the sweep plan is written even with no findings, as its title alone, returning `sweep plan 0 batches`.
 - **Where:** [review-merger.md](../../../skills/branch-review/agents/review-merger.md) — step 8 (line 135), the sweep-plan paragraph (line 168), and the fold's inputs (line 190); [stages.ts](../../../skills/branch-review/scripts/lib/stages.ts) — `status` (lines 96–98)
 
 GENERATION says a count of zero skips the sweep and the fold still runs, and the plan's own trial reviewed a slice into zero findings.
@@ -325,7 +349,8 @@ A merger reading it literally writes no plan, and then `status` throws "sweep/pl
 - **Severity:** Low
 - **Effort:** Small
 - **Decision:** Move the merge-only notes to their own file only the merger reads — or keep them in `settled.md` and `doomed.md` and tell reviewers the marked lines are merge notes, not decisions.
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** The notes moved to a sixth context output, `context/plan-notes.md`, which `assemble` requires but never pastes into a reviewer prompt — [review-context.md](../../../skills/branch-review/agents/review-context.md) output 6 (with an exact empty body), its outputs 1 and 2 now pointing there, the merger's inputs and plan-question sources in [review-merger.md](../../../skills/branch-review/agents/review-merger.md), [assemble.ts](../../../skills/branch-review/scripts/lib/assemble.ts) and the [GENERATION.md](../../../skills/branch-review/GENERATION.md) stage table.
 - **Where:** [review-context.md](../../../skills/branch-review/agents/review-context.md) — output 1, "say what looks wrong in `settled.md`'s last line" (line 46), output 2, "When the branch is building something durable on top of a doomed surface, add a line saying so" (line 64), and output 3's exact empty body (line 92); [review-merger.md](../../../skills/branch-review/agents/review-merger.md) — step 7's plan-question sources; [assemble.ts](../../../skills/branch-review/scripts/lib/assemble.ts) — the doomed-surfaces prompt section (line 177) and the `## Settled decisions` prompt section (lines 179–180)
 
 `assemble` pastes `settled.md` byte for byte into every reviewer's prompt as positions not to reverse, and `doomed.md` as surfaces to file nothing against.
@@ -340,7 +365,8 @@ This run's settled block ends with a merge-only remark of the same shape.
 - **Severity:** Low
 - **Effort:** Extra-small
 - **Decision:** Reword to match `findPlanningDoc` — found by the tracker ID in the branch name, or with no ID by a plan folder named after the branch's last segment, ignoring case; `none` means no plan — or drop the rule and tell the agent to trust the manifest's `planning-doc`, since it never searches for the doc itself.
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** [review-context.md](../../../skills/branch-review/agents/review-context.md)'s manifest bullet no longer describes how the doc is found; it tells the agent to trust `planning-doc` whatever `ticket` says, so the line cannot go stale when the search changes.
 - **Where:** [review-context.md](../../../skills/branch-review/agents/review-context.md) — Inputs, the `manifest.md` bullet (line 19); [prepare.test.ts](../../../skills/branch-review/scripts/test/prepare.test.ts) — the test named "finds no planning doc unless one is named for the ticket" (line 369), whose no-ticket cases test file naming, not branch-folder discovery
 
 `findPlanningDoc` returns `source: "branch-folder"` for a branch with no ticket, which the settled decisions name as deliberate and which this run is.
@@ -354,7 +380,8 @@ Copying GENERATION step 2's "named exactly as the branch" would not be exact eit
 - **Severity:** Low
 - **Effort:** Extra-small
 - **Decision:** None needed — the findings file's calibration line names the ref when the manifest carries `calibration-ref`, in the `FINDINGS-FILE.md` template line and the matching instruction in the merger's step 7.
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** The calibration line names the ref when the manifest carries `calibration-ref` — in the [FINDINGS-FILE.md](../../../skills/branch-review/FINDINGS-FILE.md) template and in [review-merger.md](../../../skills/branch-review/agents/review-merger.md) step 7.
 - **Where:** [FINDINGS-FILE.md](../../../skills/branch-review/FINDINGS-FILE.md) — the `**Calibrated against:**` template lines (lines 19–20); [review-merger.md](../../../skills/branch-review/agents/review-merger.md) — step 7, "The calibration line" (line 113)
 
 `prepare --calibration-ref` copies the calibration from that ref and writes `calibration: filed`; the merger reads only `calibration` and writes "Calibrated against: `.ai/review-calibration.md`", which in the working tree is the version the person deliberately replaced.
@@ -368,7 +395,9 @@ The report-back names the ref, but burn-down runs in a fresh session with only t
 - **Severity:** Low
 - **Effort:** Extra-small
 - **Decision:** Commit the completed stamp before the delete lands — or drop the "`git log` does" clause in both places and accept that the record goes.
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** The promise was dropped rather than made to hold: the path is rare, and when the user asks for that delete they want the record gone with it.
+  [GENERATION.md](../../../skills/branch-review/GENERATION.md) "A light review" now says the record goes with the file when the stamp lived there, and [SKILL.md](../../../skills/branch-review/SKILL.md) names the same exception to `git log` being the durable record.
 - **Where:** [GENERATION.md](../../../skills/branch-review/GENERATION.md) — "A light review", "or `git log` does when the stamp lived in the file" (line 41); [BURN-DOWN.md](../../../skills/branch-review/BURN-DOWN.md) — the exception pointing at it (line 156); [SKILL.md](../../../skills/branch-review/SKILL.md) — "`git log` is the durable record from then on — as it is for a stamp in the findings file itself" (line 142)
 
 When the stamp lives in the findings file, as it always does with no plan and in teammate mode, the completed stamp is written into the file and the file deleted in the same burn-down commit, so no commit ever holds the `Resolved at` line.
@@ -382,9 +411,25 @@ The text promises a durable record this path does not produce, and `SKILL.md` ma
 - **Severity:** Low
 - **Effort:** Small
 - **Decision:** Reword each stale line in place, noting the `branch-review` exception and the lint's agent and hook checks — or point `project.md`'s lint line at `workflow.md`'s table so the check is described once, rewording only the copying lines.
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** The copying lines name the exception in place — [README.md](../../../README.md)'s opening line and [project.md](../../../.ai/project.md)'s Layout and plugin-as-a-whole bullets: a skill that relies on its plugin's subagents or hooks works only through that plugin.
+  `project.md`'s lint line now points at [workflow.md](../../../.ai/workflow.md)'s checks table, whose `lint:marketplace` row covers the agent and hook checks, so the lint is described once.
 - **Where:** [project.md](../../../.ai/project.md) — Layout bullet "so agents other than Claude Code can use a folder as is" (line 21), "`npm run lint:marketplace` confirms every entry's path exists and every skill folder is listed" (line 34), "copies its folder into their own skills directory" (line 37); [workflow.md](../../../.ai/workflow.md) — the `lint:marketplace` row (line 14); [README.md](../../../README.md) — the opening line "any agent that reads that format can use a folder as is" (line 5)
 
 This branch adds a plugin entry carrying `agents` and `hooks`, extends `lint:marketplace` to check agent paths and names, unlisted agent files and hook script paths, and ships the first skill that does not work as a copied folder.
 The public `README.md` says so further down, but its opening line and the repo's own agent context still say every skill folder works as is, that copying a folder is how to take one skill, and that the lint checks only skill paths.
 An agent reading `project.md` before adding the next plugin, or answering how to use just `branch-review`, gets the old rule.
+
+---
+
+## 16. A stray doc comment sits above deriveOutputPath
+
+- **Severity:** Low
+- **Effort:** Extra-small
+- **Decision:** None needed — delete the orphaned one-line comment, leaving the function's own doc comment.
+- **Status:** Fixed
+- **Resolution:** Deleted from [planning.ts](../../../skills/branch-review/scripts/lib/planning.ts).
+- **Where:** [planning.ts](../../../skills/branch-review/scripts/lib/planning.ts) — the comment "Repo-relative findings-file path, or null when it cannot be derived (the caller refuses)." (line 70), directly above `deriveOutputPath`'s own doc comment
+
+Raised during Wave 6's burn-down.
+Two doc comments stack on one function, and an editor shows only the second, so the first is dead text describing a return contract in words the function's own comment does not use.

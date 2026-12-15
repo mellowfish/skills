@@ -2,9 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { type Brief, splitBrief } from "./brief.ts";
 import { isExcluded } from "./exclusions.ts";
-import { FINDINGS_PATTERN, RUNS_DIR, globMatch } from "./fence.ts";
+import { FINDINGS_PATTERN, RUNS_DIR, globMatch, resolveFile } from "./fence.ts";
 import { type Manifest, renderManifest } from "./manifest.ts";
-import { deriveOutputPath, findPlanningDoc } from "./planning.ts";
+import { deriveOutputPath, findPlanningDoc, isFindingsFileFor, workIdentity } from "./planning.ts";
 import { type Deps, Refusal, git, resolves } from "./types.ts";
 import { basename, hhmm, runStamp, shortSha, slugify, ticketFromBranch } from "./util.ts";
 
@@ -79,19 +79,12 @@ function priorPasses(
   repo: string,
   head: string,
   tracked: Set<string>,
-  ticket: string | null,
+  id: string | null,
   output: string
 ): PriorFile[] {
-  const outBase = basename(output);
-  const stem = outBase.endsWith("-code-review.md")
-    ? outBase.slice(0, -"-code-review.md".length)
-    : outBase.replace(/\.md$/, "");
-  const prefix = (ticket ?? stem).toLowerCase();
-  const wanted = (p: string) =>
-    p !== output &&
-    basename(p).toLowerCase().startsWith(prefix) &&
-    basename(p).includes("-code-review") &&
-    p.endsWith(".md");
+  // With no identity the person named the output; its stem is the best guess at one.
+  const key = id ?? basename(output).replace(/-code-review.*$|\.md$/, "");
+  const wanted = (p: string) => p !== output && isFindingsFileFor(basename(p), key);
 
   const found: { path: string; content: string; suffix: string }[] = [];
   for (const p of [...tracked].filter(wanted).sort()) {
@@ -139,6 +132,26 @@ function priorPasses(
     used.add(name);
     return { name, content: f.content };
   });
+}
+
+/**
+ * `--output` as a repo-relative path. An absolute path inside the repo is converted, with a
+ * warning; one outside it, or any `.` or `..` segment, is refused, since the findings file would
+ * otherwise land at a path spelling out where the repo sits, or fail only at the merge.
+ */
+function repoRelativeOutput(deps: Deps, repo: string, output: string): string {
+  let rel = output;
+  if (path.isAbsolute(output)) {
+    rel = path.relative(repo, resolveFile(output));
+    if (rel === ".." || rel.startsWith("../") || path.isAbsolute(rel)) {
+      throw new Refusal(`--output ${output} is outside the repo — pass a repo-relative path`);
+    }
+    deps.err(`warning: --output ${output} is absolute — using ${rel}; pass a repo-relative path`);
+  }
+  if (rel.split("/").some((seg) => seg === "." || seg === "..")) {
+    throw new Refusal(`--output ${output} has a . or .. segment — pass a plain repo-relative path`);
+  }
+  return rel;
 }
 
 function plan(deps: Deps, args: PrepareArgs): Plan {
@@ -260,7 +273,10 @@ function plan(deps: Deps, args: PrepareArgs): Plan {
       `${planning.path} is a phased plan — pass --output ${derived.replace(/-code-review\.md$/, "-phase-N-code-review.md")} for the phase under review, or --output ${derived} to review the plan whole`
     );
   }
-  const output = args.output ?? deriveOutputPath(planning.path, ticket, branch);
+  const output =
+    args.output !== undefined
+      ? repoRelativeOutput(deps, repo, args.output)
+      : deriveOutputPath(planning.path, ticket, branch);
   if (!output) {
     throw new Refusal(
       "no planning doc, no ticket id and no usable branch name — pass --output <repo-relative path> for the findings file"
@@ -313,7 +329,14 @@ function plan(deps: Deps, args: PrepareArgs): Plan {
     mode === "teammate-pr"
       ? new Set(g(["ls-tree", "-r", "--name-only", "-z", priorRef]).split("\0").filter(Boolean))
       : tracked;
-  const prior = priorPasses(deps, repo, priorRef, priorTracked, ticket, output);
+  const prior = priorPasses(
+    deps,
+    repo,
+    priorRef,
+    priorTracked,
+    workIdentity(planning.path, ticket, branch),
+    output
+  );
 
   let pending: Plan["pending"] = null;
   if (mode === "teammate-pr") {

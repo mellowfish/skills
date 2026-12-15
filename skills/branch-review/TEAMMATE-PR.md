@@ -162,11 +162,12 @@ It is not a fresh review, and it starts from the existing findings file, not fro
 **1. Move the review branch onto their new head.** The review branch is always the PR head plus one commit:
 
 ```bash
-git fetch origin <headRefName>
-git rebase --onto origin/<headRefName> HEAD~1
+gh pr view <n> --json headRefOid          # their new head sha
+git fetch origin pull/<n>/head
+git rebase --onto <headRefOid> HEAD~1
 ```
 
-This works the same whether the author stacked a commit or force-pushed an amend.
+This works the same whether the author stacked a commit or force-pushed an amend, and for a pull request from a fork, whose branch is not on `origin`.
 
 **2. Read the threads, with their replies and resolution state:**
 
@@ -206,7 +207,7 @@ It runs on the existing review branch, never a new one, and lands in that branch
    When the first pass's worktree is gone, recreate one on the kept branch (`git worktree add <path> <headRefName>-review`) and start the session there.
 2. **Take the last reviewed head** from the latest pass's stamp — the `head was` sha on its `Ran against` line.
    A follow-up round's line doesn't count; it checked the comments, not the new work.
-3. **Check it is still in the PR's history:** `git merge-base --is-ancestor <last-reviewed-head> origin/<headRefName>`.
+3. **Check it is still in the PR's history:** `git merge-base --is-ancestor <last-reviewed-head> <headRefOid>`, with the sha step 1 fetched.
    - **It is:** `prepare --pr <n> --base <last-reviewed-head> --output <the second-pass name>`, which diffs just the commits since.
    - **It isn't** — the author amended or rebased — so no range holds only the new work, and `--base` would quietly widen the diff to wherever the two histories meet.
      Leave `--base` off and re-review the whole PR: `prepare --pr <n> --output <the second-pass name>`.

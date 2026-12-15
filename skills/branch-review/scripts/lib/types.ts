@@ -40,7 +40,9 @@ export const realExec: Exec = (cmd, args, opts = {}) => {
       input: opts.input,
       encoding: "utf8",
       maxBuffer: 512 * 1024 * 1024,
-      env: opts.env ? { ...process.env, ...opts.env } : process.env,
+      // Nothing here can answer a prompt, so git fails fast instead of waiting on credentials;
+      // the best-effort fetches rely on it to fall back to the local copy of a ref.
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...opts.env },
       stdio: [opts.input !== undefined ? "pipe" : "ignore", fd ?? "pipe", "pipe"],
     });
     if (r.error) return { code: 127, stdout: "", stderr: String(r.error.message) };
