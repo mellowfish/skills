@@ -51,6 +51,15 @@ The agents hold `Write` instead, fenced to the run directory and, per agent, the
 The fence is one plugin-wide [`PreToolUse` hook](https://code.claude.com/docs/en/hooks), [`scripts/write-fence.ts`](scripts/write-fence.ts), because a plugin's agents ignore `hooks` frontmatter.
 It reads `agent_type` from the hook input, checks paths only for the four review agents, and lets every other caller through, the main session included.
 It catches every error and exits 2, since an uncaught Node error exits 1, which Claude Code treats as non-blocking.
+It was confirmed firing from a GitHub marketplace install on Claude Code 2.1.348, refusing a reviewer's write outside its run directory while the main session wrote freely.
+
+Two alternatives were set aside.
+A setup step that copies the agents to user scope, where frontmatter hooks do fire, adds an install step and drifts from the plugin; it stays the fallback if a plugin-wide hook ever stops firing from an install.
+Dropping the fence and trusting the agents' own compliance is what the fence exists to avoid.
+
+The fence runs on Node, like the rest of the scripts, rather than as a bash script reading its input with `jq`.
+Node is already required, so `jq` would be the one thing a stranger installs for the fence alone, and without it a bash fence can't read `agent_type`, so as a plugin-wide hook it could only block every write or fence nothing.
+It is its own small entry script, not a CLI subcommand, so the CLI's modules don't load on every write; the cost is a Node start-up, tens of milliseconds, on every write wherever the plugin is enabled.
 
 **A hook that never fires fails open**, so the skill checks for it: the main session writes `fence-probe.md` into the run, the hook leaves `fence-armed` beside it, and `check-fence` logs the stage that `assemble` requires.
 Keep that check whenever the fence changes; without it, a plugin whose hook stopped loading runs every agent unfenced and nothing says so.
@@ -60,6 +69,34 @@ The fence's allowlists live in [`scripts/lib/fence.ts`](scripts/lib/fence.ts), w
 
 Keeping `Bash` behind a hook allowlisting read-only git was considered and rejected: it fails open the same way, with no marker to catch it.
 Reach for it only if reviewers ever genuinely need git history back.
+
+## Where a run's files go
+
+A run's working files go in `.branch-review/<run>/` at the repo root, and `prepare` writes a `.gitignore` holding `*` into `.branch-review/`, so the folder ignores itself and the repo's own `.gitignore` is never edited.
+That works the same in any repo, whether or not it keeps agent context in an `.ai/` folder.
+It stays inside the repo because the fence allows only paths under the repo root.
+`.git/` and `.claude/` were ruled out: writes there may meet Claude Code's own protections, and `.claude/` is partly committed in many repos.
+
+## It commits, and pushes only when told
+
+At the end of generation and of burn-down the skill commits by explicit path without asking, as a new commit unless the repo's context says branches carry one amended commit.
+It pushes or opens a pull request only when the repo's context or the person says so.
+A stranger's remote must never take a force-push nobody agreed to, while the committed findings file is what lets burn-down span sessions and machines, so committing stays and pushing waits.
+The risk is a pile of small commits nobody pushes, which is why the skill looks for the repo's own amend and push rules before its first commit.
+
+## One skill, one name
+
+Reviewing your own branch and reviewing a teammate's pull request are one skill, with teammate mode as [`TEAMMATE-PR.md`](TEAMMATE-PR.md) over the shared core, named `branch-review` even though the two uses are about equal.
+People reach for it in plain words ("let's get a branch review") far more than by exact name, so the name has to be one a person would say, and the description, not the name, carries the teammate-PR triggers.
+`findings` names nothing a person would ask for, and `deep-review` reads as a mode of Claude Code's built-in code review.
+Splitting it into two skills over a shared core was set aside: the teammate overlay is a small slice, and a shared folder is structure the repo would have to design first.
+Misfires between the two uses would be the reason to revisit that.
+
+## Why the leads stay hidden from the reviewers
+
+A run brief's leads reach only the merger, after every reviewer has run.
+Handing them to the reviewers would catch a suspected defect sooner, but would aim every reviewer at the leads, so a review could no longer tell the person anything the leads hadn't already said, nor check another agent's pass independently.
+`--calibration-ref` is a flag rather than part of the brief because only a script can read a file at a ref.
 
 ## Calibration is per-repo and never promotes to a shared tier
 
@@ -79,6 +116,21 @@ Pointing `--plugin-dir` at the repo itself loads it as one plugin named after th
 A symlink in place of the copy loads the skill but not the agents, so recopy after each edit.
 The prompt tells it to spawn the agent by its `review:` name with a direct probe ("what tools do you have?", or a write the fence should refuse) and relay the report verbatim.
 Do that before committing a change rather than reasoning about whether a frontmatter key is supported; the `tools:` array-versus-string ambiguity and the unverified `skills:` key both cost time that way.
+
+## Trialling a change to the doctrine
+
+A change that could weaken what reviews find is trialled on blind replays of real past reviews, not on fake branches.
+A past findings file records how its burn-down settled every finding, so a replay has a known answer to score against, where a fake branch only shows that the flow runs.
+
+- **A replay has to be blind.** `prepare` collects earlier passes from every ref's deleted `*-code-review*.md` files, so in an ordinary clone it hands the old review to the reviewers.
+  Run each replay in a fresh local clone with no remote: one branch at the review's base, one commit carrying the reviewed code without its review files or stamp, every other ref deleted and the reflog expired.
+- **The code is the stamp's head sha**, the commit as it stood when the review ran.
+  If later amends have dropped it, a pull request's force-push timeline records every pushed head; the pull request's own head carries the burn-down's fixes and leaves nothing to find.
+- **Each run gets its own clone**, since the skill commits its findings file and a second run would read the first's as an earlier pass.
+- **Run the old and new skill on the same replay**, and count a finding at the same defect as a hit.
+  A gap of a finding or two is within run-to-run noise; two runs of the same skill on one replay have disagreed by that much.
+  Findings the key doesn't hold go unscored, since a replay can't tell a new true finding from noise.
+- **Keep a scratch repo for the stranger's path**, with no `planning/`, no calibration and no ticket in the branch name, because a well-kept repo carries everything the skill looks for and hides the gaps a stranger meets.
 
 ## Subagents can't write report-shaped `.md` files
 
