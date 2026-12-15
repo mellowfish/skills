@@ -63,6 +63,7 @@ So the review sizes every finding against a calibration file in your repo, `.ai/
 5. **Severity guidance** — anything specific to the repo, such as a check that is a security boundary even though it looks like an ordinary method.
 
 Every reviewer gets the file word for word, and where it contradicts one of the review's general tests, the calibration wins for that test.
+It sits among a repo's other agent docs in `.ai/`; the [`setup-agent-context`](../setup-agent-context/) README explains that layout as a whole.
 
 <!-- doc-links: example -->
 
