@@ -82,11 +82,17 @@ export function checkMarketplace(root: string): string[] {
     }
   }
 
-  const listedAgents = new Set<string>();
+  // Each agent file is listed by exactly one plugin: a second listing runs it under that plugin's
+  // name, which a hook keyed on the first plugin's name does not cover.
+  const listedAgents = new Map<string, string>();
   for (const plugin of manifest.plugins) {
     for (const entry of plugin.agents ?? []) {
       const rel = path.normalize(entry);
-      listedAgents.add(rel);
+      const first = listedAgents.get(rel);
+      if (first !== undefined && first !== plugin.name) {
+        problems.push(`'${rel}' is listed as an agent by both '${first}' and '${plugin.name}'`);
+      }
+      listedAgents.set(rel, first ?? plugin.name);
       const file = path.join(root, rel);
       if (!fs.existsSync(file)) {
         problems.push(`plugin '${plugin.name}' lists agent '${entry}', which does not exist`);

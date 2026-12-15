@@ -16,14 +16,19 @@ function hook(input: unknown, raw?: string) {
 }
 
 describe("globMatch", () => {
-  it("matches the whole string, with * crossing /", () => {
-    expect(globMatch("*planning/*-code-review*.md", "planning/x/reviews/x-code-review.md")).toBe(
-      true
-    );
-    expect(globMatch("*planning/*-code-review*.md", "docs/planning/x-code-review-2.md")).toBe(true);
-    expect(globMatch("*planning/*-code-review*.md", "planning/x-code-review.txt")).toBe(false);
-    expect(globMatch(".ai/review-calibration.md", "xai/review-calibration.md")).toBe(false);
-    expect(globMatch(".branch-review/*", ".branch-review/run/raw/a.txt")).toBe(true);
+  it("keeps * inside one segment, and lets **/ stand for any number of whole segments", () => {
+    const yes = (p: string, s: string) => expect(globMatch(p, s), `${p} ~ ${s}`).toBe(true);
+    const no = (p: string, s: string) => expect(globMatch(p, s), `${p} !~ ${s}`).toBe(false);
+    yes("**/planning/**/*-code-review*.md", "planning/x-code-review.md");
+    yes("**/planning/**/*-code-review*.md", "planning/x/reviews/x-code-review.md");
+    yes("**/planning/**/*-code-review*.md", "docs/planning/x-code-review-2.md");
+    no("**/planning/**/*-code-review*.md", "planning/x-code-review.txt");
+    no("**/planning/**/*-code-review*.md", "planning/improve-code-review/README.md");
+    no("**/planning/**/*-code-review*.md", "replanning/x-code-review.md");
+    no("**/planning/**/*-code-review*.md", ".planning/x-code-review.md");
+    no(".ai/review-calibration.md", "xai/review-calibration.md");
+    yes(".branch-review/*/**", ".branch-review/run/raw/a.txt");
+    no(".branch-review/*/**", ".branch-review/.gitignore");
   });
 });
 
@@ -65,6 +70,9 @@ describe("write-fence.ts", () => {
       ["code-reviewer", `${repo}/.ai/review-calibration.md`],
       ["finding-sweeper", `${repo}/planning/x-code-review.md`],
       ["review-merger", `${repo}/planning/README.md`],
+      ["review-merger", `${repo}/planning/improve-code-review/README.md`],
+      ["review-merger", `${repo}/replanning/x-code-review.md`],
+      ["code-reviewer", `${repo}/${RUNS_DIR}/.gitignore`],
       ["review-context", `${repo}/.ai/project.md`],
       ["review-context", "/etc/passwd"],
       ["review-context", `${tmp()}/.ai/review-calibration.md`],

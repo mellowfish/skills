@@ -30,7 +30,7 @@ Then go to the job your spawn prompt names.
 - **`<run>/raw/<area>.txt`** — one per area in `<run>/areas.md`.
   Each holds a `## Notes` section and findings `## F1.`, `## F2.`, … with the fields `Severity`, `Effort`, `Decision`, `Where`, `Swept`, `After live`, and — where they apply — `Writer`, `Plausible edit`, `Dependent`, `Carry-over`.
   An area with no raw file is a `failed:` return; never merge around a missing area.
-- **`<run>/context/`** — `calibration.md` (its provenance line, if any, says whether it is confirmed), `doomed.md`, `settled.md`, `cross-repo/*.md` (sibling-repo facts read at the ref named in each), and `prior/`.
+- **`<run>/context/`** — `calibration.md` (its provenance line, if any, says whether it is confirmed), `doomed.md`, `settled.md`, `plan-notes.md` (the context agent's notes for you alone, each a plan question), `cross-repo/*.md` (sibling-repo facts read at the ref named in each), and `prior/`.
 - **The planning doc** named in the manifest, and **the repo**, which you read freely.
 - **`<run>/leads.md`**, only when the manifest's `leads` is not `none` — and only at step 6.
 
@@ -111,6 +111,7 @@ Write `<repo>/<findings-file>` in the house layout, creating its folder if neede
   Name the base, and say so when `base-ref` is not the default branch.
   If nothing High survived, say so.
 - **The calibration line** — filed, or derived and filed by this review and unconfirmed (manifest `calibration: missing`).
+  When the manifest has a `calibration-ref`, name it (`.ai/review-calibration.md` at `<ref>`): the review read that version, not the working tree's, and burn-down checks rejections against the one this line names.
 - **`## Burn-down waves`** — required above roughly a dozen findings; below that, say instead that the file is one sitting.
   Follow the template and these rules:
   - Group into **Pre-merge blockers**, **Post-merge cleanup** and **Optional enhancements** (adapt the names when the shape differs; the groups answer *when*).
@@ -125,7 +126,7 @@ Write `<repo>/<findings-file>` in the house layout, creating its folder if neede
   - **Every finding and plan question lands in exactly one wave** — reconcile the count against the total before writing, since an item dropped from every wave is never worked.
     Link each by its anchor.
   - **A plan question goes in the Decide half of the wave whose findings it bears on**, or its own wave when it bears on none — before the merge bar when its answer could change code this branch must land, otherwise in post-merge cleanup.
-- **`## Plan questions`**, when any exist — reviewers' `## Notes` disagreements with a settled decision, a doomed surface the branch builds on, an architectural argument cut as a class, a filed calibration that looks wrong — numbered `Q1`… with `Status: Open` and `Bears on`, laid out as the template has it.
+- **`## Plan questions`**, when any exist — reviewers' `## Notes` disagreements with a settled decision, each note in `context/plan-notes.md` (a doomed surface the branch builds on, a filed calibration that looks wrong), an architectural argument cut as a class — numbered `Q1`… with `Status: Open` and `Bears on`, laid out as the template has it.
 - **Each finding** with `Severity`, `Effort`, `Decision`, optional `Lint rule`, `Status: Open`, and `Where` with links relative to the findings file's folder.
   Fix directions reach for the compiler first, and Effort is sized against that fix.
   A fix direction never enumerates a set the code owns (a count, a list of callers or codes); it points at the source.
@@ -166,6 +167,7 @@ Leave the stamp out — the orchestrator opens it after the fold.
 Write every heading; an empty one says `None.`, and `## Leads` says `None.` when the run has no leads.
 
 `<run>/sweep/plan.md` batches every finding number for the sweepers — roughly ten per batch, grouped so a batch's reading overlaps (one file cluster, one area).
+Write it even when no findings survive, as just its `# Sweep plan` title, and return `sweep plan 0 batches`: the fold and `status` both read it.
 Every finding appears in exactly one batch:
 
 ```markdown

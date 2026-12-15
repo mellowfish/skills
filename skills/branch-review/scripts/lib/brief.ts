@@ -14,6 +14,8 @@ export interface Brief {
 }
 
 const LEADS_HEADING = /^##\s+leads\s*$/i;
+/** Any heading that reads as a leads section, so a near miss is refused rather than leaked. */
+const LEADS_LIKE = /^#{1,6}\s*leads?\b/i;
 const LIST_ITEM = /^(?:[-*]|\d+\.)\s/;
 
 export function splitBrief(text: string): Brief {
@@ -21,6 +23,11 @@ export function splitBrief(text: string): Brief {
   const leads: string[] = [];
   let inLeads = false;
   for (const line of text.split("\n")) {
+    if (LEADS_LIKE.test(line) && !LEADS_HEADING.test(line)) {
+      throw new Refusal(
+        `the brief's heading "${line.trim()}" looks like a leads section — rename it to exactly "## Leads" so its leads stay out of the context agent's brief`
+      );
+    }
     if (line.startsWith("## ")) inLeads = LEADS_HEADING.test(line);
     (inLeads ? leads : context).push(line);
   }

@@ -139,7 +139,7 @@ Put the entry at the end of the findings file and carry on.
 **The stamp does two jobs, and only the first depends on where it lives.**
 
 - **Gathering the work's reviews in one place.** Real when the home is a planning doc, which holds every review's stamp for the work while its findings files sit in separate files.
-  Both are deleted when the plan closes out, and `git log` is the durable record from then on — as it is for a stamp in the findings file itself.
+  Both are deleted when the plan closes out, and `git log` is the durable record from then on — as it is for a stamp in the findings file itself, except when a light review's file is deleted in the same commit that completes its stamp, where the record goes with the file.
 - **Answering "did this finish?" at a glance.** Always real, in either home.
   Without it, "was burn-down completed or abandoned halfway?" means reading every finding's Status and reconciling them by hand; with it, the presence of `Resolved at` and the resolution notes answers it in one place.
   This is why the stamp earns its keep even inside the file it summarizes, and it is the job most easily forgotten when reaching for the first.

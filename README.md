@@ -2,7 +2,7 @@
 
 A collection of AI agent skills, plugins and small tools.
 
-Each skill lives in its own folder under [`skills/`](skills/), in the cross-agent `SKILL.md` format, so any agent that reads that format can use a folder as is.
+Each skill lives in its own folder under [`skills/`](skills/), in the cross-agent `SKILL.md` format, so any agent that reads that format can use a folder as is — except a skill whose plugin also ships its subagents or hooks, such as `branch-review`, which needs that plugin.
 
 ## branch-review
 

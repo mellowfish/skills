@@ -32,6 +32,7 @@ function prepared(extraCal = false) {
   const goodContext = () => {
     w("context/doomed.md", "nothing on this branch is doomed\n");
     w("context/settled.md", "nothing settled\n");
+    w("context/plan-notes.md", "No notes for the merge stage.\n");
     w(
       "context/cross-repo-requests.md",
       "# Cross-repo requests\n\nNone — no sibling repo is in scope for this diff.\n"

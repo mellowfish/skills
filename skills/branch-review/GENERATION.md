@@ -13,7 +13,7 @@ Keeping it that way is the point of the pipeline: the review's expensive half �
 1  orchestrator   commit the branch's own work in
 2  prepare        script  → <run>/manifest.md, changed-files.txt, context/calibration.md, context/prior/
    fence          probe   → <run>/fence-probe.md, then check-fence finds fence-armed
-3  context        agent   → context/doomed.md, settled.md, cross-repo-requests.md, areas.md (+ a derived calibration)
+3  context        agent   → context/doomed.md, settled.md, plan-notes.md, cross-repo-requests.md, areas.md (+ a derived calibration)
    fetch          script  → context/cross-repo/
    assemble       script  → areas/<area>.diff, prompts/<area>.md
    review:<area>  agent×N → raw/<area>.txt
@@ -38,7 +38,7 @@ Say so in the context agent's spawn line (`Light review: one area.`) so it doesn
 
 The merger skips the waves below roughly a dozen findings and says the file is one sitting; burn-down still presents it in batches of up to four, never one finding per turn — see [`BURN-DOWN.md`](BURN-DOWN.md).
 
-When the user asks for burn-down in the same session and it resolves every finding with nothing deferred or handed off, the deletion gate is already clear, so the user may ask for the findings file to be deleted in burn-down's own commit; the stamp's resolution notes carry the record, or `git log` does when the stamp lived in the file.
+When the user asks for burn-down in the same session and it resolves every finding with nothing deferred or handed off, the deletion gate is already clear, so the user may ask for the findings file to be deleted in burn-down's own commit; the stamp's resolution notes carry the record where the stamp lives in a planning doc, and when it lived in the findings file the record goes with it.
 
 **Never review the diff inline instead.** Quick reviews that skipped the reviewer or the sweeper produced most of the findings their burn-downs dismissed as noise, and one inline review missed a fix the user then had to point out; the gates are what a light review keeps.
 
@@ -114,6 +114,7 @@ Write it outside the tracked tree, such as in the session's scratch directory; a
 
 - **Everything but `## Leads` goes to the context agent**, as `context/brief.md`, which turns it into settled decisions, cross-repo requests at the refs it names, and area steers.
   Any headings work; the context agent reads it as prose.
+  The one exception is a heading that reads as leads: it must be exactly `## Leads`, and `prepare` refuses a near miss such as `## Leads:` or `# Leads`, which would otherwise hand the leads to the context agent.
 - **`## Leads` is withheld from every reviewer** and goes only to the merge stage, as `leads.md`, once the reviews are in.
   The merger checks each lead against the merged findings and files a lead the reviewers missed when the code bears it out, so a suspected defect neither steers the review nor goes missing from it.
   Each lead is its own list item.

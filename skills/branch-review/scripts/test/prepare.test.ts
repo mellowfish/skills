@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { run } from "../lib/cli.ts";
 import { EXCLUSIONS, isExcluded } from "../lib/exclusions.ts";
 import { parseManifest } from "../lib/manifest.ts";
 import { deriveOutputPath, findPlanningDoc } from "../lib/planning.ts";
@@ -251,6 +252,12 @@ describe("prepare — own mode", () => {
     expect(() => prepare(harness(repo).deps, { brief: path.join(dir, "prose.md") })).toThrow(
       /no list items/
     );
+    for (const heading of ["## Leads:", "## Leads (from the parity pass)", "# Leads", "### Lead"]) {
+      fs.writeFileSync(path.join(dir, "near.md"), `${heading}\n- the retry looks wrong\n`);
+      expect(() => prepare(harness(repo).deps, { brief: path.join(dir, "near.md") })).toThrow(
+        /looks like a leads section/
+      );
+    }
   });
 
   it("takes the calibration from another ref when asked", () => {
@@ -340,6 +347,24 @@ describe("prepare — own mode", () => {
     }
     expect(fs.existsSync(path.join(repo, ".branch-review"))).toBe(false);
     prepare(harness(repo).deps, { output: "docs/planning/x-code-review-second-pass.md" });
+  });
+
+  it("converts an absolute --output inside the repo, warning, and refuses one outside or with ..", () => {
+    const repo = featureRepo("abc-1-x", files);
+    for (const output of [`${tmp()}/planning/x-code-review.md`, "../planning/x-code-review.md"]) {
+      const h = harness(repo);
+      expect(run(["prepare", "--output", output], h.deps), output).toBe(1);
+      expect(h.err.join("\n")).toMatch(/refused: --output .* (outside the repo|\.\. segment)/);
+    }
+    expect(fs.existsSync(path.join(repo, ".branch-review"))).toBe(false);
+    const h = harness(repo);
+    expect(run(["prepare", "--output", `${repo}/planning/x-code-review.md`], h.deps)).toBe(0);
+    expect(h.err.join("\n")).toMatch(
+      /warning: --output .* is absolute — using planning\/x-code-review\.md/
+    );
+    expect(read(runDirOf(repo, h.out), "manifest.md")).toContain(
+      "findings-file: planning/x-code-review.md"
+    );
   });
 
   it("refuses when the output exists, suggesting a suffix", () => {
@@ -438,6 +463,7 @@ describe("prepare — own mode", () => {
       "planning/ABC-9/reviews/ABC-9-second-pass-code-review.md": "kept\n",
       "planning/old/ABC-9-code-review.md": "deleted one\n",
       "planning/unrelated/OTHER-1-code-review.md": "no\n",
+      "planning/ABC-90/reviews/ABC-90-code-review.md": "another ticket\n",
     });
     commit(repo, { "planning/old/ABC-9-code-review.md": null });
     commit(repo, { "planning/other/ABC-9-code-review.md": "second deleted\n" });
@@ -452,6 +478,21 @@ describe("prepare — own mode", () => {
     expect(prior.some((n) => n === "ABC-9-second-pass-code-review.md")).toBe(true);
     expect(prior.filter((n) => /^ABC-9-code-review\.md\.[0-9a-f]{7}$/.test(n))).toHaveLength(2);
     expect(parseManifest(read(run, "manifest.md")).fields["prior-passes"]).toBe("3");
+  });
+
+  it("finds a ticketless first pass from its second pass, and not a longer name's", () => {
+    const repo = initRepo();
+    commit(repo, { "README.md": "x\n" });
+    sh(repo, "switch", "-q", "-c", "work");
+    commit(repo, {
+      "src/a.ts": "a\n",
+      "planning/work-code-review.md": "first pass\n",
+      "planning/workflow-code-review.md": "another piece of work\n",
+    });
+    const h = harness(repo);
+    prepare(h.deps, { output: "planning/work-code-review-second-pass.md" });
+    const prior = fs.readdirSync(path.join(runDirOf(repo, h.out), "context/prior"));
+    expect(prior).toEqual(["work-code-review.md"]);
   });
 
   it("prunes old run directories by name only and leaves everything else", () => {

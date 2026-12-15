@@ -101,3 +101,22 @@ It is the repo's flagship: sharing it is why the repo exists, so it gets the mos
 - **Whole-branch review** — branch `migrate-branch-review`
   - Ran against base `55c24bb` at 2026-12-15 12:03 (head was `75d4bf7`), findings in `migrate-branch-review-code-review.md`.
   - 0 High · 7 Medium · 8 Low — a write fence whose allowances and tool boundary are wider than their tests pin, contract gaps between the scripts and the text that drives them, and self-contradicting steering text.
+  - Resolved at 2026-12-15 14:02.
+  - Resolution notes:
+    - Committed the filed calibration in the review's commit (Q1).
+    - Narrowed the fence's write globs so `*` no longer crosses folder boundaries (finding 1).
+    - Pinned every review agent's tool list to the fence matcher's reach, and made the marketplace lint refuse an agent listed by two plugins (finding 2).
+    - An absolute `--output` inside the repo becomes repo-relative; one outside it, or with `.` or `..` segments, is refused (finding 3).
+    - Earlier passes are matched on the work's identity with a boundary, not a raw name prefix (finding 4).
+    - Rejected the one-at-a-time wording finding — each line already meant one decision per finding — and reworded the one line naming a rule by an old name (finding 5).
+    - Teammate follow-up rounds rebase onto the PR's head sha, so fork PRs work (finding 6).
+    - `fetch` accepts `owner/repo` and files facts under the last segment (finding 7).
+    - `prepare` refuses a brief heading that reads as leads but isn't exactly `## Leads` (finding 8).
+    - The scripts' command wrapper sets `GIT_TERMINAL_PROMPT=0` on every call, so no fetch can stall on a credential prompt (finding 9).
+    - The merger always writes a sweep plan, title-only when nothing survived (finding 10).
+    - The context agent's notes for the merger moved to their own `context/plan-notes.md`, which no reviewer sees (finding 11).
+    - The context agent trusts the manifest's planning doc instead of a description of how it was found (finding 12).
+    - The findings file's calibration line names a `calibration-ref` when the run used one (finding 13).
+    - Dropped the promise that `git log` keeps a light review's record when its file is deleted in the same commit (finding 14).
+    - The repo's README and agent context name the plugin-only exception, and describe the marketplace lint once, in `workflow.md` (finding 15).
+    - Deleted a stray doc comment in `planning.ts` (finding 16, raised during burn-down).
