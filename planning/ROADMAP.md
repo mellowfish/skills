@@ -8,7 +8,7 @@ A shipped entry moves to Done with a `(shipped YYYY-MM-DD)` stamp and gets trimm
 
 ## In progress
 
-- **Migrate `branch-review`**: the two-phase review skill, with the reviewer agents it fans out to, rewritten generic; see [migrate-branch-review](migrate-branch-review/README.md).
+Nothing yet.
 
 ## Up next
 
@@ -24,6 +24,7 @@ A shipped entry moves to Done with a `(shipped YYYY-MM-DD)` stamp and gets trimm
 
 ## Done
 
+- **Migrate `branch-review` (shipped 2026-12-15)**: the two-phase review skill, its four agents and a write-fence hook, in a new `review` plugin; trialled on blind replays of past reviews, a stranger's scratch repo, teammate pull requests and the author's own working repos, then confirmed fencing from a marketplace install; the calls behind it are in the skill's `MAINTAINING.md`.
 - **Migrate `planning` (shipped 2026-12-12)**: the skill, its work-items generator and a new `workflow` plugin, trialled two rounds in scratch repos; the calls behind it are in `.ai/skill-design-calls.md`.
 - **Decide how skill scripts run once installed (shipped 2026-12-12)**: Node's built-in type stripping, dependency-free; recorded in `.ai/stack.md`.
 - **Review the writing-for-agents migration, and add `setup-agent-context` (shipped 2026-12-12)**: the migration's wording calls and the upstream material left out settled one at a time, `MEMORY-FORMAT.md` added, and the `.ai/` layout split into its own setup skill, trialled three rounds on scratch repos; the calls the skills don't explain are in `.ai/skill-design-calls.md`.
