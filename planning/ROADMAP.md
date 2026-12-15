@@ -8,16 +8,18 @@ A shipped entry moves to Done with a `(shipped YYYY-MM-DD)` stamp and gets trimm
 
 ## In progress
 
-Nothing yet.
+- **Migrate `sessions`**: the skill for running durable agent sessions under tmux, one per checkout or worktree, rewritten generic.
+  See [migrate-sessions](migrate-sessions/README.md).
 
 ## Up next
 
-- **Migrate `sessions`**: the skill for running durable agent sessions under tmux, one per checkout or worktree, rewritten generic.
+Nothing yet.
 
 ## Later
 
 - **Offer `planning/` from `setup-agent-context`**: now that the planning skill is here, step 2 asks whether to set up `planning/`, proposing yes, and `LAYOUT.md` points to the planning skill.
 - **Document the repo's skill philosophy**: what makes a skill here worth shipping and how it is shaped, written for a person to read and for an agent to point to.
+- **Linux support for `sessions:spawn`**: trial the CLI on a Linux machine with tmux and Claude Code, check that liveness and the `ver` column read correctly from the process title there, and widen the skill's macOS-only claim once they do.
 - **A permission-rules skill, lowest priority**: model-invoked when editing permission rules or when auto mode blocks something, covering when to deny versus allow, why a wide allow list is a hole, how a prefix-matched deny gets bypassed, and how to word auto-mode exceptions.
   Every example has to be generic, and its claims checked against current Claude Code behaviour first.
   Once it lands, link it from the Negation section of `writing-for-agents`.
