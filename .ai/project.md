@@ -43,3 +43,4 @@ Things that follow from it:
 ## See also
 
 - [skill-design-calls.md](skill-design-calls.md) — Read before changing what a skill covers, or how its files are split.
+- [human-docs.md](human-docs.md) — Read before writing or editing a README, `CREDITS.md`, `UPSTREAM.md`, `MAINTAINING.md` or other markdown meant for people browsing GitHub.
