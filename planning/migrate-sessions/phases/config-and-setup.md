@@ -1,10 +1,10 @@
 # Config and setup
 
-Move the tool's files into its own homes and give a new user a way in (0001, 0005, 0008, 0009, 0010).
+Move the account map into the tool's config home and give a new user a way in (0001, 0005, 0008, 0010).
+The roster's new path and format landed in folders, roots and names.
 
 ## What gets built
 
-- The roster at a path named for `sessions`, in a format that takes new fields, holding the session name per folder.
 - The account map read from `~/.config/sessions/accounts`.
 - `sessions setup`: with no flags a report of what is in place and what is missing, each with its fix; with flags (`--root`, `--link`) doing it; safe to rerun.
   Any verb that runs into missing setup points at it.

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Launcher for `sessions`. A symlink on PATH points at this file, so every call — an agent's or a
+# person's after a reboot — is one plain `sessions <verb>`, independent of where the skill is
+# installed. It runs the CLI on Node's built-in type stripping, so it needs nothing installed
+# beyond Node itself.
+#
+# Renaming or moving this file breaks that symlink silently; re-point it in the same change.
+set -euo pipefail
+
+# Follow the symlink chain to the real file, so the CLI is found from wherever the link lives.
+src=${BASH_SOURCE[0]}
+while [[ -L "$src" ]]; do
+  dir=$(cd -P "$(dirname "$src")" && pwd)
+  src=$(readlink "$src")
+  [[ "$src" == /* ]] || src=$dir/$src
+done
+dir=$(cd -P "$(dirname "$src")" && pwd)
+
+# An older Node fails on the TypeScript before the CLI could say why, so the floor is checked here.
+need="Node 22.18 or later (23.6 or later on 23)"
+command -v node >/dev/null || { echo "sessions: node is not on PATH — install $need" >&2; exit 1; }
+ver=$(node --version)
+IFS=. read -r major minor _ <<<"${ver#v}"
+if (( major < 22 || (major == 22 && minor < 18) || (major == 23 && minor < 6) )); then
+  echo "sessions: node $ver cannot run the CLI — install $need" >&2
+  exit 1
+fi
+
+exec node "$dir/sessions.ts" "$@"

@@ -46,6 +46,13 @@
           }
         ]
       }
+    },
+    {
+      "name": "sessions",
+      "description": "Running agent sessions that outlast the terminal: durable Claude Code sessions in tmux, reachable by Remote Control, one per project or per git worktree.",
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/spawn"]
     }
   ]
 }
