@@ -17,6 +17,7 @@ Move everything Claude Code-specific behind one `harness` module (0009), with th
 
 - A second harness, a `--harness` flag, or any field that selects one.
 
-## Questions this phase answers
+## Questions this phase answered
 
-- Whether accounts belong behind the seam whole, or only their environment does; the map itself is the tool's (0008).
+- **Only an account's environment is behind the seam, plus the folder the implicit account uses.**
+  The map, its parsing and the choice of account for a launch stay in `accounts.ts`; the harness answers what an account folder changes in a process's environment, and which folder applies with no map.

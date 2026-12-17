@@ -1,0 +1,61 @@
+# Environment facts `sessions` depends on
+
+Each was verified directly; none is an assumption, and each is a trap if forgotten.
+Where a fact names the Claude Code build or the date it was checked on, that is the one it holds for; the rest were checked on builds from late 2026 that were not recorded.
+Read this before changing how the tool reads liveness, Remote Control state or versions, or removes a worktree, and when its output disagrees with what is on screen.
+A fact may have moved on a later build; when one seems wrong, check it against the build in hand before trusting either.
+
+1. **`pane_pid` is the `claude` process.** tmux runs `claude` as the pane's own process, with no shell wrapper.
+   Liveness must be read from that pid's argv — **not** from `pane_current_command`, which `claude` overwrites with its version string (`2.1.236`).
+   Trusting it reports every live session as dead, which would make `reap` destroy working sessions.
+   The `VER` column reads that same process title.
+   Rechecked on 2.1.348 sessions on 2026-12-18.
+2. **Dead husks cannot accumulate.** If `claude` exits, tmux tears down the pane and the session with it.
+   There is nothing to garbage-collect on that axis, so cleanup is about live orphans only.
+3. **Archiving in the Desktop app only hides a session.** The process keeps running and stays addressable — verified by archiving a probe and finding it still live and still listed minutes later.
+   Nothing in `claude agents --json` marks a session as archived; the `REMOTE` column (fact 9) is what finds them.
+4. **Deriving a name from prompt text produces an invalid one, after the damage is done.** An early version slugified the prompt.
+   Given a real brief, it kept every line, each truncated separately, and `tmux new-session` rejected the multiline result.
+   Because that happened after `git worktree add`, the run left a worktree behind for the retry to collide with, and the dry run had shown nothing wrong.
+   Hence the label, up-front validation of every derived name, and rollback of the worktree on any later failure.
+5. **`git worktree remove` exits non-zero on a *successful* removal** whenever it cannot `rmdir` the directory afterwards — the normal case, since `claude` writes its own ignored `.claude/` state into the worktree.
+   The outcome must be judged by whether the `.git` link survives, not by the exit code; judging by exit code reports removed worktrees as kept.
+   Not reproduced on git 2.51.0 on 2026-12-18: with ignored `.claude/` state, inside the repo or beside it, and with a process sitting in the directory, removal exited 0 and took the directory; judging by the link is right either way, so it stays.
+6. **A session killed before it registers strands its entry in the app's session list.** `claude agents --json` does not know a new session for its first few seconds, and killing one inside that window leaves an entry that no local cleanup can clear.
+   Observed across three reaps: the two done at status `waiting` deregistered cleanly; the one done at status `unknown` stayed listed with its process long dead.
+   So `stop`, `restart` and `reap` refuse an unregistered session unless `--force`.
+7. **A reboot destroys every session and preserves every worktree.** Without a tmux plugin that saves and restores sessions, nothing in tmux survives a restart, while the worktrees are plain directories that are all still there.
+   That is why `resume` exists, and why the roster remembers which folders had a primary session.
+8. **Archiving a Desktop session also detaches its worktree, in place.** The branch is left exactly where it was and HEAD stops pointing at it: the worktree's reflog reads `reset: moving to HEAD` then `checkout: moving from <branch> to HEAD`, both stamped the minute the pane went away.
+   So a Desktop-origin worktree is normally detached but recoverable — every detached worktree on the machine it was checked on had a branch sitting on its exact commit — which is why `--reattach` exists and why it only ever moves HEAD back onto a branch already there.
+9. **Archiving a session closes the Remote Control connection and nothing else, and the transcript is the dependable local trace.**
+   The process runs on indefinitely, unreachable from Desktop and Remote Control, while `claude agents --json` goes on reporting it `idle`; that payload has no connectivity field, which is why the leak is invisible.
+   What it does carry is `sessionId` and `startedAt`, which lead to `~/.claude/projects/*/<sessionId>.jsonl`.
+   A bridge start appends a `bridge_status` record (`/remote-control is active · …`); every terminal bridge error appends an `informational` record, `Remote Control disconnected — <reason>`: an archive's reason is `… ended or archived from another device or app (code 4090)`, an auth give-up's is `OAuth token unavailable — run /login …`.
+   On 2026-09-25 those were the only two reasons on the machine checked; on 2026-12-18 the archive record and the `bridge_status` and `bridge-session` records read the same through 2.1.351.
+   The last event wins.
+   Two traps sit on the way to it.
+   Only events newer than `startedAt` describe the running process: `--continue` replays the old transcript, banners included, onto a fresh connection.
+   And `/clear` rotates the transcript mid-process: the registry's `sessionId` moves to a new file while the connect record stays in the file current at launch.
+   What ties a process's files together is the bridge session id (`cse_…`) in their `bridge-session` records, which survives every clear — one session held the same id across seven files.
+   So the lookup reads the current file plus every sibling touched since launch that names the same bridge.
+   The same rotation makes a cleared session detectable: its current file opens with the `/clear` command and holds no real prompt after it, which `list` shows as `(cleared)`.
+   The Remote Control pill on screen is a fallback only.
+   Under `"tui": "fullscreen"` it is drawn on the logo line at the top of the transcript, and fullscreen runs on the alternate screen, so tmux keeps no history and the pill is readable only until that line scrolls off.
+10. **The socket count is not a disconnect signal — measured, not assumed.** One session either side of an archive went from 16 established TLS connections to 15, against a 3–17 spread across healthy sessions and one live session holding none.
+    The Remote Control connection terminates on the same host as the API pool, so there is no threshold.
+    Recorded because it is the obvious next idea and it does not work.
+11. **Claude Code deletes unlocked worktrees out from under live sessions, and the lock reason is the whole defence.** `cleanupStaleAgentWorktrees` sweeps `<repo>/.claude/worktrees/*`, skipping anything whose directory mtime is newer than its cutoff and then consulting the lock.
+    `mayReleaseWorktreeLock` keeps a worktree only when its reason does *not* match `/^claude (?:agent|session) .{1,255} \(pid (\d{1,10})(?: start (.{1,255}))?\)$/`; an unlocked one, or one locked in Claude's own format whose pid has died, is removed.
+    Verified against 2.1.281 on 2026-09-24, after two live sessions were found running in deleted directories, with only their pushed branches surviving.
+    Rechecked against the 2.1.352 binary on 2026-12-18: both functions are there and the regex is byte-identical, though `mayReleaseWorktreeLock` no longer appears by name.
+    `git worktree remove --force` does not beat a lock (git wants `-f -f`), and `releaseStaleClaudeWorktreeLocks` releases only Claude's own pid-carrying format, so this tool's locks are never touched.
+12. **`claude --continue` with nothing to continue exits at once.** It prints `No conversation found to continue` and exits 1, so tmux tears the session down seconds after a launch that `tmux new-session` reported as a success.
+    A transcript only counts when its `entrypoint` is not `sdk-cli`: a `claude -p` run in the directory leaves one that `--continue` ignores, while `cli` and `claude-desktop` transcripts are both picked up.
+    Verified on 2026-12-15 with probes over each case, after a hand-made worktree's `resume` died this way, and rechecked on 2.1.352 on 2026-12-18.
+    In a folder not yet trusted, the trust prompt comes first, so the session waits there instead of exiting.
+    So every launch that would pass `--continue` first checks the account's `projects/<slugified-cwd>`, and starts fresh where there is nothing to pick up.
+
+A related trap when inspecting leftovers by hand: because the worktree lives *inside* the main repo, git run in a leftover directory whose `.git` link is gone answers for the main checkout, so `git status` there reports the main repo's files.
+A leftover directory tells you nothing about the branch it held — read `git worktree list`.
+`reap` refuses such residue for exactly this reason.

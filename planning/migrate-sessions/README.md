@@ -1,6 +1,6 @@
 # Migrate `sessions`
 
-- **Status:** planned; next is the parity port
+- **Status:** In flight; trials ran two rounds, and `setup --link` from a marketplace install waits on the build being pushed
 
 ## Summary
 
@@ -38,12 +38,12 @@ No open questions remain.
 
 Ordered so each phase is checked against the one before it (0009).
 
-1. [Port at parity](phases/port-at-parity.md) — the CLI and its tests on the skill-script rules, every workplace detail replaced, behaviour unchanged.
-2. [Harness seam](phases/harness-seam.md) — Claude Code-specific code behind one module, neutral names outside it.
-3. [Folders, roots and names](phases/folders-roots-and-names.md) — `--dir`, roots, name resolution and clashes, `rename`, display names, `list`.
-4. [Config and setup](phases/config-and-setup.md) — the roster and account map in their new homes, `setup`, the `worktree-created` hook.
-5. [Skill text](phases/skill-text.md) — `SKILL.md`, references, `MAINTAINING.md`, the README and the plugin entry.
-6. [Trials](phases/trials.md) — a stranger's runs in scratch repos, the environment facts rechecked.
+1. [Port at parity](phases/port-at-parity.md) — done on the branch; the CLI and its tests on the skill-script rules, every workplace detail replaced, behaviour unchanged.
+2. [Harness seam](phases/harness-seam.md) — done on the branch; Claude Code-specific code behind `lib/harness/`, neutral names outside it.
+3. [Folders, roots and names](phases/folders-roots-and-names.md) — done on the branch; `--dir`, roots, name resolution and clashes, `rename`, display names, `list`, and the roster in its new home and format.
+4. [Config and setup](phases/config-and-setup.md) — done on the branch; the account map in its new home, `setup`, the `worktree-created` hook.
+5. [Skill text](phases/skill-text.md) — done on the branch; `SKILL.md`, references, `MAINTAINING.md`, the README and the plugin entry.
+6. [Trials](phases/trials.md) — two rounds done on the branch, the facts and the allow rule rechecked; the marketplace `--link` check is left.
 7. [Switch-over](phases/switch-over.md) — land, move the author's machine over, retire the private copy.
 
 ## Decisions

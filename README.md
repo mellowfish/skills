@@ -21,6 +21,7 @@ It needs [Claude Code](https://claude.com/product/claude-code) with the `review`
 | ------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `review`     | [`branch-review`](skills/branch-review/)             | Reviews a branch or a teammate's pull request with subagents into a findings file, then works it down over later sessions.                                                                                                                                                                                                                             |
 | `workflow`   | [`planning`](skills/planning/)                       | Planning docs for in-flight work: where a plan lives, the folder shape it takes, and closing it out.                                                                                                                                                                                                                                                   |
+| `sessions`   | [`spawn`](skills/spawn/)                             | Runs durable Claude Code sessions in tmux, reachable by Remote Control: one per project folder, or one per git worktree for a task split off on its own, with reboot recovery and guarded cleanup.                                                                                                                                                     |
 | `agent-docs` | [`setup-agent-context`](skills/setup-agent-context/) | Sets up a repo's agent context: [`AGENTS.md`](skills/setup-agent-context/template/AGENTS.md) and [`CLAUDE.md`](skills/setup-agent-context/template/CLAUDE.md), an [`.ai/`](skills/setup-agent-context/template/.ai/) spine with a memory index, and gitignored local context.                                                                          |
 | `agent-docs` | [`writing-for-agents`](skills/writing-for-agents/)   | Reference for writing anything an agent reads: skills, agent definitions, `AGENTS.md` / `CLAUDE.md`, memory and context files. Adapted from [Matt Pocock's skill of the same name](https://github.com/mattpocock/skills/tree/main/skills/productivity/writing-for-agents); see its [differences from upstream](skills/writing-for-agents/UPSTREAM.md). |
 
@@ -31,6 +32,7 @@ Add the [marketplace](.claude-plugin/marketplace.json) once, then install the pl
 ```text
 /plugin marketplace add mellowfish/skills
 /plugin install review@mellowfish
+/plugin install sessions@mellowfish
 ```
 
 A plugin installs as a whole, so to take a single skill without the rest of its plugin, copy its folder into your own skills directory.

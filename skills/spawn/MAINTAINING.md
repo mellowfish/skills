@@ -1,0 +1,110 @@
+# spawn — maintainer notes
+
+For whoever is changing this skill or its CLI, not for a session running it; what the skill does and how to adopt it are in the [README](README.md).
+Only [`SKILL.md`](SKILL.md) loads when the skill fires; [`references/`](references/) is read on demand, and this file by hand.
+
+## What ships where
+
+The skill is this folder: `SKILL.md`, the two reference files, and the CLI under [`scripts/`](scripts/).
+It ships as the `sessions` plugin in the repo's [marketplace](../../.claude-plugin/marketplace.json), so [Claude Code](https://claude.com/product/claude-code) names it `sessions:spawn`.
+The plugin is the theme — running, tracking and recapping agent sessions — with room for more skills of that kind; `spawn` was chosen over `run`, `start`, `launch` and `dispatch` because it pairs with the CLI's `reap` the way processes are talked about.
+The name leans towards starting, so the description has to keep covering listing, restarting and reaping.
+
+Unlike `branch-review`, nothing here needs the plugin: the folder copied into a skills directory works as is.
+
+### The CLI and its launcher
+
+- [`scripts/sessions`](scripts/sessions) is a bash launcher that follows its own symlink, checks the Node floor (an older Node fails on the TypeScript before the CLI could say why), and runs [`scripts/sessions.ts`](scripts/sessions.ts) on Node's type stripping.
+  The scripts follow the repo's skill-script rules: no runtime dependencies, erasable TypeScript only, `.ts` on relative imports.
+- **People get a `sessions` command on their own `PATH`** because after a reboot `sessions resume --all` is typed by hand, before any agent is running.
+  The agent uses the same command once it is linked, and `node <skill-dir>/scripts/sessions.ts` only before then.
+  It prefers the command because an allow rule matches the start of a command, and the skill's folder sits in a plugin cache path that changes with every update.
+- **A plugin `bin/` folder was rejected.** Claude Code puts it on the Bash tool's `PATH` only, never the person's shell or tmux, and since every plugin here has the repo root as its source, a `bin/` would reach every plugin's users.
+- **`setup --link` links the marketplace clone's launcher, not the cache copy it runs from**, since an update leaves the old cache folder behind and a link into it goes stale.
+  The mapping is the harness's `stablePath`; it is the one path in the tool that depends on how Claude Code lays out plugins, so check it when an install stops linking.
+  The linked command can run a newer commit than the installed skill text while an update is pending.
+- Renaming or moving the launcher breaks every link to it silently.
+
+## The harness seam
+
+Everything specific to Claude Code sits in [`scripts/lib/harness/claude-code.ts`](scripts/lib/harness/claude-code.ts), behind the interface in [`scripts/lib/harness/index.ts`](scripts/lib/harness/index.ts): launch arguments, continue and resume, liveness and version from the process, the session registry, Remote Control state, transcripts and the cleared state, include approval and the trust warning, where worktrees go and how they are locked, an account's environment, and the folder marker.
+Only that harness ships, and there is no `--harness` flag or setting.
+
+- **Why a seam with one implementation:** a second harness is a plausible future, and drawing the line while the code was being reworked was cheap; a general abstraction built now would be a guess at its shape.
+- **Names outside the seam are neutral** — the `REMOTE` column, `agentPaneAt`, the `sessions-account` file — and output that names the process takes the harness's `name`.
+- [`scripts/lib/usage.ts`](scripts/lib/usage.ts) is the one file outside the seam allowed to name Claude, since the help describes the harness that ships.
+- [`scripts/test/seam.test.ts`](scripts/test/seam.test.ts) is the check: no module outside `harness/` and `usage.ts` names Claude in code, and none imports the Claude Code module.
+
+## Design calls the code does not explain
+
+### One tool, one verb set
+
+- **Primary and worktree sessions are one tool with one set of verbs**, not a noun per kind, because the common calls are the bulk ones — `restart --all` after an update, `resume --all` after a reboot — and a noun split would make each of them two commands.
+  The flags say which kind a single-target call means; `--kind` narrows a bulk call and is never needed for the common case.
+- **Arguments are named flags**, not positions, so a call documents itself and a refusal can name the missing flag; `rename` and `roots`, whose targets are unambiguous, are the positional exceptions.
+- **`resume` absorbed the old `adopt`**: it puts a session into any linked worktree of the repo, hand-made ones included, and writes no git state unless `--reattach` is given.
+  Hand-made worktrees (made for staging files and the like) still deserve a properly attached session.
+- **A bulk verb is one pass, reported in one shape**, in `list` order, every check made before anything is killed.
+  The two kinds were once separate scripts with three output dialects, and their failure paths had already drifted; one loop is what keeps them from drifting again.
+  A failed launch never throws out of the loop, since that once left a primary killed and every target after it untouched.
+
+### The guard is the skill, not the permission prompt
+
+Every verb is meant to be allowable with one `Bash(sessions:*)` rule, because "restart all sessions" said in chat is the permission, and a prompt after it is a second approval.
+That moves the guard into `SKILL.md`: change session state only when the person asked.
+The tool keeps its own guards underneath: the `ps-` and `wts-` prefixes as the authorization boundary (a worktree verb never acts on a `ps-` session, nor the reverse), `--force` for busy and unregistered sessions, `reap`'s merged-PR verdict, and `-n` on everything that writes.
+
+### Folders, roots and names
+
+- **A primary session is any folder with a `CLAUDE.md` or a `.git`.**
+  Its ancestor treated note wikis as a second kind with their own flag, root, roster key and prefix; side by side, only the branch column and the worktree verbs needed git, so one model covers both and named roots replace the two hard-coded ones.
+- **Roots live in `~/.config/sessions/roots`, kept by `roots` verbs**, so neither person nor agent edits a config file, and a file reaches every shell and tmux server where an environment variable goes missing after a reboot.
+  There is no default root, and none is required: plenty of people have no common folder for one to name.
+- **A root is searched one level down unless `--depth` says otherwise**; the ancestor walked three levels everywhere for one deep repo's sake.
+  Discovery skips dotted folders and does not look inside a folder it found, so a worktree under `.claude/` or a monorepo package never shows up as a folder of its own.
+- **An ambiguous name is refused, never guessed**, since a wrong guess starts or stops the wrong session.
+- **The roster records each folder's session name** rather than deriving it, so a name can change without losing the session; a clash is refused with both ways out, and the person chooses, because scoping both names is usually clearer but not always.
+- **The display name defaults to the folder in title case**, behind its root's label when it has one: a prefix on every session is noise for the root most sessions live under, and right for a few, such as a notes vault.
+  A name set in the app wins, and is remembered in `names.jsonl` beside the roster, since Claude deletes a session's record when its process exits and `stop` takes the folder off the roster.
+- **The roster is JSON Lines at `~/.local/state/sessions/roster.jsonl`**, so a field (a harness, say) can be added later without breaking a reader; a line that does not parse stops the run rather than being dropped by the next write, and a key the tool does not know survives a rewrite.
+- **`list` shows the roster and what runs**, archived and down sessions included, since archived processes are the cleanup queue and a down worktree is still there to resume or reap; `--available` adds everything else under the roots, which grows with every root.
+
+### Worktrees
+
+- **The branch is the label, with no tool prefix.** A prefix split local names from pushed ones, since agents push without it, and later sessions found two names for one piece of work.
+  `start` refuses a label whose branch is already on origin as last fetched, which is what keeps session branches apart now.
+  A repo can still set `git config sessions.branchPrefix`.
+  `resume` and `reap` still strip a leading `claude/` from branches made under the old rule; that stripping can go once no such branch is likely to remain.
+- **The lock reason keeps its historical text**, `worktree-session: live tmux session <name>`, so every lock on disk reads the same whichever version took it.
+  It only has to be a string Claude Code would not have written ([fact 11](references/environment-facts.md)).
+- **`reap` never takes `--all`**: a sweep would remove every clean worktree, an open PR's included, and each worktree's work wants judging first.
+  It never touches residue whose `.git` link is gone, since git run there answers for the main checkout and would read the removal as done.
+- **The `worktree-created` hook is the person's own script**, run once in a new worktree before launch, never on resume, with no timeout; a failure only warns.
+  A fresh worktree lacks everything git ignores, and what fills it is each person's own.
+  Running the repo's own Claude `SessionStart` hooks was rejected: they expect Claude's input and would tie a general need to one harness.
+  If per-repo behaviour is ever needed, the extension is a local `git config sessions.worktreeCreated`, never a hook file committed in a repo, which would run code from any clone.
+- `--install` stays its own flag, since installing dependencies is common enough to want one.
+
+### Setup and accounts
+
+- **`setup` never prompts.** The agent runs the CLI and cannot answer a prompt, so the asking happens in the conversation, `SKILL.md`'s first-run section walks it, and the CLI stays scriptable; one verb that both reports and fixes gives any refusal a single place to point.
+- **Multi-account support stays, its map at `~/.config/sessions/accounts`**, one `name<TAB>config-folder` line each, the first line the fallback.
+  A personal and a work subscription on one machine is common, and the refusal of an unknown account name has caught real launches headed for the wrong one; with no map, nothing about accounts appears.
+  The default folder's account is launched with `CLAUDE_CONFIG_DIR` *removed*, not set: set to `~/.claude`, Claude reads a different, logged-out global config.
+
+### Platforms
+
+The skill claims macOS, where it has run, calls Linux untried rather than unsupported, and makes no Windows claim.
+The CLI's only calls outside Node are tmux, git, `gh` and two `ps` forms Linux shares; the likeliest gap is `VER`, which reads the version Claude writes into its process title on the same path that judges liveness.
+Widening the claim needs a trial on Linux with liveness and the version reading correctly.
+
+## The environment facts
+
+[`references/environment-facts.md`](references/environment-facts.md) is the most valuable part of the skill and the most version-bound: each fact is an observed behaviour of Claude Code, tmux or git that the code relies on.
+When a fact changes, change the code that relies on it and the fact together, and record the build it was checked on.
+
+## Testing
+
+The tests under [`scripts/test/`](scripts/test/) run in the repo's Vitest suite on a fake machine ([`scripts/test/machine.ts`](scripts/test/machine.ts)): tmux, `claude agents`, and a small git with worktrees, branches, locks and config.
+`reap` has the most tests, since it is the destructive verb; loosening its no-force removal, its merged-PR tip check or its residue guard fails them.
+Anything touching a live machine — a real start, restart or reap — is checked by hand on a throwaway worktree, since the fake cannot show what Claude Code or Remote Control does.
