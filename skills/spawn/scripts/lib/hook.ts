@@ -1,8 +1,12 @@
 /**
- * The `worktree-created` hook: a script of the user's own, run once before a new worktree's
- * session launches, to fill in what git leaves out of a fresh checkout — local config, symlinks,
+ * The `worktree-created` hook: a script of the user's own, run once per worktree, before the first
+ * session this tool launches there, to fill in what git leaves out of a fresh checkout — local config, symlinks,
  * `.env` files. What it does, and for which repos, accounts or roots, is the script's to decide
  * from the context it is given; the tool carries no per-target configuration for it.
+ *
+ * Once, whoever made the worktree: `start` runs it on the one it creates, `resume` and `restart` on
+ * one made by hand or by a desktop app that has not had it. Never again after that, since a script
+ * that copies an `.env` would overwrite what the session has since changed in it.
  *
  * It never stops a launch: a session that starts without its local files beats one that never
  * starts, and the warning says what failed.
@@ -10,7 +14,7 @@
 import fs from "node:fs";
 import { type Accounts, accountEnv, applyEnv } from "./accounts.ts";
 import type { Config } from "./config.ts";
-import type { Exec } from "./exec.ts";
+import { type Exec, output, outputTail } from "./exec.ts";
 import { tilde } from "./folders.ts";
 import { rootOf } from "./roots.ts";
 
@@ -54,14 +58,37 @@ export function hookEnv(
   };
 }
 
-/** Run the hook in the new worktree, if there is one; a failure is a warning. */
+/**
+ * The mark that a worktree has had the hook, in its own git dir: never tracked, and removed with
+ * the worktree, so one recreated at the same path is new again.
+ */
+const RAN_GITPATH = "sessions-hook-ran";
+
+const ranFile = (exec: Exec, wt: string) =>
+  output(exec, "git", ["rev-parse", "--path-format=absolute", "--git-path", RAN_GITPATH], {
+    cwd: wt,
+  })?.trim();
+
+function hasRun(exec: Exec, wt: string): boolean {
+  const f = ranFile(exec, wt);
+  return !!f && fs.existsSync(f);
+}
+
+/** The line a dry run adds for a launch that would run the hook, or none. */
+export function hookPlan(h: Pick<HookCtx, "exec" | "cfg">, wt: string): string[] {
+  const file = h.cfg.worktreeCreatedHook;
+  if (hookState(file) !== "ready" || hasRun(h.exec, wt)) return [];
+  return [`would run ${tilde(h.cfg, file)} first`];
+}
+
+/** Run the hook in a worktree that has not had it, if there is one; a failure is a warning. */
 export function runWorktreeCreated(
   h: HookCtx,
   o: { wt: string; repo: string; account: string; label: string; branch: string }
 ): void {
   const file = h.cfg.worktreeCreatedHook;
   const state = hookState(file);
-  if (state === "absent") return;
+  if (state === "absent" || hasRun(h.exec, o.wt)) return;
   const shown = tilde(h.cfg, file);
   if (state === "not-executable") {
     h.io.err(`sessions: ${shown} is not executable, so it was skipped — chmod +x it to run it\n`);
@@ -69,8 +96,15 @@ export function runWorktreeCreated(
   }
   h.io.err(`sessions: running ${shown}\n`);
   const r = h.exec.run(file, [o.wt, o.repo], { cwd: o.wt, env: hookEnv(h, o), input: "" });
+  // Marked even on a failure, which may have come after files were laid down.
+  try {
+    fs.writeFileSync(ranFile(h.exec, o.wt) ?? "", "");
+  } catch {
+    h.io.err(
+      `sessions: could not record that ${shown} ran in ${o.wt}, so it may run there again\n`
+    );
+  }
   if (r.code === 0) return;
   h.io.err(`sessions: ${shown} failed (exit ${r.code}) — launching anyway\n`);
-  for (const line of r.stderr.trimEnd().split("\n").filter(Boolean).slice(-5))
-    h.io.err(`          ${line}\n`);
+  for (const line of outputTail(r)) h.io.err(`          ${line}\n`);
 }

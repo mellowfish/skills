@@ -19,7 +19,7 @@
     "format:check": "npm run format:code:check && npm run format:md:check",
     "format:code": "prettier --write \"**/*.ts\"",
     "format:code:check": "prettier --check \"**/*.ts\"",
-    "format:md": "textlint --fix $(git ls-files -co --exclude-standard '*.md') && remark --ignore-path .remarkignore --silently-ignore $(git ls-files -co --exclude-standard '*.md') --quiet --output",
+    "format:md": "textlint --fix \"**/*.md\" && remark --ignore-path .remarkignore . --ext md --quiet --output",
     "format:md:check": "textlint \"**/*.md\" && tsx bin/check-md-format.ts --ignore-path .remarkignore . --ext md --quiet",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",

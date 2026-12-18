@@ -21,7 +21,15 @@ import { claudeCode } from "./claude-code.ts";
  * known either way; a harness with no remote access reports `-` throughout.
  */
 export type RemoteState =
-  "archived" | "auth" | "failed" | "reconnecting" | "connecting" | "active" | "?" | "-";
+  | "archived"
+  | "archived?"
+  | "auth"
+  | "failed"
+  | "reconnecting"
+  | "connecting"
+  | "active"
+  | "?"
+  | "-";
 
 /** What pre-launch preparation needs: the run's machine, settings, accounts and output. */
 export interface PrepCtx {

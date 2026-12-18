@@ -23,7 +23,8 @@ Suggesting a worktree session for a side quest is fine; launching it waits for t
 ## First run
 
 Run this when `sessions` is not on `PATH`, or a verb's refusal names `sessions setup`.
-Until the command is linked, run the CLI with Node from this skill's folder: `node <this folder>/scripts/sessions.ts <verb>`.
+Until the command is linked, run the launcher from this skill's folder by path: `bash <this folder>/scripts/sessions <verb>`.
+It checks the Node version before anything else, so a too-old Node is reported by name.
 
 1. Run `setup` with no flags.
    It never prompts and changes nothing; it reports each piece as `ok`, `missing` with its fix, or `optional`.
@@ -42,8 +43,8 @@ Until the command is linked, run the CLI with Node from this skill's folder: `no
 5. Mention the optional extras only if they bear on what the person said: an account map for a second Claude subscription, and a `worktree-created` hook for files git leaves out of a new worktree (`.env`, local config).
    Both are described in `sessions help`.
 
-macOS is where this has run.
-Linux is untried, likely close, and the `VER` column is the part most likely to differ; say so if the person is on Linux, and make no Windows claim.
+Only macOS is supported; Linux and Windows are not.
+If the person is on either, say so before setup rather than after something fails.
 
 ## Splitting off a task into a worktree
 
@@ -61,8 +62,9 @@ That is the whole handoff.
 **The label drives everything, so nothing needs overriding.** It becomes the branch, the worktree directory, the tmux session, the Remote Control name and the name Claude reports; case is preserved.
 Reaching for `--branch`, `--path` or `--name` is a sign the label is wrong.
 Keep it ticket- or topic-scoped and free of phase language ("phase 2", "slice 3"): it ends up in a branch name and in the app's session list, and the tool warns but does not refuse.
-Pass `--install` for a Node repo: a fresh worktree has no `node_modules`, so Node resolves workspace packages from the main checkout and typechecks against its stale build output, with errors that read as missing exports.
-In a repo that commits no lockfile, the install leaves one untracked, and `reap` later counts it as work.
+A fresh worktree has none of what git ignores, dependencies included.
+When the repo documents an install step — in its README, contributing guide or agent context — pass that command as `--install "<command>"`; it runs in the worktree before launch, and a failure only warns.
+An install that writes a lockfile the repo does not commit leaves it untracked, and `reap` later counts it as work.
 
 **Brief it like a peer that shares your context.** The worktree's session loads the same `CLAUDE.md` and imports as the main checkout — `start` approves its external includes before launch, and the person's `worktree-created` hook, if they have one, lays down what git leaves out.
 
@@ -115,6 +117,10 @@ The **roster** is the set of folders meant to have a primary session: a folder j
 A repo whose worktrees have had sessions is kept on it too, with no primary, so its worktrees come back after a reboot; it leaves with its last worktree.
 So when proposing a `stop`, say that it also takes the folder off the roster.
 
+Name a folder by its path, or by what `list`'s `FOLDER` column shows for it.
+A name that matches more than one folder is refused with the candidates; put them to the person rather than picking one.
+`stop` and `restart` act only on a session the folder has, so a folder never started has nothing to stop.
+
 **Naming is the person's call whenever the CLI refuses a name.**
 
 - A bare name found in more than one place is refused with the qualified forms (`<root>:<name>`, or a path); ask which they meant, never pick.
@@ -130,14 +136,13 @@ So when proposing a `stop`, say that it also takes the folder off the roster.
 ```bash
 sessions list                              # what is up, what is down, what is waiting
 sessions resume --all                      # after a reboot: every roster folder and every worktree
-sessions resume --path <dir> --reattach    # after clearing a Desktop pane on a worktree
 sessions restart --all                     # after a Claude Code update
 ```
 
 **`resume --all` is the whole reboot recovery.** A reboot kills every session and leaves every worktree ([fact 7](references/environment-facts.md)); `resume` brings each back on its last conversation, and says why it skipped each one it skipped, with the command that clears it.
+It skips a worktree nothing was ever said in, such as one another session made for its own use; name it with `--path` if the person wants a session there.
 
-**`--reattach` is for a worktree a cleared Desktop pane left behind:** let the pane's process exit, then resume the worktree.
-Clearing a pane detaches the worktree in place ([fact 8](references/environment-facts.md)), and `--reattach` checks out the branch sitting exactly on its commit — the one git write `resume` makes, and only when it moves no content.
+When `list` shows a worktree as `(detached …)`, or `resume` skips one for it, read [`references/reattach.md`](references/reattach.md) before touching it: a cleared Desktop pane leaves one that way, and `--reattach` brings it back.
 
 **`restart` is how a CLI update reaches a session** — a running one keeps the build it launched with, and `list` marks it with `*` in `VER`.
 `--continue` resumes the *newest* transcript, so after an accidental fresh start it lands on the empty one; pass `-- --resume <id>` to name the real conversation (the largest recent `.jsonl` under `~/.claude/projects/<slugified-cwd>`).
@@ -151,7 +156,9 @@ Pass `--force` only when the person has said to kill that session anyway.
 **`REMOTE` is the only column that reveals an archived session — read it rather than `STATUS`.** Archiving from Desktop or mobile closes the Remote Control transport and nothing else: the process runs on, unreachable, still reporting `idle` ([fact 9](references/environment-facts.md)).
 
 - `archived` — ended from Desktop or mobile.
-  The cleanup queue.
+  The cleanup queue, though a session can reconnect without recording it: confirm with the person before stopping one.
+- `archived?` — archived, but a prompt has come in since, so it may be in use.
+  Not in the cleanup queue; never propose stopping it as a leak.
 - `auth` — Remote Control gave up on its login.
   Re-auth anywhere, then `restart`; a running process never picks up a new token, and a token expiry overnight takes out every session started before it at once.
 - `failed` — any other disconnect.

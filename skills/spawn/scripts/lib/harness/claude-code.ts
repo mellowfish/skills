@@ -10,6 +10,8 @@ import { type AccountEnv, type Accounts, accountDir, accountEnv, applyEnv } from
 import { type Exec, output } from "../exec.ts";
 import type { Agent, Registry } from "../registry.ts";
 import { capturePane, paneCommand } from "../tmux.ts";
+import { norm } from "../worktree-support.ts";
+import { writeFileAtomic } from "../write-file.ts";
 import type { Harness, PrepCtx, RemoteState } from "./index.ts";
 
 /** The harness, with the binary and record folder the environment names. */
@@ -76,8 +78,10 @@ export function runsClaude(exec: Exec, pid: string, claudeBin: string): boolean 
  * The marketplace clone's copy of a launcher installed from a plugin. A plugin runs from
  * `plugins/cache/<marketplace>/<plugin>/<version>/`, a folder per installed version that an update
  * leaves behind for cleanup, so a link into it goes stale; the marketplace's own clone at
- * `plugins/marketplaces/<marketplace>/` is updated in place. Every plugin here is the whole repo
- * (`"source": "./"`), so the path below the version is the same in both. Seen 2026-12-18 on 2.1.352.
+ * `plugins/marketplaces/<marketplace>/` keeps its path: an update clones afresh beside it and swaps
+ * it in, and one that fails leaves the old clone. Every plugin here is the whole repo
+ * (`"source": "./"`), so the path below the version is the same in both. Checked through a real
+ * install and update 2026-12-21 on 2.1.354.
  */
 export function marketplaceCopy(launcher: string): string | undefined {
   const m = /^(.*\/plugins)\/cache\/([^/]+)\/[^/]+\/[^/]+\/(.+)$/.exec(launcher);
@@ -152,6 +156,7 @@ export function recordDirs(override: string, accts: Accounts): string[] {
  */
 export function recordedName(dirs: string[], repoDir: string, prefix: string): string {
   let best: { at: number; name: string } | undefined;
+  const want = norm(repoDir);
   for (const rd of dirs) {
     let names: string[];
     try {
@@ -167,7 +172,7 @@ export function recordedName(dirs: string[], repoDir: string, prefix: string): s
       } catch {
         continue;
       }
-      if (!r || r.cwd !== repoDir) continue;
+      if (!r || typeof r.cwd !== "string" || norm(r.cwd) !== want) continue;
       if (!String(r.tmux ?? "").startsWith(`${prefix}-`)) continue;
       const name = typeof r.name === "string" ? r.name : "";
       if (!name) continue;
@@ -290,12 +295,10 @@ export function approveIncludes(ctx: PrepCtx, wt: string, account: string) {
       hasClaudeMdExternalIncludesWarningShown: true,
     },
   };
-  const tmp = `${file}.${process.pid}.${Date.now()}`;
   try {
-    fs.writeFileSync(tmp, `${JSON.stringify(j, null, 2)}\n`, { mode: fs.statSync(file).mode });
-    fs.renameSync(tmp, file);
+    writeFileAtomic(file, `${JSON.stringify(j, null, 2)}\n`, fs.statSync(file).mode);
   } catch {
-    fs.rmSync(tmp, { force: true });
+    // Unwritable: the person approves the includes in the session instead.
   }
 }
 
@@ -361,6 +364,9 @@ const SLUG_MAX = 200;
  * so the tmux session dies seconds after a launch reported as a success. Checked against the CLI
  * on 2026-12-15: a transcript only counts when it is not `"entrypoint":"sdk-cli"` — a `claude -p`
  * run leaves a transcript that `--continue` ignores — while `cli` and `claude-desktop` both count.
+ *
+ * Nor does a transcript nothing was said in: a session launched and never prompted leaves one of a
+ * few KB, and counting it would bring that blank session back on every `resume --all`.
  */
 export function hasConversation(accountDir: string, dir: string): boolean {
   const projects = path.join(accountDir, "projects");
@@ -405,14 +411,20 @@ export function canContinue(accts: Accounts, account: string, dir: string, want:
   return want && home !== undefined && hasConversation(home, dir);
 }
 
-/** A transcript whose first entrypoint is anything but `sdk-cli`. Reads only the head of the file. */
+/**
+ * A transcript whose first entrypoint is anything but `sdk-cli`, and that holds a prompt or a reply.
+ * Both are nearly always in the head of the file, so the rest is read only when they are not.
+ */
 function interactiveTranscript(f: string): boolean {
   let head: string;
+  let whole: boolean;
   try {
     const fd = fs.openSync(f, "r");
     try {
       const buf = Buffer.alloc(65536);
-      head = buf.toString("utf8", 0, fs.readSync(fd, buf, 0, buf.length, 0));
+      const n = fs.readSync(fd, buf, 0, buf.length, 0);
+      head = buf.toString("utf8", 0, n);
+      whole = n < buf.length;
     } finally {
       fs.closeSync(fd);
     }
@@ -420,7 +432,20 @@ function interactiveTranscript(f: string): boolean {
     return false;
   }
   const m = head.match(/"entrypoint":"([^"]*)"/);
-  return m !== null && m[1] !== "sdk-cli";
+  if (m === null || m[1] === "sdk-cli") return false;
+  if (saidSomething(head)) return true;
+  if (whole) return false;
+  try {
+    return saidSomething(fs.readFileSync(f, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+/** A reply counts too: a session driven only by a slash command holds no plain prompt. */
+function saidSomething(text: string): boolean {
+  for (const r of records(text)) if (r.type === "assistant" || isPrompt(r)) return true;
+  return false;
 }
 
 function isFile(f: string): boolean {
@@ -444,36 +469,41 @@ function* records(text: string): Generator<Record<string, unknown>> {
 }
 
 /**
+ * Whether a record is a real prompt: not a local command or its caveat and output, not a meta
+ * record, not a tool result. A peer message is one, correctly: it starts a conversation.
+ */
+function isPrompt(r: Record<string, unknown>): boolean {
+  if (r.type !== "user" || r.isMeta) return false;
+  const content = (r.message as { content?: unknown } | undefined)?.content;
+  if (typeof content === "string")
+    return !/^\s*<(command-name|command-message|local-command)/.test(content);
+  return (
+    Array.isArray(content) && content.some((c) => c && typeof c === "object" && c.type === "text")
+  );
+}
+
+/**
  * Whether this session was /cleared and has had no prompt since.
  *
  * /clear rotates the transcript: the registry's sessionId moves to a new file whose first user
  * record is the /clear itself. So "cleared and untouched" is a file carrying that command and no
- * real prompt — where real excludes the command's own caveat/stdout records, meta records and tool
- * results. A peer message counts as a prompt, correctly: it started a conversation.
+ * real prompt.
  */
 export function sessionCleared(accts: Accounts, sessionId: string): boolean {
   const f = transcriptOf(accts, sessionId);
   if (!f) return false;
   const text = fs.readFileSync(f, "utf8");
   if (!text.includes("<command-name>/clear</command-name>")) return false;
-  for (const r of records(text)) {
-    if (r.type !== "user" || r.isMeta) continue;
-    const content = (r.message as { content?: unknown } | undefined)?.content;
-    if (typeof content === "string") {
-      if (!/^\s*<(command-name|command-message|local-command)/.test(content)) return false;
-    } else if (Array.isArray(content)) {
-      if (content.some((c) => c && typeof c === "object" && c.type === "text")) return false;
-    }
-  }
+  for (const r of records(text)) if (isPrompt(r)) return false;
   return true;
 }
 
 // ── Remote Control ──────────────────────────────────────────────────────────
 
-export type RcEvent = "archived" | "auth" | "failed" | "active" | "";
+export type RcEvent = "archived" | "archived?" | "auth" | "failed" | "active" | "";
 
 const RC_PREFILTER =
-  /Remote Control disconnected|"subtype":"bridge_status"|<command-name>\/(remote-control|login)<\/command-name>/;
+  /Remote Control disconnected|"subtype":"bridge_status"|"promptSource":"queued"|<command-name>\/(remote-control|login)<\/command-name>/;
 
 /** Seconds since the epoch of a transcript timestamp, or 0 when it is not one. */
 function tsSeconds(ts: unknown): number {
@@ -499,6 +529,14 @@ function tsSeconds(ts: unknown): number {
  * Only events since the process started count: a session brought back with `--continue` replays
  * its old transcript, banners included, onto a fresh bridge. A `/remote-control` or `/login` after
  * a banner clears it, since either can bring the bridge back and no record says whether it did.
+ *
+ * An archive followed by a prompt a person queued is `archived?`: Remote Control delivers prompts
+ * through the queue, and a session can reconnect without writing a connect record, so someone may
+ * still be using it. It is doubt, not a reconnect — text typed into a busy session may be queued
+ * too. Nothing else after an archive is evidence: a cut-off session still answers peer messages and
+ * task notifications, finishes its turn, and flushes `bridge-session` records whose
+ * `lastSequenceNum` goes on rising.
+ *
  * The text match is a prefilter only — tool output quoting a banner matches it too — so a record
  * must be `system` with content STARTING with the banner, the connect line or the command.
  */
@@ -535,6 +573,7 @@ export function rcTranscriptEvent(accts: Accounts, sessionId: string, startedMs:
 
   const start = Math.floor(startedMs / 1000);
   const hits: { ts: string; ev: RcEvent | "cleared" }[] = [];
+  let prompted = "";
   for (const file of files) {
     const body = file === f ? text : fs.readFileSync(file, "utf8");
     for (const line of body.split("\n")) {
@@ -545,8 +584,9 @@ export function rcTranscriptEvent(accts: Accounts, sessionId: string, startedMs:
       } catch {
         continue;
       }
-      if (r.type !== "system" || typeof r.content !== "string") continue;
       if (tsSeconds(r.timestamp) < start) continue;
+      if (queuedByPerson(r) && String(r.timestamp) > prompted) prompted = String(r.timestamp);
+      if (r.type !== "system" || typeof r.content !== "string") continue;
       const content = r.content;
       let ev: RcEvent | "cleared" | undefined;
       if (r.subtype === "bridge_status") {
@@ -564,8 +604,15 @@ export function rcTranscriptEvent(accts: Accounts, sessionId: string, startedMs:
     }
   }
   hits.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
-  const last = hits.at(-1)?.ev ?? "";
-  return last === "cleared" ? "" : last;
+  const last = hits.at(-1);
+  if (!last || last.ev === "cleared") return "";
+  return last.ev === "archived" && prompted > last.ts ? "archived?" : last.ev;
+}
+
+/** A prompt a person sent that came through the queue, as one from Remote Control does. */
+function queuedByPerson(r: Record<string, unknown>): boolean {
+  const origin = r.origin as { kind?: unknown } | undefined;
+  return r.type === "user" && r.promptSource === "queued" && origin?.kind === "human";
 }
 
 /** The `/rc` pill, if it is on screen: anchored to end of line, where the pill sits. */
@@ -601,7 +648,7 @@ export function rcStatus(
   if (!pid) return "-";
   const { sessionId, startedAt } = reg.sessionRec(pid);
   const ev = sessionId ? rcTranscriptEvent(accts, sessionId, startedAt) : "";
-  if (ev === "archived" || ev === "auth" || ev === "failed") return ev;
+  if (ev === "archived" || ev === "archived?" || ev === "auth" || ev === "failed") return ev;
   const pill = tmuxSession ? rcPill(capturePane(exec, tmuxSession)) : "";
   switch (pill) {
     case "/rc failed":

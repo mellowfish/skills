@@ -204,9 +204,24 @@ export function fsResolver(repoRoot: string): Resolver {
   };
 }
 
-export function humanDocs(repoRoot: string): string[] {
-  const out = execFileSync("git", ["ls-files", "-z", "*.md"], { cwd: repoRoot, encoding: "utf8" });
-  return out.split("\0").filter((f) => f && isHumanDoc(f));
+/**
+ * Folders never walked: git's own, dependencies, agent state, and what is never committed. Named
+ * rather than read from git, so a file deleted but not yet staged is simply absent. Symlinks are
+ * not followed, so `.ai/local/`'s links into other repos stay out while its own README is checked.
+ */
+const SKIP_DIRS = new Set([".git", "node_modules", "coverage", ".claude", "tmp", ".branch-review"]);
+
+export function humanDocs(repoRoot: string, dir = ""): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(path.join(repoRoot, dir), { withFileTypes: true })) {
+    const rel = dir ? `${dir}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      if (!SKIP_DIRS.has(entry.name)) out.push(...humanDocs(repoRoot, rel));
+    } else if (entry.isFile() && isHumanDoc(rel)) {
+      out.push(rel);
+    }
+  }
+  return out.sort();
 }
 
 function main(): void {

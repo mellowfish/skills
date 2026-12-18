@@ -33,7 +33,11 @@ A fact may have moved on a later build; when one seems wrong, check it against t
    What it does carry is `sessionId` and `startedAt`, which lead to `~/.claude/projects/*/<sessionId>.jsonl`.
    A bridge start appends a `bridge_status` record (`/remote-control is active · …`); every terminal bridge error appends an `informational` record, `Remote Control disconnected — <reason>`: an archive's reason is `… ended or archived from another device or app (code 4090)`, an auth give-up's is `OAuth token unavailable — run /login …`.
    On 2026-09-25 those were the only two reasons on the machine checked; on 2026-12-18 the archive record and the `bridge_status` and `bridge-session` records read the same through 2.1.351.
-   The last event wins.
+   The last event wins, with one doubt: a session can reconnect after an archive without writing a `bridge_status` record, seen on 2026-12-22.
+   Its only trace was a prompt from a person that came through the queue, a `user` record with `promptSource` `queued` and `origin.kind` `human`, so an archive followed by one reads `archived?`.
+   Of 53 archived bridges in two weeks of transcripts, that matched only the reconnected one among those with no later connect record.
+   It is not proof: input typed at the terminal while a session is busy may be recorded as `queued` too, which is unchecked.
+   Nothing else after an archive separates the two: cut-off sessions answered a peer message and a task notification, and `lastSequenceNum` in their `bridge-session` records, which carry no timestamp, went on rising by hundreds.
    Two traps sit on the way to it.
    Only events newer than `startedAt` describe the running process: `--continue` replays the old transcript, banners included, onto a fresh connection.
    And `/clear` rotates the transcript mid-process: the registry's `sessionId` moves to a new file while the connect record stays in the file current at launch.

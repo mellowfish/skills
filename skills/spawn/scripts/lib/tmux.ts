@@ -13,6 +13,7 @@
  */
 import { type Exec, output } from "./exec.ts";
 import type { Harness } from "./harness/index.ts";
+import { norm } from "./worktree-support.ts";
 
 /** Our sessions under one prefix, by name. */
 export function listSessions(exec: Exec, prefix: string): string[] {
@@ -66,7 +67,8 @@ export function panes(exec: Exec): Pane[] {
     .filter((l) => l !== "")
     .map((l) => {
       const [p, pid, session] = l.split("\t");
-      return { path: p ?? "", pid: pid ?? "", session: session ?? "" };
+      // Resolved once here, so a folder named through a symlink matches tmux's physical path.
+      return { path: p ? norm(p) : "", pid: pid ?? "", session: session ?? "" };
     });
 }
 
@@ -82,9 +84,12 @@ export function agentPaneAt(
   exec: Exec,
   dir: string,
   harness: Harness,
-  table: Pane[] = panes(exec)
+  table: Pane[] = panes(exec),
+  except?: string
 ): string | undefined {
-  return table.find((p) => p.path === dir && harness.runsIn(exec, p.pid))?.session;
+  const d = norm(dir);
+  return table.find((p) => p.path === d && p.session !== except && harness.runsIn(exec, p.pid))
+    ?.session;
 }
 
 /** The parent of a pid, or "" when there is none or `ps` cannot say. */

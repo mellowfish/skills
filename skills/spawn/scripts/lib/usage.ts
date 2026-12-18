@@ -19,8 +19,8 @@ Usage: sessions <verb> [--flag value ...] [-- <extra claude args>]
   stop     --all [--kind primary|worktree] | --dir <folder> ... | --label <label> ...
   reap     --label <label> ... [--dir <folder>] | --path <dir> ... [--force] [-n]   worktree, branch, session
   rename   <session> <new name> [-n]                                    a primary session's tmux name, live
-  roots    add <name> <path> [--depth N] [--label <text>] | remove <name> | list
-  setup    [--root <name>=<path> ...] [--link <dir>]                    report what is missing; fix it
+  roots    add <name> <path> [--depth N] [--label <text>] [-n] | remove <name> [-n] | list
+  setup    [--root <name>=<path> ...] [--link <dir>] [-n]               report what is missing; fix it
   help     this text
 
 Common flags: [--prompt <text>] [--account <name>] [--force] [-n|--dry-run]
@@ -39,7 +39,8 @@ with the fix, or \`optional\`. It needs Node 22.18 or later, tmux, claude, and t
 on PATH; roots, an account map and a worktree-created hook are optional. With flags it does the
 work first, then reports: --root <name>=<path> registers a root (repeatable; \`roots add\` takes
 --depth and --label), and --link <dir> puts a sessions symlink in <dir>, a folder on PATH. It never
-prompts and is safe to rerun. Exit 1 while anything is missing.
+prompts and is safe to rerun; -n says what the flags would do and changes nothing. Exit 1 while
+anything is missing.
 
 FOLDERS AND ROOTS
 A primary session runs in any folder holding a CLAUDE.md or a .git; git adds only the BRANCH
@@ -66,12 +67,13 @@ start     Idempotent: a folder that already has a session is reported, not resta
           Acme: Web"). --session <name> names a first start's session.
 resume    After a reboot, \`resume --all\` is the whole recovery: every roster folder and every linked
           worktree gets its session back (a folder's primary under the name it had, a worktree
-          under the label its branch gives it), each resuming its last conversation — a checkout
-          with none starts fresh. Nothing survives a restart on its own; the roster remembers the
-          primaries and the repos whose worktrees had sessions, and the worktrees are simply still
-          on disk. A roster folder that is gone is
-          skipped, not fatal. Resume always continues, so there is no --continue; \`-- --resume <id>\`
-          names a conversation instead.
+          under the label its branch gives it), each resuming its last conversation. A folder
+          with none starts fresh; a worktree with none is skipped, as is one under --dir with
+          --kind worktree, unless --label or --path names it. Nothing survives a restart on its own;
+          the roster remembers the primaries and the repos whose worktrees had sessions, and the
+          worktrees are simply still on disk. A roster folder that is gone is skipped, not fatal.
+          Resume always continues, so there is no --continue; \`-- --resume <id>\` names a
+          conversation instead.
 restart   After a CLI update, \`restart --all\` rolls every running session of both kinds onto the
           new build: each is killed and relaunched in the same checkout under the same name, always
           resuming its conversation (\`-- --resume <id>\` picks a specific one). A session keeps
@@ -81,7 +83,9 @@ restart   After a CLI update, \`restart --all\` rolls every running session of b
 stop      Kills the session. For a primary it also takes the folder off the roster — the only verb
           that does — though a repo with linked worktrees stays on it for them. For a worktree it
           leaves the worktree, branch and lock alone; \`reap\` is the verb that removes them. --all
-          stops both kinds.
+          stops both kinds. stop and restart act only on the session a folder has — the one the
+          roster records, or one running in that folder: a folder never started has nothing to
+          stop, and restarting it is a first start, refused like one when its name is taken.
 rename    Changes a primary session's tmux name, running or not, and its roster entry: the name
           stays inside ps- (given with or without it). The name Remote Control shows is not
           touched: set that in the app, where it survives every later launch. Worktree sessions are
@@ -123,11 +127,13 @@ start     Creates the worktree and starts a session in it. The label names every
                    to it with a warning)
   --path <dir>     worktree location, instead of <repo>/.claude/worktrees/<label>
   --name <name>    the session name claude reports (default: the label)
-  --install        npm install in the new worktree first; failure is a warning, not fatal
+  --install <cmd>  the repo's install command, run with sh in the new worktree before launch;
+                   failure is a warning, not fatal
   --pr <n>         review a teammate's PR: the PR must be open; branch <head>-review at the PR head
                    (fetched as pull/<n>/head, so forks work) with pushRemote set so it can never
-                   be pushed; label <head>-<repo>-review, never length-capped (the repo minus its
-                   initech-/globex-/acme- prefix, or \`git config sessions.shortName\`); and,
+                   be pushed; label <head>-<repo>-review, never length-capped (the repo's name, or
+                   \`git config sessions.shortName\`, less the first \`sessions.stripPrefix\` it
+                   starts with — repeatable, set with --global --add for an org's prefixes); and,
                    without --brief/--prompt, a review:branch-review teammate-PR prompt. --branch
                    and --base are refused with it. An existing review branch means a follow-up
                    round: resume its worktree.
@@ -160,8 +166,9 @@ reap      Removes a worktree and deletes its branch, killing its wts- session fi
           Stop a session but keep its worktree? Use \`stop\`.
           The worktree is removed without --force, so git keeps one holding uncommitted or
           untracked work — and reap locks it again, so Claude Code's sweep cannot take it either.
-          The branch goes with -d, so one carrying unmerged commits stays. It goes with -D when a
-          freshly fetched origin/<default> already holds every commit on it, or when a MERGED PR on
+          The branch goes only once merged, so one carrying unmerged commits stays, pushed or
+          not. It goes when the main checkout's HEAD or a freshly fetched origin/<default> already
+          holds every commit on it, or when a MERGED PR on
           that head (or the head minus sessions.branchPrefix or a legacy claude/, its pushed name) already
           holds the work: its merged head is the branch tip, or the branch matches a freshly
           fetched origin/<default> over every path it touched. Then -D. A branch ending -review
@@ -178,12 +185,15 @@ list      One table over both kinds, grouped by folder: the folder's primary row
           Remote Control is gone (archived, auth, failed) — the cleanup queue. --json prints one
           object per row, every path included. Read-only, safe to run any time.
   STATE   up    a ps-/wts- session started by this tool
+          held  one of this tool's sessions that moved into this checkout, usually a primary
+                that entered a worktree; it is that session, not a second one
           pane  a claude in the checkout this tool did not start (a Desktop pane, a shell);
                 starting one adds a second session to the directory rather than replacing it
           down  no session in the checkout
   REMOTE  Remote Control state — active, connecting, reconnecting, failed, archived (hidden from
-          Desktop or mobile; the process lives on), auth (gave up on OAuth: re-auth, then
-          restart), ? (nothing recorded since launch), - (not readable: nothing running)
+          Desktop or mobile; the process lives on), archived? (archived, but a prompt has come in
+          since, so it may be in use; not in the cleanup queue), auth (gave up on OAuth: re-auth,
+          then restart), ? (nothing recorded since launch), - (not readable: nothing running)
   VER     the CLI build it runs; * when older than the installed one
   STATUS  claude's own status, with (cleared) when /cleared and not prompted since
   BRANCH  a detached worktree reads (detached -> <branch>) when a branch sits on its commit —
@@ -194,8 +204,9 @@ list      One table over both kinds, grouped by folder: the folder's primary row
                 fetches nothing, so its base is the ref it would fetch.
 
 The worktree-created hook, ~/.config/sessions/hooks/worktree-created, is a script of your own
-that runs once in each NEW worktree before its session launches — never on resume — to lay down
-what git leaves out: local config, symlinks, .env files. It gets the worktree and the main
+that runs once per worktree, before the first session launched in it, to lay down what git leaves
+out: local config, symlinks, .env files. That is on start for a worktree it creates, and on the
+first resume or restart for one made any other way, so have it skip files already there. It gets the worktree and the main
 checkout as arguments, and SESSIONS_LABEL, SESSIONS_BRANCH, SESSIONS_HARNESS (claude), and,
 when there is one, SESSIONS_ACCOUNT and SESSIONS_ROOT (the root's name) in its environment,
 running in the account's environment. A failure is a warning: the session launches anyway.

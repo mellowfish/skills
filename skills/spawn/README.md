@@ -23,7 +23,7 @@ The agent changes session state only when you ask it to; listing and dry runs ar
 ## What it needs
 
 - macOS.
-  Linux is untried and probably close; Windows is not supported.
+  Linux and Windows are not supported.
 - [Claude Code](https://claude.com/product/claude-code), with the standalone `claude` command at `~/.local/bin/claude` or named by `SESSIONS_CLAUDE`, and a plan that includes Remote Control.
 - [tmux](https://github.com/tmux/tmux), [Node](https://nodejs.org) 22.18 or later, and [`git`](https://git-scm.com).
   The CLI has no dependencies to install.
@@ -67,7 +67,8 @@ All kept under `~/.config/sessions/`, and described in full in `sessions help`:
   A root can be searched deeper than its direct children (`--depth`), and can carry a label shown before each session's name in the app (`--label Notes` makes a folder `recipes` show as "Notes: Recipes").
 - **`accounts`** — for two Claude subscriptions on one machine: one `name<TAB>config-folder` line each, the first the fallback.
   A repo picks its own with `git config sessions.account <name>`.
-- **`hooks/worktree-created`** — an executable of your own, run once in each new worktree before its session starts, to lay down what git leaves out: an `.env`, local config, symlinks.
+- **`hooks/worktree-created`** — an executable of your own, run once in each worktree before its first session starts, to lay down what git leaves out: an `.env`, local config, symlinks.
+  A worktree you made yourself gets it on its first `resume`, so have it skip files that are already there.
 
 ## The files
 

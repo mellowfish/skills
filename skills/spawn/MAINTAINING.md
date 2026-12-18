@@ -17,7 +17,7 @@ Unlike `branch-review`, nothing here needs the plugin: the folder copied into a 
 - [`scripts/sessions`](scripts/sessions) is a bash launcher that follows its own symlink, checks the Node floor (an older Node fails on the TypeScript before the CLI could say why), and runs [`scripts/sessions.ts`](scripts/sessions.ts) on Node's type stripping.
   The scripts follow the repo's skill-script rules: no runtime dependencies, erasable TypeScript only, `.ts` on relative imports.
 - **People get a `sessions` command on their own `PATH`** because after a reboot `sessions resume --all` is typed by hand, before any agent is running.
-  The agent uses the same command once it is linked, and `node <skill-dir>/scripts/sessions.ts` only before then.
+  The agent uses the same command once it is linked, and the launcher by path (`bash <skill-dir>/scripts/sessions`) only before then, so a first run on too old a Node gets the floor message rather than a loader error.
   It prefers the command because an allow rule matches the start of a command, and the skill's folder sits in a plugin cache path that changes with every update.
 - **A plugin `bin/` folder was rejected.** Claude Code puts it on the Bash tool's `PATH` only, never the person's shell or tmux, and since every plugin here has the repo root as its source, a `bin/` would reach every plugin's users.
 - **`setup --link` links the marketplace clone's launcher, not the cache copy it runs from**, since an update leaves the old cache folder behind and a link into it goes stale.
@@ -43,6 +43,7 @@ Only that harness ships, and there is no `--harness` flag or setting.
   The flags say which kind a single-target call means; `--kind` narrows a bulk call and is never needed for the common case.
 - **Arguments are named flags**, not positions, so a call documents itself and a refusal can name the missing flag; `rename` and `roots`, whose targets are unambiguous, are the positional exceptions.
 - **`resume` absorbed the old `adopt`**: it puts a session into any linked worktree of the repo, hand-made ones included, and writes no git state unless `--reattach` is given.
+  That flag is rarely needed now that few sessions start in desktop panes; it stays because working the case out from scratch costs more than keeping it, with its steps in [reattach.md](references/reattach.md) rather than in `SKILL.md`.
   Hand-made worktrees (made for staging files and the like) still deserve a properly attached session.
 - **A bulk verb is one pass, reported in one shape**, in `list` order, every check made before anything is killed.
   The two kinds were once separate scripts with three output dialects, and their failure paths had already drifted; one loop is what keeps them from drifting again.
@@ -68,6 +69,8 @@ The tool keeps its own guards underneath: the `ps-` and `wts-` prefixes as the a
   A name set in the app wins, and is remembered in `names.jsonl` beside the roster, since Claude deletes a session's record when its process exits and `stop` takes the folder off the roster.
 - **The roster is JSON Lines at `~/.local/state/sessions/roster.jsonl`**, so a field (a harness, say) can be added later without breaking a reader; a line that does not parse stops the run rather than being dropped by the next write, and a key the tool does not know survives a rewrite.
 - **`list` shows the roster and what runs**, archived and down sessions included, since archived processes are the cleanup queue and a down worktree is still there to resume or reap; `--available` adds everything else under the roots, which grows with every root.
+- **`archived?` is a doubt, never shown as `active`**, because no record proves a reconnect ([fact 9](references/environment-facts.md)).
+  It stays out of `--disconnected`, since a dead session left running costs less than a live one proposed for stopping.
 
 ### Worktrees
 
@@ -77,13 +80,17 @@ The tool keeps its own guards underneath: the `ps-` and `wts-` prefixes as the a
   `resume` and `reap` still strip a leading `claude/` from branches made under the old rule; that stripping can go once no such branch is likely to remain.
 - **The lock reason keeps its historical text**, `worktree-session: live tmux session <name>`, so every lock on disk reads the same whichever version took it.
   It only has to be a string Claude Code would not have written ([fact 11](references/environment-facts.md)).
+- **A `resume` sweep skips a worktree with no conversation on any account**, since sessions make worktrees for their own use and a blank session in each is noise.
+  A transcript with no prompt and no reply is not a conversation, or one blank launch would bring the worktree back at every reboot.
+  The cost is that a session started and never prompted does not come back by itself; naming it starts it.
 - **`reap` never takes `--all`**: a sweep would remove every clean worktree, an open PR's included, and each worktree's work wants judging first.
   It never touches residue whose `.git` link is gone, since git run there answers for the main checkout and would read the removal as done.
-- **The `worktree-created` hook is the person's own script**, run once in a new worktree before launch, never on resume, with no timeout; a failure only warns.
+- **The `worktree-created` hook is the person's own script**, run once per worktree, before the first launch there, with no timeout; a failure only warns.
+  `resume` and `restart` run it too in a worktree that has not had it, such as a hand-made one; a mark in the worktree's git dir keeps it to once, so it never overwrites an `.env` a session has edited.
   A fresh worktree lacks everything git ignores, and what fills it is each person's own.
   Running the repo's own Claude `SessionStart` hooks was rejected: they expect Claude's input and would tie a general need to one harness.
   If per-repo behaviour is ever needed, the extension is a local `git config sessions.worktreeCreated`, never a hook file committed in a repo, which would run code from any clone.
-- `--install` stays its own flag, since installing dependencies is common enough to want one.
+- `--install` stays its own flag, since installing dependencies is common enough to want one, but it takes the repo's own command rather than running one package manager: what a repo calls its install step is the repo's to say, and the agent reads it from the repo's docs.
 
 ### Setup and accounts
 
@@ -94,9 +101,9 @@ The tool keeps its own guards underneath: the `ps-` and `wts-` prefixes as the a
 
 ### Platforms
 
-The skill claims macOS, where it has run, calls Linux untried rather than unsupported, and makes no Windows claim.
+The skill supports macOS, where it has run; Linux and Windows are unsupported until support is deliberately taken on.
 The CLI's only calls outside Node are tmux, git, `gh` and two `ps` forms Linux shares; the likeliest gap is `VER`, which reads the version Claude writes into its process title on the same path that judges liveness.
-Widening the claim needs a trial on Linux with liveness and the version reading correctly.
+Taking Linux on needs a trial there with liveness and the version reading correctly.
 
 ## The environment facts
 

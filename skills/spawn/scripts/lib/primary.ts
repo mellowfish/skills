@@ -118,10 +118,38 @@ function holdsSession(ctx: Ctx, session: string, dir: string): boolean {
   return !at || !dir || same(at, dir);
 }
 
-/** What a caller typed for `--dir`, as the target a stop or a restart acts on. */
-export function resolveTarget(cfg: Config, typed: string, cwd = process.cwd()): Target {
-  const f = resolveFolder(cfg, typed, cwd);
-  return { dir: f.dir, session: f.entry?.session ?? bareSession(f.dir) };
+/** A folder a stop or a restart names, with its session when it has one. */
+export interface Named {
+  dir: string;
+  /** Absent for a folder with no session of its own: nothing to stop, and a restart is a start. */
+  session?: string;
+}
+
+/**
+ * What a caller typed for `--dir`, as the folder a stop or a restart acts on, with the session that
+ * is this folder's: the one the roster records, else a live one of its bare name that no roster
+ * entry claims and that tmux places in exactly this folder. Never a name merely derived for a
+ * folder that was not started — that name may be another folder's session, and a kill must not
+ * land there. A name that matches several folders is refused by `resolveFolder`, never guessed.
+ */
+export function resolveTarget(ctx: Ctx, typed: string, cwd?: string): Named {
+  const f = resolveFolder(ctx.cfg, typed, cwd);
+  if (f.entry) return { dir: f.dir, session: f.entry.session };
+  const bare = bareSession(f.dir);
+  const at = hasSession(ctx.exec, bare) ? sessionPath(ctx.exec, bare) : "";
+  const live = at && same(at, f.dir) && !rosterBySession(ctx.cfg.rosterFile, bare);
+  return live ? { dir: f.dir, session: bare } : { dir: f.dir };
+}
+
+/**
+ * The targets a restart names: a folder with a session restarts it, and one without goes through
+ * a first start's checks, its name clash refusal included.
+ */
+export function restartTargets(ctx: Ctx, typed: string[], cwd?: string): Target[] {
+  return typed.map((name) => {
+    const t = resolveTarget(ctx, name, cwd);
+    return t.session ? { dir: t.dir, session: t.session } : startTargets(ctx, [name], { cwd })[0]!;
+  });
 }
 
 /**
@@ -187,22 +215,12 @@ export function startTargets(
 }
 
 /**
- * What a stop names. A name that no longer resolves to a folder — one moved since its session
- * started — is still stoppable by its session's name.
+ * What a stop names. A folder moved or deleted since its session started is still found by name,
+ * since `resolveFolder` matches roster entries by folder and session name whether or not the
+ * folder is there; a live session the roster does not know is reached with `--all`.
  */
-export function stopTargets(ctx: Ctx, typed: string[], cwd?: string): Target[] {
-  const { cfg, exec } = ctx;
-  return typed.map((name) => {
-    try {
-      return resolveTarget(cfg, name, cwd);
-    } catch (e) {
-      const session = primarySession(name);
-      const entry = rosterBySession(cfg.rosterFile, session);
-      if (entry) return { dir: entry.dir, session };
-      if (hasSession(exec, session)) return { dir: sessionPath(exec, session), session };
-      throw e;
-    }
-  });
+export function stopTargets(ctx: Ctx, typed: string[], cwd?: string): Named[] {
+  return typed.map((name) => resolveTarget(ctx, name, cwd));
 }
 
 // ── list ────────────────────────────────────────────────────────────────────
@@ -656,18 +674,27 @@ export function runningTargets(ctx: Ctx): Target[] {
  */
 export function planStop(
   ctx: Ctx,
-  targets: Target[],
+  targets: Named[],
   o: { force: boolean; dry: boolean }
 ): Planned[] {
   return targets.map((t) => {
+    const session = t.session;
+    if (!session)
+      return {
+        sess: tilde(ctx.cfg, t.dir),
+        dir: t.dir,
+        run: () => left(ctx, `${tilde(ctx.cfg, t.dir)} has no session — nothing to stop`),
+      };
     // The prefix guard: by construction, but it is the one thing a kill must never get wrong.
-    if (!t.session.startsWith(`${PRIMARY_PREFIX}-`))
-      throw new SessionsError(`refusing '${t.session}' — not a ${PRIMARY_PREFIX}-* session`);
+    if (!session.startsWith(`${PRIMARY_PREFIX}-`))
+      throw new SessionsError(`refusing '${session}' — not a ${PRIMARY_PREFIX}-* session`);
     return {
-      sess: t.session,
+      sess: session,
       run: () =>
-        stopSession(ctx, t.session, o, () => {
-          const e = rosterBySession(ctx.cfg.rosterFile, t.session);
+        stopSession(ctx, session, o, () => {
+          // The folder named, not whichever entry holds the session name.
+          const e =
+            rosterByDir(ctx.cfg.rosterFile, t.dir) ?? rosterBySession(ctx.cfg.rosterFile, session);
           if (!e) return;
           rosterForget(ctx.cfg.rosterFile, e.dir);
           // Its worktrees still need finding after a reboot, whether or not a root reaches it.
@@ -697,6 +724,16 @@ export function planRestart(
   // explicit --resume after -- names the conversation itself, and conflicts with --continue.
   const cont = !o.extra.some((a) => a === "--resume" || a === "-r");
   return targets.map((t) => {
+    // Checked first, and whatever --force says: tmux starts a session whose folder is missing in
+    // the home directory and reports success, so this would swap the session for a stray one there.
+    if (!isDir(t.dir))
+      return {
+        sess: t.session,
+        run: () =>
+          refused(ctx, t.session, `its folder is gone (${tilde(cfg, t.dir) || "unknown"})`, [
+            "if it moved, stop this session and start one at the new path",
+          ]),
+      };
     const c = resolveAccount(accts, exec, {
       explicit: o.account,
       remembered: rosterByDir(cfg.rosterFile, t.dir)?.account,

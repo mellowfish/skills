@@ -82,6 +82,15 @@ describe("roots", () => {
     expect(io.stdout).toBe('code  ~/notes\nwikis ~/notes (depth 2) label "Wiki"\n');
     expect(await sessions(["roots", "remove", "code"])).toBe(0);
     expect(readRoots(cfg).map((r) => r.name)).toEqual(["wikis"]);
+
+    // -n checks and reports, and writes nothing.
+    const before = fs.readFileSync(cfg.rootsFile, "utf8");
+    expect(await sessions(["roots", "add", "code", "./code", "-n"])).toBe(0);
+    expect(io.stdout).toBe("=> would add root code: ~/code\n");
+    expect(await sessions(["roots", "remove", "wikis", "--dry-run"])).toBe(0);
+    expect(io.stdout).toMatch(/^=> would remove root wikis \(~\/notes\)/);
+    expect(await sessions(["roots", "add", "x", "/no/such/dir", "-n"])).toBe(1);
+    expect(fs.readFileSync(cfg.rootsFile, "utf8")).toBe(before);
   });
 
   it.each([

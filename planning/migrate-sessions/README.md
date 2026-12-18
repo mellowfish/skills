@@ -1,6 +1,6 @@
 # Migrate `sessions`
 
-- **Status:** In flight; trials ran two rounds, and `setup --link` from a marketplace install waits on the build being pushed
+- **Status:** In flight; review findings all resolved and trials done, the marketplace `--link` check included; left is the switch-over
 
 ## Summary
 
@@ -43,12 +43,12 @@ Ordered so each phase is checked against the one before it (0009).
 3. [Folders, roots and names](phases/folders-roots-and-names.md) — done on the branch; `--dir`, roots, name resolution and clashes, `rename`, display names, `list`, and the roster in its new home and format.
 4. [Config and setup](phases/config-and-setup.md) — done on the branch; the account map in its new home, `setup`, the `worktree-created` hook.
 5. [Skill text](phases/skill-text.md) — done on the branch; `SKILL.md`, references, `MAINTAINING.md`, the README and the plugin entry.
-6. [Trials](phases/trials.md) — two rounds done on the branch, the facts and the allow rule rechecked; the marketplace `--link` check is left.
+6. [Trials](phases/trials.md) — done on the branch; two rounds, the facts and the allow rule rechecked, and `setup --link` checked through a marketplace install and update.
 7. [Switch-over](phases/switch-over.md) — land, move the author's machine over, retire the private copy.
 
 ## Decisions
 
-- [0001 — A linked `sessions` command, with `node` until it is linked](decisions/0001-node-for-the-agent-a-linked-launcher-for-people.md) — read when changing how the CLI is invoked or installed, what the launcher does, or what the skill says about allow rules.
+- [0001 — A linked `sessions` command, with the launcher by path until it is linked](decisions/0001-node-for-the-agent-a-linked-launcher-for-people.md) — read when changing how the CLI is invoked or installed, what the launcher does, or what the skill says about allow rules.
 - [0002 — A `sessions` plugin, with the skill named `spawn`](decisions/0002-sessions-plugin-spawn-skill.md) — read when renaming the skill or plugin, editing the description's triggers, or adding another skill to the plugin.
 - [0003 — A primary session is any folder, found under named roots](decisions/0003-a-primary-session-is-any-folder-under-named-roots.md) — read when changing how a folder is named, found or listed, or what needs git.
 - [0004 — Roots live in a file, kept by `roots` verbs](decisions/0004-roots-in-a-file-kept-by-verbs.md) — read when changing where roots are stored, how they are edited, or what happens with none.
@@ -59,9 +59,28 @@ Ordered so each phase is checked against the one before it (0009).
 - [0009 — One harness seam, Claude Code its only implementation](decisions/0009-one-harness-seam-neutral-names.md) — read before adding Claude-specific code outside the harness module, naming anything after a harness, changing the roster's format, or ordering the build.
 - [0010 — A `worktree-created` hook of the user's own](decisions/0010-a-worktree-created-hook.md) — read when changing what runs before a worktree's session launches, or adding per-repo configuration for it.
 - [0011 — macOS only, for now](decisions/0011-macos-only-for-now.md) — read when changing what platforms the skill claims.
+- [0012 — Stop and restart never derive a session](decisions/0012-stop-and-restart-never-derive-a-session.md) — read when changing how `stop` or `restart` finds the session it acts on, or what either does for a folder with no session.
 
 ## Local Branch Reviews
 
 - **Phases 1–6 review** — branch `migrate-sessions`
   - Ran against base `bc06b06` at 2026-12-18 14:57 (head was `90e14f0`), findings in `migrate-sessions-phases-1-6-code-review.md`.
-  - 0 High · 6 Medium · 11 Low — mostly guards on the verbs that kill sessions and remove worktrees or branches, plus behaviour and steering the port kept from the source's own setup.
+  - 0 High · 8 Medium · 14 Low — mostly guards on the verbs that kill sessions and remove worktrees or branches, plus behaviour and steering the port kept from the source's own setup.
+  - Findings 1–18 resolved at 2026-12-21 14:36; 19–23, from comparing the port with the source tool, resolved the same day.
+  - Resolution notes:
+    - Q1: the calibration now rates a branch deleted while no ref holds its commits, or a worktree removed from under a running session, High, and an idle session killed or a roster entry dropped Medium; this raised finding 3 to High.
+    - Q2 and Q3: let-it-throw holds for multi-target passes, and ignored files never count as work for `reap`.
+    - Q4: the real repo name in the `--pr` fixtures was replaced with `web-app`.
+    - Stop and restart no longer derive a session for a never-started folder, and an ambiguous name is refused on every verb, per decision 0012 (findings 1 and 7).
+    - `reap` checks for another session in the worktree on both paths, and no longer uses `git branch -d`, which consulted a stale upstream (findings 2 and 3).
+    - Session and pane paths are normalised where the registry and pane table are read (finding 4).
+    - The org-prefix strip became the `sessions.stripPrefix` git setting, and `--install` takes the repo's own command (findings 5 and 6).
+    - Text flags refuse an empty value, and the missing-value refusal names `--flag=value` (findings 8 and 10).
+    - The entry point sets `process.exitCode` rather than exiting over pending pipe writes (finding 9), and ignores `EPIPE`, which that change had exposed (trials).
+    - A failing hook or `--install` shows the tail of both output streams (finding 11).
+    - Config writes go through the symlink's target, so linked files stay linked (finding 12).
+    - The help's `STATE` legend gained `held` (finding 13).
+    - `setup` and `roots add|remove` take `-n`/`--dry-run`, and `setup --link` repoints a dangling link with `unlinkSync` (finding 14).
+    - The agent runs the launcher by path before linking, so the Node floor check always runs; decision 0001 records it (finding 15).
+    - Rejected the README's Windows line as a contradiction of decision 0011; the decision itself was then revised to say macOS only, Linux and Windows unsupported, across 0011, `SKILL.md`, `MAINTAINING.md` and the README (findings 16 and 18).
+    - The markdown tools name their ignores instead of asking git, with a committed-ignored `tmp/` for local and private material (finding 17).

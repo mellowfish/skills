@@ -55,6 +55,32 @@ describe("tmux", () => {
   });
 });
 
+describe("a folder named through a symlink", () => {
+  // The harness and tmux report the physical cwd; the folder arrives as the link.
+  const real = path.join(fs.realpathSync(tempHome()), "code", "api");
+  fs.mkdirSync(real, { recursive: true });
+  const link = path.join(tempHome(), "code-link");
+  fs.symlinkSync(path.dirname(real), link);
+  const viaLink = path.join(link, "api");
+
+  it("still matches the registry's and tmux's physical cwd", () => {
+    const reg = new Registry([{ pid: 1, account: "", cwd: real }]);
+    expect(reg.inCwd(viaLink)).toHaveLength(1);
+    const exec = fakeExec(({ cmd, args }) => {
+      if (cmd === "tmux" && args[0] === "list-panes") return `${real}\t10\tscratch\n`;
+      if (cmd === "ps") return `${CLAUDE} --remote-control x\n`;
+      return undefined;
+    });
+    expect(agentPaneAt(exec, viaLink, harness)).toBe("scratch");
+  });
+
+  it("still finds the name recorded for it", () => {
+    const dir = path.join(tempHome(), "sessions");
+    write(path.join(dir, "1.json"), JSON.stringify({ cwd: real, tmux: "ps-api", name: "API" }));
+    expect(recordedName([dir], viaLink, "ps")).toBe("API");
+  });
+});
+
 describe("roster", () => {
   it("upserts keeping a remembered account, forgets, and stays sorted by folder", () => {
     const file = path.join(tempHome(), "state", "roster.jsonl");

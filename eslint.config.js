@@ -2,23 +2,13 @@ import js from "@eslint/js";
 import tseslint from "@typescript-eslint/eslint-plugin";
 import tsparser from "@typescript-eslint/parser";
 import globals from "globals";
-import { execFileSync } from "node:child_process";
-
-// Whatever git ignores is not ours to lint either: ESLint reads no .gitignore on its own, and a
-// folder can ignore itself with a `*` .gitignore inside it that no root pattern can see.
-const gitIgnored = execFileSync(
-  "git",
-  ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"],
-  { encoding: "utf8" }
-)
-  .split("\n")
-  .filter(Boolean);
 
 export default [
   {
     // `.ai/local/` reaches outside this repo through symlinks, and `.claude/worktrees/`
-    // holds other branches' working copies; neither is ours to lint.
-    ignores: ["node_modules/", "coverage/", ".ai/local/", ".claude/", ...gitIgnored],
+    // holds other branches' working copies; neither is ours to lint. `tmp/` and `.branch-review/`
+    // are never committed: local scratch and private data, and the review skill's run directories.
+    ignores: ["node_modules/", "coverage/", ".ai/local/", ".claude/", "tmp/", ".branch-review/"],
   },
   js.configs.recommended,
   {

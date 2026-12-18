@@ -44,3 +44,15 @@ export function output(exec: Exec, cmd: string, args: string[], opts?: RunOpts) 
   const r = exec.run(cmd, args, opts);
   return r.code === 0 ? r.stdout : undefined;
 }
+
+/**
+ * The last lines a failed command printed, stdout then stderr, blanks dropped — what a warning
+ * shows so the reason is on screen. A shell hook reports with `echo` as often as with `>&2`, and an
+ * installer splits progress and error across both, so reading one stream alone loses the reason.
+ */
+export function outputTail(r: RunResult, lines = 5): string[] {
+  return `${r.stdout}\n${r.stderr}`
+    .split("\n")
+    .filter((l) => l.trim())
+    .slice(-lines);
+}

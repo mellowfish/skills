@@ -35,7 +35,7 @@ export interface GitRepo {
   branches: Set<string>;
   /** Each branch's tip, for `rev-parse --verify` and a merged PR's head to match. */
   tips: Map<string, string>;
-  /** Branches merged into HEAD, which `branch -d` deletes and `merge-base --is-ancestor` passes. */
+  /** Branches merged into HEAD: `merge-base --is-ancestor` against HEAD passes, as `branch -d` does. */
   merged: Set<string>;
   /** The branch the main checkout has out; `main` when unset. */
   head?: string;
@@ -47,7 +47,7 @@ export interface GitRepo {
   changed: Map<string, string[]>;
   /** Branches whose touched paths match origin/main (`diff --quiet` passes). */
   landed: Set<string>;
-  /** Each pushed branch's upstream; `merged` then means merged into it, as `-d` checks. */
+  /** Each pushed branch's upstream, which reap must never take as proof the branch is merged. */
   upstream: Map<string, string>;
   wts: GitWt[];
   config: Record<string, string>;
@@ -94,7 +94,8 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
     fetch: false,
     checkout: false,
     pushRemote: false,
-    npm: false,
+    /** The `--install` command exits non-zero. */
+    install: false,
     /** The `worktree-created` hook exits non-zero. */
     hook: false,
     /** `gh pr list`: "missing" is no gh on PATH (exit 127), "error" a failed call. */
@@ -105,7 +106,6 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
   const revCounts = new Map<string, number>();
   /** Merged PRs by head name: the head oids `gh pr list --state merged` answers. */
   const mergedPrs = new Map<string, string[]>();
-  const npmHasPackage = { value: false };
   let nextPid = 500;
   let nextSha = 1;
   const sha = () => `${(nextSha++).toString(16).padStart(7, "0")}${"a".repeat(33)}`;
@@ -140,9 +140,12 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
       }
       return undefined;
     }
-    if (cmd === "npm") return fail.npm ? { code: 1, stdout: "", stderr: "" } : "";
+    if (cmd === "sh")
+      return fail.install
+        ? { code: 1, stdout: "resolving\nfetched 3\n", stderr: "ERR_WORKSPACE\n" }
+        : "";
     if (cmd.endsWith("worktree-created"))
-      return fail.hook ? { code: 3, stdout: "", stderr: "no .env template\n" } : "";
+      return fail.hook ? { code: 3, stdout: "copying config\nno .env template\n", stderr: "" } : "";
     if (cmd === "git") {
       let args = raw;
       let cwd = opts?.cwd ?? "";
@@ -172,7 +175,6 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
         fs.mkdirSync(gitdir, { recursive: true });
         fs.mkdirSync(wtPath, { recursive: true });
         fs.writeFileSync(path.join(wtPath, ".git"), `gitdir: ${gitdir}\n`);
-        if (npmHasPackage.value) fs.writeFileSync(path.join(wtPath, "package.json"), "{}");
         // With -b a new branch; without, the existing branch named last is checked out.
         const br = bi >= 0 ? args[bi + 1]! : args.at(-1)!;
         const head = (bi < 0 && repo.tips.get(br!)) || sha();
@@ -228,7 +230,7 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
         if (args[1] === "--quiet") return repo?.landed.has(br) ? "" : undefined;
       }
       if (a === "config") {
-        if (args[1] === "--get") {
+        if (args[1] === "--get" || args[1] === "--get-all") {
           const v = repo?.config[args[2]!];
           return v === undefined ? undefined : `${v}\n`;
         }
@@ -331,7 +333,7 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
 
   /**
    * A linked worktree that already exists, as a reboot leaves one. `dir` defaults to the folder
-   * `start` uses; a hand-made one passes its own.
+   * `start` uses; a hand-made one passes its own. It has had a conversation unless told otherwise.
    */
   const worktree = (
     repoName: string,
@@ -342,6 +344,7 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
       locked?: string;
       residue?: boolean;
       dirty?: boolean;
+      conversation?: boolean;
     } = {}
   ) => {
     const main = path.join(root, repoName);
@@ -358,6 +361,7 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
       r.tips.set(branch, head);
     }
     r.wts.push({ path: dir, branch, head, locked: w.locked, gitdir, dirty: w.dirty });
+    if (w.conversation !== false) conversation(dir);
     return dir;
   };
 
@@ -418,7 +422,6 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
     parents,
     pointsAt,
     fail,
-    npmHasPackage,
     exec,
     io,
     clock,

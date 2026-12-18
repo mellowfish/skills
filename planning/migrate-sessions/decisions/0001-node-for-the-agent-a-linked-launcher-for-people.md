@@ -1,7 +1,8 @@
-# 0001 — A linked `sessions` command, with `node` until it is linked
+# 0001 — A linked `sessions` command, with the launcher by path until it is linked
 
 People get a `sessions` command from a launcher in `scripts/` that they link onto their `PATH` once, through `setup` (0005).
-The agent uses that same command once it is linked, and runs `node <skill-dir>/scripts/sessions.ts <verb>`, the way `planning` and `branch-review` run their scripts, only before then — in practice, during first-run setup.
+The agent uses that same command once it is linked, and runs the launcher by path, `bash <skill-dir>/scripts/sessions <verb>`, only before then — in practice, during first-run setup.
+The launcher checks the Node floor, and a first install is where Node is most likely too old; `node` on `sessions.ts` directly, the way `planning` and `branch-review` run their scripts, would fail there with a loader error instead (finding 15 of the phases 1 to 6 review).
 
 ## Why
 

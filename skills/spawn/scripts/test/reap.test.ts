@@ -22,7 +22,7 @@ const forced = (m: Machine) =>
   m.git().filter((c) => c.args.includes("--force") || c.args.includes("-f"));
 
 describe("reap", () => {
-  it("kills the session, unlocks and removes the worktree, clears its residue and -d's a merged branch", async () => {
+  it("kills the session, unlocks and removes the worktree, clears its residue and deletes a merged branch", async () => {
     const { m, wt, r, br } = setup();
     r.merged.add(br);
     expect(await m.sessions(["reap", "--label", "x"])).toBe(0);
@@ -30,7 +30,7 @@ describe("reap", () => {
     expect(m.gitWrites()).toEqual([
       `worktree unlock ${wt}`,
       `worktree remove ${wt}`,
-      `branch -d ${br}`,
+      `branch -D ${br}`,
     ]);
     expect(m.io.stdout).toMatch(/=> reaped wts-x \(was pid \d+, idle\)/);
     expect(m.io.stdout).toContain(`     removed worktree ${wt}`);
@@ -108,15 +108,17 @@ describe("reap", () => {
   });
 
   describe("the branch", () => {
-    it("pushed, -d takes into its upstream — an open PR's too — and the report names the upstream", async () => {
+    it("pushed but unmerged — an open PR's too — is kept: its upstream may since be gone", async () => {
       const { m, r, br } = setup();
       r.upstream.set(br, `origin/${br}`);
-      r.merged.add(br);
       expect(await m.sessions(["reap", "--label", "x", "-n"])).toBe(0);
-      expect(m.io.stdout).toContain(`would delete branch ${br} (origin/${br} still holds it)`);
-      expect(m.git("merge-base", "--is-ancestor")[0]!.args.at(-1)).toBe(`origin/${br}`);
+      expect(m.io.stdout).toContain(`would keep branch ${br} (unmerged commits, no merged PR)`);
       expect(await m.sessions(["reap", "--label", "x"])).toBe(0);
-      expect(m.io.stdout).toContain(`     deleted branch ${br} (origin/${br} still holds it)`);
+      expect(m.io.stdout).toContain(`     KEPT branch ${br} (unmerged commits, no merged PR)`);
+      expect(r.branches.has(br)).toBe(true);
+      expect(m.git("merge-base", "--is-ancestor").map((c) => c.args.at(-1))).not.toContain(
+        `origin/${br}`
+      );
     });
 
     it("with no commits of its own past a fresh origin/main, is -D'd without asking gh", async () => {
@@ -258,6 +260,24 @@ describe("reap", () => {
     expect(m.kills()).toHaveLength(2);
   });
 
+  it("with its session idle, still refuses a worktree another session is in, even with --force", async () => {
+    const desk = setup();
+    desk.m.agents.push({ pid: 9001, cwd: desk.wt, status: "idle", name: "Desk" });
+    expect(await desk.m.sessions(["reap", "--label", "x", "--force"])).toBe(1);
+    expect(desk.m.io.stderr).toContain(
+      `SKIP ${desk.wt} — claude is running in it (pid 9001, Desk), not as a wts- session; close it first`
+    );
+    expect(desk.m.kills()).toEqual([]);
+    expect(desk.m.gitWrites()).toEqual([]);
+
+    const other = setup();
+    other.m.tmux.set("scratch", { pid: "9002", dir: other.wt, argv: ["claude"] });
+    expect(await other.m.sessions(["reap", "--label", "x", "--force"])).toBe(1);
+    expect(other.m.io.stderr).toContain("tmux session scratch");
+    expect(other.m.kills()).toEqual([]);
+    expect(other.m.gitWrites()).toEqual([]);
+  });
+
   it("kills a session in a main checkout but leaves the checkout alone", async () => {
     const m = machine();
     const repo = m.repo("api");
@@ -304,7 +324,7 @@ describe("reap", () => {
       expect(m.gitWrites()).toEqual([
         `worktree unlock ${wt}`,
         `worktree remove ${wt}`,
-        "branch -d claude/x",
+        "branch -D claude/x",
       ]);
       expect(r.wts).toHaveLength(0);
     });

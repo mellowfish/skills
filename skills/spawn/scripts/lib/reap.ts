@@ -14,9 +14,10 @@
  *  - The worktree is removed WITHOUT --force, so git refuses one holding uncommitted or untracked
  *    work. The lock comes off explicitly first, because a lock outranks a single --force and
  *    doubling it would also override that refusal; a worktree git then keeps is locked again.
- *  - The branch goes with `-d`, so one carrying unmerged commits survives. `-D` only once a
- *    freshly fetched `origin/<default>` contains every commit on it (`onDefault`), or
- *    `mergedPrVerdict` shows a merged PR already holds its work. A `-review` branch always stays.
+ *  - The branch goes only once it is merged: the main checkout's HEAD holds every commit on it
+ *    (`inHead`), a freshly fetched `origin/<default>` does (`onDefault`), or `mergedPrVerdict`
+ *    shows a merged PR already holds its work. A pushed copy is not enough — it may since have
+ *    been deleted or rewritten — so a pushed, unmerged branch stays. A `-review` branch always stays.
  *
  * --force overrides the first guard only. Nothing here ever passes --force to git.
  */
@@ -151,26 +152,13 @@ export function mergedPrVerdict(
 }
 
 /**
- * What `git branch -d` checks a branch against: its upstream, or HEAD when it has none. A pushed
- * branch is therefore "merged" into its own remote copy — an open PR's included — and `-d` takes
- * it; nothing is lost, since the remote holds it, but the report must say which it was.
+ * Whether every commit on the branch is in the main checkout's HEAD. Asked directly rather than
+ * through `git branch -d`, which checks a branch with an upstream against that upstream as last
+ * fetched — a remote copy that may since have been deleted or rewritten, which would leave the
+ * deleted branch's only commits unreachable. A branch is deleted only once it is merged.
  */
-function dashDTarget(exec: Exec, main: string, br: string): string {
-  return (
-    output(exec, "git", ["rev-parse", "--abbrev-ref", `${br}@{upstream}`], { cwd: main })?.trim() ||
-    "HEAD"
-  );
-}
-
-/** Where `-d` found the branch merged, for the report: its upstream, or the main checkout's HEAD. */
-const mergedInto = (target: string) =>
-  target === "HEAD" ? "merged into the main checkout's HEAD" : `${target} still holds it`;
-
-/** What `git branch -d` would do, without running it. Only a dry run asks. */
-function wouldDashD(exec: Exec, main: string, br: string): string | undefined {
-  const target = dashDTarget(exec, main, br);
-  const r = git(exec, main, ["merge-base", "--is-ancestor", `refs/heads/${br}`, target]);
-  return r.code === 0 ? target : undefined;
+function inHead(exec: Exec, main: string, br: string): boolean {
+  return git(exec, main, ["merge-base", "--is-ancestor", `refs/heads/${br}`, "HEAD"]).code === 0;
 }
 
 /**
@@ -212,8 +200,8 @@ function deleteBranch(ctx: Ctx, main: string, br: string, dry: boolean) {
   const kept = branchKept(br);
   if (kept) return sub(ctx, `${dry ? "would keep" : "KEPT"} branch ${br} (${kept})`);
   if (dry) {
-    const target = wouldDashD(exec, main, br);
-    if (target) return sub(ctx, `would delete branch ${br} (${mergedInto(target)})`);
+    if (inHead(exec, main, br))
+      return sub(ctx, `would delete branch ${br} (merged into the main checkout's HEAD)`);
     const holder = onDefault(ctx, main, br, dry);
     if (holder) return sub(ctx, `would delete branch ${br} (${holder} holds every commit)`);
     const why = mergedPrVerdict(ctx, main, br, { dry });
@@ -224,10 +212,11 @@ function deleteBranch(ctx: Ctx, main: string, br: string, dry: boolean) {
         : `would delete branch ${br} (PR merged; checked against origin as last fetched)`
     );
   }
-  // Read before the delete: a deleted branch has no upstream left to name.
-  const target = dashDTarget(exec, main, br);
-  if (git(exec, main, ["branch", "-d", br]).code === 0)
-    return sub(ctx, `deleted branch ${br} (${mergedInto(target)})`);
+  if (inHead(exec, main, br)) {
+    if (git(exec, main, ["branch", "-D", br]).code === 0)
+      return sub(ctx, `deleted branch ${br} (merged into the main checkout's HEAD)`);
+    return sub(ctx, `KEPT branch ${br} (merged into the main checkout's HEAD, but -D failed)`);
+  }
   const holder = onDefault(ctx, main, br, dry);
   if (holder) {
     if (git(exec, main, ["branch", "-D", br]).code === 0)
@@ -404,6 +393,33 @@ export function reapTargets(
 }
 
 /**
+ * Whether a session other than `except` runs in `wt`, reported as a SKIP when one does. A session
+ * this tool does not own — a desktop pane, or a tmux session under some other name — has live work
+ * that is not ours to end; one of ours started for another checkout that entered this one would be
+ * stranded by removing the directory from under it.
+ */
+function occupiedBySomeoneElse(ctx: Ctx, wt: string, except?: string): boolean {
+  const { exec, cfg, reg } = ctx;
+  const occ = occupantAt(exec, reg, wt, cfg.harness, panes(exec), except);
+  if (!occ) return false;
+  if (occ.ours) {
+    skip(
+      ctx,
+      `${wt} — ${occ.ours} has entered it (pid ${occ.pid || "-"}); leave the worktree in that session first`
+    );
+    return true;
+  }
+  const who = reg.isRegistered(occ.pid)
+    ? `pid ${occ.pid}, ${occ.name}`
+    : `tmux session ${occ.name}`;
+  skip(
+    ctx,
+    `${wt} — ${cfg.harness.name} is running in it (${who}), not as a wts- session; close it first`
+  );
+  return true;
+}
+
+/**
  * Reap each target: kill its session if one runs, remove its worktree, delete its branch, each as
  * far as its guard allows. What a guard keeps is reported as KEPT with the reason, and is not a
  * failure — it is the answer. Returns whether every target got past the session checks.
@@ -413,7 +429,7 @@ export function reapWorktrees(
   targets: ReapTarget[],
   o: { force: boolean; dry: boolean }
 ) {
-  const { exec, cfg, reg } = ctx;
+  const { exec, cfg } = ctx;
   let ok = true;
   for (const t of targets) {
     if (t.sess) {
@@ -422,6 +438,12 @@ export function reapWorktrees(
       if (typeof g === "string") continue;
       const { pid, st } = g;
       const wt = t.wt ?? g.wt;
+      // Killing our own session is the gate's call; pulling the directory out from under another
+      // one is not, whatever --force says.
+      if (occupiedBySomeoneElse(ctx, wt, t.sess)) {
+        ok = false;
+        continue;
+      }
       // Captured before the kill: once the session dies nothing else says which branch it was on.
       const br = branchAt(exec, wt);
       if (o.dry) info(ctx, `would reap ${t.sess} (pid ${pid || "-"}, ${st})`);
@@ -433,27 +455,7 @@ export function reapWorktrees(
       continue;
     }
     const wt = t.wt!;
-    // No wts- session runs here, but a session this tool does not own might: a desktop pane, or a
-    // tmux session under some other name. Its work is live, and it is not ours to end.
-    const occ = occupantAt(exec, reg, wt, cfg.harness, panes(exec));
-    if (occ?.ours) {
-      // Ours, but not this worktree's: reaping must not kill a session started for another
-      // checkout, and removing the directory from under it would strand it.
-      skip(
-        ctx,
-        `${wt} — ${occ.ours} has entered it (pid ${occ.pid || "-"}); leave the worktree in that session first`
-      );
-      ok = false;
-      continue;
-    }
-    if (occ) {
-      const who = reg.isRegistered(occ.pid)
-        ? `pid ${occ.pid}, ${occ.name}`
-        : `tmux session ${occ.name}`;
-      skip(
-        ctx,
-        `${wt} — ${cfg.harness.name} is running in it (${who}), not as a wts- session; close it first`
-      );
+    if (occupiedBySomeoneElse(ctx, wt)) {
       ok = false;
       continue;
     }

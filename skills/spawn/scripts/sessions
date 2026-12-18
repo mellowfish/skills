@@ -22,7 +22,8 @@ command -v node >/dev/null || { echo "sessions: node is not on PATH — install 
 ver=$(node --version)
 IFS=. read -r major minor _ <<<"${ver#v}"
 if (( major < 22 || (major == 22 && minor < 18) || (major == 23 && minor < 6) )); then
-  echo "sessions: node $ver cannot run the CLI — install $need" >&2
+  echo "sessions: node $ver cannot run the CLI — it needs $need" >&2
+  echo "          if this folder pins its Node (.tool-versions, .nvmrc), that pin is the one to update" >&2
   exit 1
 fi
 

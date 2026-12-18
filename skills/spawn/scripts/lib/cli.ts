@@ -23,7 +23,7 @@ import {
   planStart,
   planStop,
   renameSession,
-  resolveTarget,
+  restartTargets,
   rosterTargets,
   runningTargets,
   startTargets,
@@ -89,7 +89,7 @@ const SPECS: Record<string, Spec> = {
     pr: STR,
     name: STR,
     "no-fetch": BOOL,
-    install: BOOL,
+    install: STR,
     "dry-run": DRY,
   },
   resume: {
@@ -123,8 +123,8 @@ const SPECS: Record<string, Spec> = {
     "dry-run": DRY,
   },
   rename: { "dry-run": DRY },
-  roots: { depth: STR, label: STR },
-  setup: { root: { type: "string", repeat: true }, link: STR },
+  roots: { depth: STR, label: STR, "dry-run": DRY },
+  setup: { root: { type: "string", repeat: true }, link: STR, "dry-run": DRY },
 };
 
 /** The verbs that take words of their own: `rename <from> <to>`, `roots add <name> <path>`. */
@@ -232,6 +232,7 @@ function roots(
 ): number {
   const [sub, ...args] = words;
   const flagged = f.depth !== undefined || f.label !== undefined;
+  const dry = f["dry-run"] === true;
   if (sub === "add") {
     if (args.length !== 2)
       throw new SessionsError(
@@ -243,22 +244,25 @@ function roots(
       depth: str(f.depth),
       label: str(f.label),
       cwd,
+      dry,
     });
-    io.out(`=> ${replaced ? "replaced" : "added"} root ${root.name}: ${tilde(cfg, root.path)}\n`);
+    const did = dry ? (replaced ? "would replace" : "would add") : replaced ? "replaced" : "added";
+    io.out(`=> ${did} root ${root.name}: ${tilde(cfg, root.path)}\n`);
     return 0;
   }
   if (flagged) throw new SessionsError("roots: --depth and --label go with `roots add`");
   if (sub === "remove") {
     if (args.length !== 1)
       throw new SessionsError("roots remove: takes one name — sessions roots remove <name>");
-    const root = removeRoot(cfg, args[0]!);
+    const root = removeRoot(cfg, args[0]!, dry);
     io.out(
-      `=> removed root ${root.name} (${tilde(cfg, root.path)}); its folders' sessions are untouched\n`
+      `=> ${dry ? "would remove" : "removed"} root ${root.name} (${tilde(cfg, root.path)}); its folders' sessions are untouched\n`
     );
     return 0;
   }
   if (sub === "list" || sub === undefined) {
     if (args.length) throw new SessionsError("roots list: takes nothing more");
+    if (dry) throw new SessionsError("roots list: writes nothing, so it takes no --dry-run");
     const all = readRoots(cfg);
     if (!all.length) {
       io.out(
@@ -325,6 +329,7 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
         link: str(f.link),
         cwd: deps.cwd ?? process.cwd(),
         nodeVersion: deps.nodeVersion,
+        dry: f["dry-run"] === true,
       });
     const ctx = context(io, exec, cfg);
     const dry = f["dry-run"] === true;
@@ -368,7 +373,7 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
             name: str(f.name),
             account: str(f.account),
             path: str(f.path),
-            install: f.install === true,
+            install: str(f.install),
             noFetch: f["no-fetch"] === true,
             dry,
             extra,
@@ -431,6 +436,7 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
           const plans = planResume(ctx, cands, {
             ...wtOpts,
             labelOverride: override ? sel.labels[0] : undefined,
+            sweep: !sel.labels.length && !sel.paths.length,
           });
           return runVerb(ctx, PASS.resume, plans, { dry });
         }
@@ -454,7 +460,7 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
           const cands = selectWorktrees(ctx, { all: true, repos: [], labels: [], paths: [] }, cwd);
           if (!cands.length)
             info(ctx, "no linked worktrees in the repos on the roster or under a root");
-          else plans.push(...planResume(ctx, cands, wtOpts));
+          else plans.push(...planResume(ctx, cands, { ...wtOpts, sweep: true }));
         }
         return runVerb(ctx, PASS.resume, plans, { dry, ordered: true, kind: sel.kind });
       }
@@ -510,9 +516,7 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
           );
         else {
           if (sel.kind !== "worktree") {
-            const targets = sel.all
-              ? runningTargets(ctx)
-              : sel.repos.map((r) => resolveTarget(cfg, r, cwd));
+            const targets = sel.all ? runningTargets(ctx) : restartTargets(ctx, sel.repos, cwd);
             if (sel.all && !targets.length) info(ctx, "no ps- sessions running");
             else plans.push(...planRestart(ctx, targets, o));
           }

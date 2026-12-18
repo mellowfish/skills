@@ -7,6 +7,7 @@ import { type Config, OUR_PREFIXES } from "./config.ts";
 import type { Exec } from "./exec.ts";
 import type { Harness } from "./harness/index.ts";
 import { type Pane, agentPaneAt, isOurs, ownSessionOf } from "./tmux.ts";
+import { norm } from "./worktree-support.ts";
 
 /** One session the harness reports, tagged with the account it was read from. */
 export interface Agent {
@@ -30,8 +31,13 @@ const samePid = (a: Agent, pid: string) => String(a.pid) === pid;
 export class Registry {
   readonly agents: Agent[];
 
+  /**
+   * Each cwd is resolved to its real path here, once, so a folder named through a symlink — a root
+   * registered by its link, a child linked under one — still matches the physical cwd the harness
+   * reports.
+   */
   constructor(agents: Agent[]) {
-    this.agents = agents;
+    this.agents = agents.map((a) => (a.cwd ? { ...a, cwd: norm(a.cwd) } : a));
   }
 
   static load(exec: Exec, cfg: Config, accts: Accounts): Registry {
@@ -73,7 +79,8 @@ export class Registry {
    * directory is the thing a sweep must never do.
    */
   inCwd(dir: string, exceptPid?: string): Agent[] {
-    return this.agents.filter((a) => a.cwd === dir && (!exceptPid || !samePid(a, exceptPid)));
+    const d = norm(dir);
+    return this.agents.filter((a) => a.cwd === d && (!exceptPid || !samePid(a, exceptPid)));
   }
 }
 
@@ -93,21 +100,27 @@ export interface Occupant {
  * Who holds a checkout no session of ours was started in, or undefined. The registry by cwd first,
  * which sees a desktop pane; then a harness tmux pane sitting there, which sees one too new to be
  * registered. A stranger wins over one of ours when both are there: it is the one to warn about.
+ * `except` names a session of ours that is allowed there — the one being reaped — so only another
+ * occupant counts.
  */
 export function occupantAt(
   exec: Exec,
   reg: Registry,
   dir: string,
   harness: Harness,
-  table: Pane[]
+  table: Pane[],
+  except?: string
 ): Occupant | undefined {
-  const found = reg.inCwd(dir).map((a) => {
-    const pid = String(a.pid);
-    return { pid, name: a.name ?? "-", ours: ownSessionOf(exec, pid, OUR_PREFIXES, table) };
-  });
+  const found = reg
+    .inCwd(dir)
+    .map((a) => {
+      const pid = String(a.pid);
+      return { pid, name: a.name ?? "-", ours: ownSessionOf(exec, pid, OUR_PREFIXES, table) };
+    })
+    .filter((o) => except === undefined || o.ours !== except);
   const hit = found.find((o) => !o.ours) ?? found[0];
   if (hit) return hit;
-  const pane = agentPaneAt(exec, dir, harness, table);
+  const pane = agentPaneAt(exec, dir, harness, table, except);
   if (!pane) return undefined;
   return {
     pid: table.find((p) => p.session === pane)?.pid ?? "",

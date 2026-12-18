@@ -21,9 +21,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { resolveAccount } from "./accounts.ts";
 import { SessionsError, WORKTREE_PREFIX } from "./config.ts";
-import { output } from "./exec.ts";
-import { dirFlag, gitRepos, resolveFolder, tilde } from "./folders.ts";
-import { hookState, runWorktreeCreated } from "./hook.ts";
+import { output, outputTail } from "./exec.ts";
+import { branchAt, dirFlag, gitRepos, resolveFolder, tilde } from "./folders.ts";
+import { hookPlan, hookState, runWorktreeCreated } from "./hook.ts";
 import { type Ctx, killCheck, killSession, shQuote, stopSession } from "./primary.ts";
 import { occupantAt, statusDetail } from "./registry.ts";
 import {
@@ -133,7 +133,8 @@ export interface WtStartOpts {
   name?: string;
   account?: string;
   path?: string;
-  install: boolean;
+  /** The repo's own install command, run in the new worktree before launch. */
+  install?: string;
   noFetch: boolean;
   dry: boolean;
   extra: string[];
@@ -420,7 +421,7 @@ export function startWorktree(ctx: Ctx, o: WtStartOpts): boolean {
       `name      ${rcName}`,
       ...acctLine,
       `brief     ${o.brief ? `${o.brief} -> ${briefDest}` : "(none)"}`,
-      `install   ${o.install ? "yes" : "no"}`,
+      `install   ${o.install ?? "(none)"}`,
       ...(hookState(cfg.worktreeCreatedHook) === "absent"
         ? []
         : [`hook      ${tilde(cfg, cfg.worktreeCreatedHook)}`]),
@@ -475,19 +476,17 @@ export function startWorktree(ctx: Ctx, o: WtStartOpts): boolean {
   }
   // Before --install, since what the hook lays down (an .npmrc, an .env) can be what install needs.
   runWorktreeCreated(ctx, { wt: wtPath, repo, account, label, branch });
-  // A fresh worktree has no node_modules, so Node resolves workspace packages from the main
-  // checkout and typechecks against its stale dist — silently, with errors that read as missing
-  // exports. Opt-in, and never fatal: a session that starts and installs for itself beats one that
-  // never starts.
+  // A fresh worktree has none of what git ignores, dependencies included. The command is the
+  // repo's own, as its docs give it: package managers differ, and so does what a repo calls its
+  // install step. Never fatal: a session that starts and installs for itself beats one that never
+  // starts.
   if (o.install) {
-    if (isFile(path.join(wtPath, "package.json"))) {
-      io.err(`sessions: npm install in ${wtPath}\n`);
-      if (
-        exec.run("npm", ["install", "--no-audit", "--no-fund"], { cwd: wtPath, env: cfg.env })
-          .code !== 0
-      )
-        io.err("sessions: npm install failed — the session will need to run it\n");
-    } else io.err(`sessions: --install: no package.json at ${wtPath}, skipped\n`);
+    io.err(`sessions: ${o.install} in ${wtPath}\n`);
+    const r = exec.run("sh", ["-c", o.install], { cwd: wtPath, env: cfg.env });
+    if (r.code !== 0) {
+      io.err(`sessions: --install failed (exit ${r.code}) — the session will need to run it\n`);
+      for (const l of outputTail(r)) io.err(`  ${l}\n`);
+    }
   }
 
   cfg.harness.prepareWorktree(ctx, wtPath, account, sess);
@@ -604,12 +603,16 @@ export interface WtResumeOpts {
   dry: boolean;
   /** Names the session, for one worktree named by --path (otherwise it is derived). */
   labelOverride?: string;
+  /** Every worktree of a repo or the machine, rather than ones the person named. */
+  sweep: boolean;
 }
 
 /**
  * Plan a session for each worktree that has none, continuing its last conversation — or starting
  * fresh when there is none, since continuing with nothing to continue can exit at once
- * (the harness's `canContinue`). Skips rather than repairs, and always says why, with the
+ * (the harness's `canContinue`). A sweep skips one that never had a conversation on any account:
+ * another session may have made it for its own use, and a blank session there is only noise.
+ * Skips rather than repairs, and always says why, with the
  * command that would clear it: a name already taken, a detached HEAD, a directory whose `.git` link
  * is gone. A worktree already holding a live session is reported and left alone.
  *
@@ -685,6 +688,17 @@ export function planResume(ctx: Ctx, cands: Wt[], o: WtResumeOpts): Planned[] {
           ctx,
           `already running ${held()}${paren(`tmux session ${occ.name}`, "not registered yet")} — left alone`
         );
+      if (
+        o.sweep &&
+        cont &&
+        !o.prompt &&
+        !accts.list.some((a) => cfg.harness.canContinue(accts, a.name, w.path, true))
+      )
+        return refused(
+          ctx,
+          who(),
+          `no conversation to resume — \`sessions resume --path ${w.path}\` starts a fresh one`
+        );
       if (!branch) {
         const at = branchPointingAt(exec, w.path);
         const sha = w.head.slice(0, 7);
@@ -748,9 +762,12 @@ export function planResume(ctx: Ctx, cands: Wt[], o: WtResumeOpts): Planned[] {
         return done(ctx, `would resume ${sess}${paren(acct)}`, [
           ...subs,
           `in ${w.path}, branch ${branch}`,
+          ...hookPlan(ctx, w.path),
           argvLine(argv),
         ]);
       }
+      const repo = repoOfWorktree(exec, w.path);
+      if (repo) runWorktreeCreated(ctx, { wt: w.path, repo, account: c.account, label, branch });
       cfg.harness.prepareWorktree(ctx, w.path, c.account, sess);
       const r = exec.run("tmux", ["new-session", "-d", "-s", sess, "-c", w.path, ...argv]);
       const retry = `sessions resume --path ${w.path}${o.labelOverride ? ` --label ${o.labelOverride}` : ""}`;
@@ -920,7 +937,23 @@ export function planRestartWorktrees(
     const run = (): Outcome => {
       const was_ = paren(`${o.dry ? "" : "was "}pid ${pid || "-"}`, st);
       if (o.dry)
-        return done(ctx, `would restart ${sess}${was_}`, [`in ${wt}`, ...moved, argvLine(argv)]);
+        return done(ctx, `would restart ${sess}${was_}`, [
+          `in ${wt}`,
+          ...hookPlan(ctx, wt),
+          ...moved,
+          argvLine(argv),
+        ]);
+      // Before the kill, so a hook that hangs does not leave the session down.
+      const repo = repoOfWorktree(exec, wt);
+      const at = branchAt(exec, wt);
+      if (repo)
+        runWorktreeCreated(ctx, {
+          wt,
+          repo,
+          account: c.account,
+          label: labelOf(sess),
+          branch: at === "HEAD" || at === "?" ? "" : at,
+        });
       exec.run("tmux", ["kill-session", "-t", `=${sess}`]);
       cfg.harness.prepareWorktree(ctx, wt, c.account, sess);
       // tmux tears the session down synchronously, so the name is free by here.

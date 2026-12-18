@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadAccounts } from "../lib/accounts.ts";
 import {
+  hasConversation,
   installedVersion,
   rcPill,
   rcStatus,
@@ -129,7 +130,96 @@ describe("transcripts", () => {
   });
 });
 
+describe("hasConversation", () => {
+  const said = { type: "user", message: { content: "do the thing" } };
+  const filler = { type: "attachment", text: "x".repeat(70_000) };
+  it.each([
+    ["a prompt", [said], true],
+    ["a prompt past the head of the file", [filler, said], true],
+    ["only a reply, as after a slash command", [{ type: "assistant", message: {} }], true],
+    [
+      "a /clear and nothing else",
+      [{ type: "user", message: { content: "<command-name>/clear" } }],
+      false,
+    ],
+    ["no prompt in a long file", [filler, filler], false],
+  ])("%s", (_, recs, want) => {
+    const { home, accts } = machine();
+    transcript(home, SID, jsonl({ type: "system", entrypoint: "cli" }, ...recs));
+    expect(hasConversation(accts.list[0]!.dir, "/repo")).toBe(want);
+  });
+});
+
 describe("rcTranscriptEvent", () => {
+  const user = (timestamp: string, promptSource: string, kind: string) => ({
+    type: "user",
+    timestamp,
+    promptSource,
+    origin: { kind },
+    message: { content: "hi" },
+  });
+  const archive = sys("2026-11-19T11:00:00.000Z", "Remote Control disconnected — x (code 4090)");
+  const LATER = "2026-11-19T11:03:00.000Z";
+
+  it.each([
+    ["a queued prompt from a person", [user(LATER, "queued", "human")], "archived?"],
+    [
+      "one queued before the archive",
+      [user("2026-11-19T10:59:00.000Z", "queued", "human")],
+      "archived",
+    ],
+    ["a prompt typed in the terminal", [user(LATER, "typed", "human")], "archived"],
+    [
+      "a peer message and its reply",
+      [user(LATER, "system", "peer"), { type: "assistant", timestamp: LATER }],
+      "archived",
+    ],
+    ["a task notification", [user(LATER, "system", "task-notification")], "archived"],
+    [
+      "a rising sequence number",
+      [{ type: "bridge-session", bridgeSessionId: "cse_1", lastSequenceNum: 99 }],
+      "archived",
+    ],
+    [
+      "a connect record, prompt or not",
+      [
+        user(LATER, "queued", "human"),
+        sys("2026-11-19T11:04:00.000Z", "/remote-control is active", "bridge_status"),
+      ],
+      "active",
+    ],
+  ])("after an archive, %s", (_, recs, want) => {
+    const { home, accts } = machine();
+    transcript(home, SID, jsonl(archive, ...recs));
+    expect(rcTranscriptEvent(accts, SID, STARTED)).toBe(want);
+  });
+
+  it("doubts an archive left in the old file when a /clear moved the prompt to a new one", () => {
+    const { home, accts } = machine();
+    const bridge = (n: number) => ({
+      type: "bridge-session",
+      bridgeSessionId: "cse_1",
+      lastSequenceNum: n,
+    });
+    const old = transcript(home, "old", jsonl(bridge(5), archive));
+    const later = new Date(STARTED + 3_600_000);
+    fs.utimesSync(old, later, later);
+    transcript(home, SID, jsonl(bridge(9), user(LATER, "queued", "human")));
+    expect(rcTranscriptEvent(accts, SID, STARTED)).toBe("archived?");
+  });
+
+  it("leaves auth and other failures as they are, whatever was queued since", () => {
+    const { home, accts } = machine();
+    for (const [why, want] of [
+      ["OAuth expired", "auth"],
+      ["network", "failed"],
+    ]) {
+      const drop = sys("2026-11-19T11:00:00.000Z", `Remote Control disconnected — ${why}`);
+      transcript(home, SID, jsonl(drop, user(LATER, "queued", "human")));
+      expect(rcTranscriptEvent(accts, SID, STARTED)).toBe(want);
+    }
+  });
+
   it("is the last event since launch, by timestamp", () => {
     const { home, accts } = machine();
     transcript(

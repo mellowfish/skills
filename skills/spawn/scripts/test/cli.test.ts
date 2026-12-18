@@ -37,9 +37,16 @@ describe("parseArgs", () => {
     });
   });
 
+  it("takes a value that starts with - in the --flag=value form", () => {
+    expect(parseArgs(["--dir=- fix it"], spec, "start").flags).toEqual({ dir: "- fix it" });
+  });
+
   it.each([
     [["--nope"], /start: unknown option --nope — it takes: --dir, --label, --dry-run/],
-    [["--dir"], /--dir needs a value — --dir <value>/],
+    [["--dir"], /--dir needs a value — --dir <value>, or --dir=<value> for one that starts with -/],
+    [["--dir", ""], /--dir is empty — give it a value, or leave it out/],
+    [["--dir="], /--dir is empty/],
+    [["--label", ""], /--label is empty/],
     [["--dir", "--label", "x"], /--dir needs a value/],
     [["--dir", "a", "--dir", "b"], /--dir given twice — pass it once/],
     [["--dry-run=yes"], /--dry-run takes no value — pass it bare/],
@@ -76,11 +83,23 @@ describe("run", () => {
 });
 
 describe("launcher", () => {
+  const launcher = path.resolve(__dirname, "..", "sessions");
+
   it("runs through a symlink from anywhere", () => {
     const bin = path.join(tempHome(), "sessions");
-    fs.symlinkSync(path.resolve(__dirname, "..", "sessions"), bin);
+    fs.symlinkSync(launcher, bin);
     const r = spawnSync(bin, ["help"], { cwd: "/", encoding: "utf8" });
     expect(r.status).toBe(0);
     expect(r.stdout).toBe(USAGE);
+  });
+
+  it("keeps its own exit code when the reader of its output has gone, as under `| head`", () => {
+    // The sleep lets `true` exit first, so the write always finds the pipe closed.
+    const r = spawnSync(
+      "/bin/bash",
+      ["-c", '{ sleep 0.3; "$1" help; echo "exit $?" >&2; } | true', "bash", launcher],
+      { encoding: "utf8" }
+    );
+    expect(r.stderr).toBe("exit 0\n");
   });
 });

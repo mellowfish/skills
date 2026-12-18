@@ -102,7 +102,35 @@ Left as they are:
 
 `Bash(sessions:*)` holds on 2.1.352: a headless `claude -p` with only project settings ran `sessions list --json` (a stub on `PATH`) with the rule, and was denied without it.
 
-### Still to run
+## Marketplace link (2026-12-21, on 2.1.354)
 
-- `setup --link` from a marketplace install, and the link after a plugin update.
-  Claude Code clones a marketplace only from GitHub or an https URL, and uses a local path in place with no versioned cache, so this needs the build pushed.
+The branch was added as a marketplace in a scratch `CLAUDE_CONFIG_DIR`, its clone taken back one commit before the plugin was installed, then both updated to the tip; the link went into a scratch folder on `PATH`.
+Installing did not refresh the clone, so there was a real update to make.
+
+- **`setup --link`, run from the cache folder's launcher, links the marketplace clone's launcher.**
+  `sessions setup` reports the link as `ok`, run through the link or from the cache folder.
+- **The link survives the update and runs the new code.**
+  `claude plugin marketplace update` moved the clone, and the link runs the new commit from then on; `claude plugin update` then added a second cache folder and marked the old one orphaned.
+  Deleting the old cache folder changed nothing for the link.
+- **The clone is replaced, not pulled**: a new clone is made beside it and swapped in at the same path.
+  An update that could not reach GitHub failed and left the old clone, and the link, working.
+
+What it found:
+
+- **A verb whose reader stops early (`sessions setup | head`) crashed with an `EPIPE` stack trace and exit 1.**
+  Finding 9's fix brought it in: `process.exit` had been ending the process before the write error surfaced.
+  The entry point now ignores `EPIPE`, so the verb finishes and keeps its own exit code, with a test that failed before the fix.
+- **Installing any plugin here also installs the repo's npm dependencies into the cache folder**, dev ones included: 166 MB per plugin version.
+  Claude Code does it because the plugin's source is the repo root, which has a `package.json`.
+  The marketplace clone gets none, and the linked launcher runs without them.
+  Left as it is: it affects every plugin in the repo, not this skill alone.
+
+## Found in use of the source tool (2026-12-22)
+
+Two bugs reported against the source, both present in the port:
+
+- **`resume --all` opened a blank session in every worktree that had never had one**, and the transcript each left behind made it look like a conversation the next time.
+  A sweep now skips a worktree nothing was said in, and naming it with `--label` or `--path` still starts it.
+- **`list` went on showing `archived` for a session that had reconnected**, which put a live session in the cleanup queue.
+  It now shows `archived?` when a person's queued prompt follows the archive, and leaves it out of `--disconnected`; the cleanup text asks for the person's confirmation before any archived session is stopped.
+  A rising bridge sequence number was tried as the signal and rejected against two weeks of transcripts (fact 9).
