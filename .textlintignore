@@ -9,3 +9,8 @@
 
 node_modules/**
 coverage/**
+
+# Never committed: `tmp/` holds local scratch and private data, and `.branch-review/` holds the
+# review skill's run directories, which ignore themselves.
+tmp/**
+.branch-review/**

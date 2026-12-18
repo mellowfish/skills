@@ -226,9 +226,9 @@ describe("worktree start", () => {
 
     it("reviews at the PR head on a never-pushable <head>-review branch, labelled with the repo", async () => {
       const m = machine();
-      const repo = m.repo("globex-service");
+      const repo = m.repo("service");
       m.prs.set("499", pr);
-      expect(await m.sessions(["start", "--dir", "globex-service", "--pr", "499"])).toBe(0);
+      expect(await m.sessions(["start", "--dir", "service", "--pr", "499"])).toBe(0);
       const add = m.git("worktree", "add")[0]!.args;
       expect(add.slice(add.indexOf("-b"))).toEqual([
         "-b",
@@ -242,30 +242,43 @@ describe("worktree start", () => {
       );
       expect(m.launches()[0]!.args[3]).toBe("wts-PROJ-628-web-app-service-review");
       expect(m.launches()[0]!.args.at(-1)).toMatch(
-        /^Review globex-service PR #499 with the review:branch-review skill in teammate-PR mode: .*review branch PROJ-628-web-app-review at the PR head \(abc1234\), with pushRemote no-push set\. Never push\.$/
+        /^Review service PR #499 with the review:branch-review skill in teammate-PR mode: .*review branch PROJ-628-web-app-review at the PR head \(abc1234\), with pushRemote no-push set\. Never push\.$/
       );
     });
 
     it("never caps the review label, but does cap an explicit one", async () => {
       const m = machine();
-      m.repo("acme-users-service");
+      m.repo("users-service");
       const head = `PROJ-1-${"long-branch-name-".repeat(6)}end`;
       m.prs.set("7", { ...pr, headRefName: head });
-      await m.sessions(["start", "--dir", "acme-users-service", "--pr", "7"]);
+      await m.sessions(["start", "--dir", "users-service", "--pr", "7"]);
       expect(m.launches()[0]!.args[3]).toBe(`wts-${head}-users-service-review`);
       expect(head.length + "-users-service-review".length).toBeGreaterThan(80);
     });
 
+    it("strips no prefix unless sessions.stripPrefix names one, and then the first that matches", async () => {
+      const m = machine();
+      m.repo("acme-users-service");
+      m.prs.set("7", pr);
+      await m.sessions(["start", "--dir", "acme-users-service", "--pr", "7"]);
+      expect(m.launches()[0]!.args[3]).toBe("wts-PROJ-628-web-app-acme-users-service-review");
+      const n = machine();
+      n.repo("acme-users-service", { "sessions.stripPrefix": "initech-\nacme-" });
+      n.prs.set("7", pr);
+      await n.sessions(["start", "--dir", "acme-users-service", "--pr", "7"]);
+      expect(n.launches()[0]!.args[3]).toBe("wts-PROJ-628-web-app-users-service-review");
+    });
+
     it("honours sessions.shortName, and an explicit label wins over the review label", async () => {
       const m = machine();
-      m.repo("globex-service", { "sessions.shortName": "svc" });
+      m.repo("service", { "sessions.shortName": "svc" });
       m.prs.set("499", pr);
-      await m.sessions(["start", "--dir", "globex-service", "--pr", "499"]);
+      await m.sessions(["start", "--dir", "service", "--pr", "499"]);
       expect(m.launches()[0]!.args[3]).toBe("wts-PROJ-628-web-app-svc-review");
       const n = machine();
-      n.repo("globex-service");
+      n.repo("service");
       n.prs.set("499", pr);
-      await n.sessions(["start", "--dir", "globex-service", "--pr", "499", "--label", "mine"]);
+      await n.sessions(["start", "--dir", "service", "--pr", "499", "--label", "mine"]);
       expect(n.launches()[0]!.args[3]).toBe("wts-mine");
       expect(n.git("worktree", "add")[0]!.args).toContain("PROJ-628-web-app-review");
     });
@@ -385,6 +398,7 @@ describe("worktree start", () => {
         "--brief",
         brief,
         "--install",
+        "npm ci",
         "-n",
       ])
     ).toBe(0);
@@ -401,33 +415,34 @@ describe("worktree start", () => {
       "--brief",
       brief,
       "--install",
+      "npm ci",
       "-n",
     ]);
     expect(m.io.stdout).toContain("base      origin/main");
     expect(m.io.stdout).toContain(
       `brief     ${brief} -> ${path.join(m.root, "api/.claude/worktrees/x/.claude/session-brief.md")}`
     );
-    expect(m.io.stdout).toContain("install   yes");
+    expect(m.io.stdout).toContain("install   npm ci");
     expect(m.io.stdout).toMatch(
       /command {3}.*--remote-control x --name x -- 'Read \.claude\/session-brief\.md/
     );
     expect(fs.existsSync(path.join(m.root, "api", ".claude"))).toBe(false);
   });
 
-  it("--install runs npm in the worktree when there is a package.json, and only warns when it fails", async () => {
+  it("--install runs the repo's own command in the worktree, and only warns, with its output, when it fails", async () => {
     const m = machine();
     m.repo("api");
-    m.npmHasPackage.value = true;
-    await m.sessions(["start", "--dir", "api", "--label", "a", "--install"]);
-    expect(m.calls("npm")[0]!.args).toEqual(["install", "--no-audit", "--no-fund"]);
-    expect(m.calls("npm")[0]!.opts?.cwd).toBe(path.join(m.root, "api/.claude/worktrees/a"));
-    m.fail.npm = true;
-    expect(await m.sessions(["start", "--dir", "api", "--label", "b", "--install"])).toBe(0);
-    expect(m.io.stderr).toContain("npm install failed — the session will need to run it");
-    m.npmHasPackage.value = false;
-    await m.sessions(["start", "--dir", "api", "--label", "c", "--install"]);
-    expect(m.io.stderr).toContain("--install: no package.json at");
-    expect(m.launches()).toHaveLength(3);
+    await m.sessions(["start", "--dir", "api", "--label", "a", "--install", "pnpm install"]);
+    expect(m.calls("sh")[0]!.args).toEqual(["-c", "pnpm install"]);
+    expect(m.calls("sh")[0]!.opts?.cwd).toBe(path.join(m.root, "api/.claude/worktrees/a"));
+    m.fail.install = true;
+    expect(
+      await m.sessions(["start", "--dir", "api", "--label", "b", "--install", "pnpm install"])
+    ).toBe(0);
+    expect(m.io.stderr).toContain(
+      "--install failed (exit 1) — the session will need to run it\n  resolving\n  fetched 3\n  ERR_WORKSPACE\n"
+    );
+    expect(m.launches()).toHaveLength(2);
   });
 
   describe("--checkout", () => {
@@ -625,9 +640,8 @@ describe("worktree start", () => {
     it("runs in the new worktree before --install and the launch, with every documented variable", async () => {
       const m = machine();
       const repo = m.repo("api");
-      m.npmHasPackage.value = true;
       const hook = hookFile(m.home);
-      await m.sessions(["start", "--dir", "api", "--label", "x", "--install"]);
+      await m.sessions(["start", "--dir", "api", "--label", "x", "--install", "npm ci"]);
       const wt = path.join(repo, ".claude", "worktrees", "x");
       const call = m.exec.calls.find((c) => c.cmd === hook)!;
       expect(call.args).toEqual([wt, repo]);
@@ -642,8 +656,8 @@ describe("worktree start", () => {
       expect(call.opts?.env).not.toHaveProperty("SESSIONS_ACCOUNT");
       const at = (pred: (c: (typeof m.exec.calls)[number]) => boolean) =>
         m.exec.calls.findIndex(pred);
-      expect(at((c) => c.cmd === hook)).toBeLessThan(at((c) => c.cmd === "npm"));
-      expect(at((c) => c.cmd === "npm")).toBeLessThan(at((c) => c.args[0] === "new-session"));
+      expect(at((c) => c.cmd === hook)).toBeLessThan(at((c) => c.cmd === "sh"));
+      expect(at((c) => c.cmd === "sh")).toBeLessThan(at((c) => c.args[0] === "new-session"));
       expect(m.io.stderr).toContain("running ~/.config/sessions/hooks/worktree-created");
     });
 
@@ -675,7 +689,8 @@ describe("worktree start", () => {
       m.fail.hook = true;
       expect(await m.sessions(["start", "--dir", "api", "--label", "x"])).toBe(0);
       expect(m.io.stderr).toContain("worktree-created failed (exit 3) — launching anyway");
-      expect(m.io.stderr).toContain("no .env template");
+      // The hook's stdout is shown too: a shell hook reports with echo as often as with >&2.
+      expect(m.io.stderr).toContain("copying config\n          no .env template\n");
       expect(m.launches()).toHaveLength(1);
     });
 
@@ -691,7 +706,7 @@ describe("worktree start", () => {
       expect(m.io.stderr).not.toContain("worktree-created");
     });
 
-    it("names the hook in a dry run without running it, and is not run on a resume", async () => {
+    it("names the hook in a dry run without running it, and is not run again on a resume or restart", async () => {
       const m = machine();
       m.repo("api");
       const hook = hookFile(m.home);
@@ -699,8 +714,48 @@ describe("worktree start", () => {
       expect(m.io.stdout).toContain("hook      ~/.config/sessions/hooks/worktree-created");
       expect(m.exec.calls.some((c) => c.cmd === hook)).toBe(false);
       await m.sessions(["start", "--dir", "api", "--label", "x"]);
-      await m.sessions(["stop", "--label", "x", "--dir", "api"]);
+      // --force: a session launched here never registers with the fake claude.
+      await m.sessions(["stop", "--label", "x", "--dir", "api", "--force"]);
       await m.sessions(["resume", "--label", "x", "--dir", "api"]);
+      await m.sessions(["restart", "--label", "x", "--force"]);
+      expect(m.launches()).toHaveLength(3);
+      expect(m.exec.calls.filter((c) => c.cmd === hook)).toHaveLength(1);
+    });
+
+    it("runs once in a worktree start did not create, on its first resume", async () => {
+      const m = machine();
+      const repo = m.repo("api");
+      const wt = m.worktree("api", "by-hand");
+      const hook = hookFile(m.home);
+      const runs = () => m.exec.calls.filter((c) => c.cmd === hook);
+      await m.sessions(["resume", "--path", wt, "-n"]);
+      expect(m.io.stdout).toContain("would run ~/.config/sessions/hooks/worktree-created first");
+      expect(runs()).toHaveLength(0);
+      await m.sessions(["resume", "--path", wt]);
+      expect(runs()).toHaveLength(1);
+      expect(runs()[0]!.args).toEqual([wt, repo]);
+      expect(runs()[0]!.opts?.env).toMatchObject({
+        SESSIONS_LABEL: "by-hand",
+        SESSIONS_BRANCH: "claude/by-hand",
+      });
+      await m.sessions(["restart", "--label", "by-hand", "--force", "-n"]);
+      expect(m.io.stdout).not.toContain("would run");
+      await m.sessions(["restart", "--label", "by-hand", "--force"]);
+      expect(runs()).toHaveLength(1);
+    });
+
+    it("runs on a restart before the kill, and a failure counts as its one run", async () => {
+      const m = machine();
+      m.repo("api");
+      m.live("wts-x", m.worktree("api", "x"));
+      const hook = hookFile(m.home);
+      m.fail.hook = true;
+      expect(await m.sessions(["restart", "--label", "x"])).toBe(0);
+      const at = (pred: (c: (typeof m.exec.calls)[number]) => boolean) =>
+        m.exec.calls.findIndex(pred);
+      expect(at((c) => c.cmd === hook)).toBeGreaterThan(-1);
+      expect(at((c) => c.cmd === hook)).toBeLessThan(at((c) => c.args[0] === "kill-session"));
+      await m.sessions(["restart", "--label", "x", "--force"]);
       expect(m.exec.calls.filter((c) => c.cmd === hook)).toHaveLength(1);
     });
   });

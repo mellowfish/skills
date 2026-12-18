@@ -20,7 +20,8 @@ How to run this repo's checks and how work lands.
 - `AGENTS.md`, `CLAUDE.md` and every `INDEX.md` / `MEMORY.md` are skipped by remark, because their line shape is load-bearing for `@`-imports; edit them by hand.
 - Every formatter and linter ignores `.ai/local/` and `.claude/`.
   `.ai/local/` reaches other repos through symlinks, and `.claude/worktrees/` holds other branches' working copies; keep those ignores whenever a glob is broadened.
-- ESLint, `format:md` and `lint:links` also skip everything git ignores, read from `git ls-files` rather than named, so a folder that ignores itself with a `*` `.gitignore` inside it stays untouched without the committed config naming it.
+- `tmp/` is the committed-ignored home for anything local that must never be committed — scratch output, and private data kept beside the code — and every formatter and linter skips it, as they do `.branch-review/`, the review skill's run directories.
+  The tools name their ignores rather than asking git, so a file deleted but not yet staged never trips them; a folder that ignores itself with a `*` `.gitignore` inside it is invisible to them, which is why private data goes under `tmp/` instead.
 - When a new top-level folder of markdown appears, add it to `lint:links`' roots — never `.`, which reaches the gitignored `.ai/local/personal.md` import and fails on a fresh clone.
 
 ## Pushing is publishing

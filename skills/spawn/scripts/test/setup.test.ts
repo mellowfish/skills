@@ -93,6 +93,19 @@ describe("setup", () => {
     );
   });
 
+  it("with -n, says what --root and --link would do and changes nothing", async () => {
+    const m = bare({ tmux: true, claude: true });
+    fs.mkdirSync(path.join(m.home, "code"));
+    expect(await m.setup("--root", "code=~/code", "--link", "~/.local/bin", "-n")).toBe(1);
+    expect(m.io.stdout).toContain("=> would add root code: ~/code");
+    expect(m.io.stdout).toContain(
+      "=> would link ~/.local/bin/sessions -> ~/install/scripts/sessions"
+    );
+    expect(m.io.stdout).toMatch(/^optional +roots: none/m);
+    expect(fs.existsSync(m.cfg.rootsFile)).toBe(false);
+    expect(fs.existsSync(path.join(m.home, ".local", "bin", "sessions"))).toBe(false);
+  });
+
   it("reports the optional pieces once they are there, and a broken one as missing", async () => {
     const m = bare({ tmux: true, claude: true });
     write(m.cfg.accountsFile, "personal\t~/.claude\nwork\t~/.claude-work\n");

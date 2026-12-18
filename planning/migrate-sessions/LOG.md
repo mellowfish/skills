@@ -71,7 +71,7 @@ Choices made while porting, open to revisiting at review.
 - **`--link` repoints its own link or a dangling one, and refuses anything else** at that path, naming it; the report names a different `sessions` first on `PATH` and suggests linking beside it, so the fix replaces it.
   A link folder not on `PATH` is linked anyway, with a note.
 - **The Node floor is checked by the launcher**, since an older Node fails on the TypeScript before `setup` could run; `setup` reports the version too, for a run through `node` directly.
-- **The hook runs on a new worktree only, never on resume**, after the brief is copied and before `--install`, since what it lays down (an `.npmrc`, an `.env`) can be what install needs.
+- **The hook runs on a new worktree only, never on resume** (since revised to once per worktree, decision 0010), after the brief is copied and before `--install`, since what it lays down (an `.npmrc`, an `.env`) can be what install needs.
   It runs in the worktree, in the account's environment, with stdin empty; `SESSIONS_ACCOUNT` is set only with a map and `SESSIONS_ROOT` (the root's name) only under one.
   A hook that exists but is not executable is skipped with a warning; a dry run names it without running it.
   The source's bootstrap ran on resume as well; files it lays down persist in the worktree, so creation is enough.

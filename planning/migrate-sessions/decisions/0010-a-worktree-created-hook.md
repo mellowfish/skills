@@ -1,6 +1,7 @@
 # 0010 — A `worktree-created` hook of the user's own
 
-Before a new worktree's session launches, the tool runs `~/.config/sessions/hooks/worktree-created` if it exists and is executable.
+Before the first session it launches in a worktree, the tool runs `~/.config/sessions/hooks/worktree-created` if it exists and is executable: on `start` for one it creates, and on `resume` or `restart` for one made any other way.
+It runs once per worktree, marked in the worktree's git dir; this first said on creation only, revised in the phases 1 to 6 review (finding 22).
 It gets the worktree and the main checkout as arguments, and the account, root (when there is one), label, branch and harness in its environment.
 A failure is reported as a warning and the launch goes ahead.
 

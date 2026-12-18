@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { type Config, SessionsError } from "./config.ts";
+import { writeFileAtomic } from "./write-file.ts";
 
 export interface Root {
   name: string;
@@ -64,15 +65,13 @@ function writeRoots(cfg: Config, roots: Root[]) {
       ...(r.depth !== 1 ? [`depth=${r.depth}`] : []),
       ...(r.label ? [`label=${r.label}`] : []),
     ].join("\t");
-  const tmp = `${cfg.rootsFile}.${process.pid}.${Date.now()}`;
-  fs.writeFileSync(
-    tmp,
+  writeFileAtomic(
+    cfg.rootsFile,
     [...roots]
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((r) => `${line(r)}\n`)
       .join("")
   );
-  fs.renameSync(tmp, cfg.rootsFile);
 }
 
 /** `~/x` and relative paths, made absolute. */
@@ -82,10 +81,11 @@ export function expandPath(cfg: Config, p: string, cwd: string): string {
   return path.resolve(cwd, p);
 }
 
-/** Add a root, or replace the one of that name. Returns whether one was replaced. */
+/** Add a root, or replace the one of that name. Returns whether one was replaced. A dry run checks
+ * everything and writes nothing. */
 export function addRoot(
   cfg: Config,
-  o: { name: string; path: string; depth?: string; label?: string; cwd: string }
+  o: { name: string; path: string; depth?: string; label?: string; cwd: string; dry?: boolean }
 ): { root: Root; replaced?: Root } {
   if (!NAME.test(o.name))
     throw new SessionsError(
@@ -104,21 +104,22 @@ export function addRoot(
   const roots = readRoots(cfg);
   const replaced = roots.find((r) => r.name === o.name);
   const root: Root = { name: o.name, path: dir, depth, ...(o.label ? { label: o.label } : {}) };
-  writeRoots(cfg, [...roots.filter((r) => r.name !== o.name), root]);
+  if (!o.dry) writeRoots(cfg, [...roots.filter((r) => r.name !== o.name), root]);
   return { root, replaced };
 }
 
-export function removeRoot(cfg: Config, name: string): Root {
+export function removeRoot(cfg: Config, name: string, dry = false): Root {
   const roots = readRoots(cfg);
   const hit = roots.find((r) => r.name === name);
   if (!hit)
     throw new SessionsError(
       `roots remove: no root named '${name}' — ${roots.length ? `it has: ${roots.map((r) => r.name).join(", ")}` : "none are registered"}`
     );
-  writeRoots(
-    cfg,
-    roots.filter((r) => r.name !== name)
-  );
+  if (!dry)
+    writeRoots(
+      cfg,
+      roots.filter((r) => r.name !== name)
+    );
   return hit;
 }
 

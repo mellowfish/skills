@@ -215,6 +215,7 @@ export function listAll(ctx: Ctx, o: ListOpts): ListRow[] {
       if (home) home.enteredWorktree = r.worktree ?? r.dir;
     }
 
+  // Not `archived?`: someone may be using that session, so it stays out of the cleanup queue.
   const gone = (r: ListRow) =>
     r.remote === "archived" || r.remote === "auth" || r.remote === "failed";
   const rows: ListRow[] = [];

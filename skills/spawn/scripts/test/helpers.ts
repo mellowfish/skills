@@ -24,7 +24,7 @@ export function conversation(configDir: string, dir: string, entrypoint = "cli")
   const slug = dir.replace(/[^A-Za-z0-9]/g, "-");
   return write(
     path.join(configDir, "projects", slug, `t${transcripts++}.jsonl`),
-    `${JSON.stringify({ type: "user", entrypoint, cwd: dir })}\n`
+    `${JSON.stringify({ type: "user", entrypoint, cwd: dir, message: { content: "hi" } })}\n`
   );
 }
 

@@ -10,8 +10,6 @@
  *  - Links whose `[` falls inside an inline code span (`...`)
  *  - Absolute URLs and root-relative paths
  *  - `local/` and `node_modules/` directories
- *  - Anything git ignores: a folder can ignore itself with a `*` .gitignore
- *    inside it, and what git ignores is never part of the repo's link graph
  *
  * Roots are named explicitly rather than walking the repo, because a root of `.`
  * is a trap: it reaches the agent manifests, whose `@.ai/local/personal.md`
@@ -23,7 +21,6 @@
  *
  * Usage:  tsx bin/check-ai-links.ts [root...]    (default root: .ai)
  */
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -131,34 +128,14 @@ function format(b: BrokenReference): string {
   return `${b.file}:${b.line}  ${ref}  -> missing: ${b.resolved}`;
 }
 
-/** Absolute paths git ignores, a directory standing for everything under it; empty outside git. */
-function gitIgnored(): string[] {
-  try {
-    const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
-    return execFileSync(
-      "git",
-      ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"],
-      { cwd: root, encoding: "utf8" }
-    )
-      .split("\0")
-      .filter(Boolean)
-      .map((p) => path.join(root, p));
-  } catch {
-    return [];
-  }
-}
-
 export function checkRoots(roots: string[]): BrokenReference[] {
   // Overlapping roots (".ai" and ".") would otherwise report a file twice.
   const seen = new Set<string>();
   const broken: BrokenReference[] = [];
-  const ignored = gitIgnored();
-  const isIgnored = (abs: string) =>
-    ignored.some((p) => abs === p.replace(/\/$/, "") || (p.endsWith("/") && abs.startsWith(p)));
   for (const root of roots) {
     for (const f of walkMarkdown(root)) {
       const key = path.resolve(f);
-      if (seen.has(key) || isIgnored(key)) continue;
+      if (seen.has(key)) continue;
       seen.add(key);
       broken.push(...scanFile(f));
     }

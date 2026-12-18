@@ -184,15 +184,15 @@ describe("start", () => {
   });
 
   it("uses the remembered display name and passes --continue and extra args through", async () => {
-    const m = machine({ roster: "alpha\tAlpha: General (CLI)\n" });
+    const m = machine({ roster: "alpha\tAlpha: Notes\n" });
     m.converse("alpha");
     await m.sessions(["start", "--dir", "alpha", "--continue", "--", "--model", "opus"]);
     expect(m.launches()[0]!.args.slice(6)).toEqual([
       m.claude,
       "--remote-control",
-      "Alpha: General (CLI)",
+      "Alpha: Notes",
       "--name",
-      "Alpha: General (CLI)",
+      "Alpha: Notes",
       "--continue",
       "--model",
       "opus",
@@ -231,15 +231,15 @@ describe("start", () => {
   });
 
   it("dry-run launches nothing and writes no roster, showing the command quoted", async () => {
-    const m = machine({ roster: "alpha\tDocs: General (CLI)\n" });
+    const m = machine({ roster: "alpha\tDocs: Notes\n" });
     await m.sessions(["start", "--dir", "alpha", "-n"]);
     expect(m.launches()).toHaveLength(0);
     expect(m.io.stdout).toContain(
-      `=> would start ps-alpha\n     in ${m.root}/alpha, named "Docs: General (CLI)"`
+      `=> would start ps-alpha\n     in ${m.root}/alpha, named "Docs: Notes"`
     );
-    expect(m.io.stdout).toContain(`--remote-control 'Docs: General (CLI)'`);
+    expect(m.io.stdout).toContain(`--remote-control 'Docs: Notes'`);
     expect(fs.readFileSync(m.cfg.rosterFile, "utf8")).toBe(
-      rosterText(m.root, "alpha\tDocs: General (CLI)\n")
+      rosterText(m.root, "alpha\tDocs: Notes\n")
     );
   });
 
@@ -353,7 +353,7 @@ describe("stop", () => {
     await m.sessions(["stop", "--all"]);
     expect(m.io.stdout).toContain("no ps- sessions running");
     await m.sessions(["stop", "--dir", "alpha"]);
-    expect(m.io.stdout).toContain("=> ps-alpha is not running — nothing to stop");
+    expect(m.io.stdout).toContain("=> ~/code/alpha has no session — nothing to stop");
     expect(m.kills()).toHaveLength(0);
   });
 
@@ -364,6 +364,22 @@ describe("stop", () => {
     expect(m.io.stdout).toMatch(/=> would stop ps-alpha \(pid \d+, idle\)/);
     expect(m.kills()).toHaveLength(0);
     expect(readRoster(m.cfg.rosterFile)).toHaveLength(1);
+  });
+});
+
+describe("a rostered folder that is gone, named by path", () => {
+  it("is stopped and forgotten, as by name; a start there is still refused", async () => {
+    const m = machine({ roster: "alpha\tAlpha\n" });
+    const dir = path.join(m.root, "alpha");
+    m.live("alpha");
+    fs.rmSync(dir, { recursive: true });
+    expect(await m.sessions(["start", "--dir", dir])).toBe(1);
+    expect(m.io.stderr).toContain("~/code/alpha is gone");
+    expect(await m.sessions(["stop", "--dir", dir])).toBe(0);
+    expect(m.kills().map((c) => c.args.at(-1))).toEqual(["=ps-alpha"]);
+    expect(readRoster(m.cfg.rosterFile)).toHaveLength(0);
+    expect(await m.sessions(["stop", "--dir", dir])).toBe(1);
+    expect(m.io.stderr).toContain("no folder at");
   });
 });
 
@@ -414,6 +430,21 @@ describe("restart", () => {
     expect(m.io.stdout).not.toContain("already running");
     expect(m.kills()).toHaveLength(0);
     expect(m.launches()).toHaveLength(0);
+  });
+
+  it("refuses a folder that is gone, by name, path or --all, even with --force; the rest restart", async () => {
+    const m = machine({ roster: "alpha\tAlpha\nbeta\tBeta\n" });
+    m.live("alpha");
+    m.live("beta");
+    fs.rmSync(path.join(m.root, "alpha"), { recursive: true });
+    for (const typed of ["alpha", path.join(m.root, "alpha")]) {
+      expect(await m.sessions(["restart", "--dir", typed, "--force"])).toBe(1);
+      expect(m.io.stderr).toContain("SKIP ps-alpha — its folder is gone (~/code/alpha)");
+    }
+    expect(m.kills()).toHaveLength(0);
+    expect(await m.sessions(["restart", "--all"])).toBe(1);
+    expect(m.kills().map((c) => c.args.at(-1))).toEqual(["=ps-beta"]);
+    expect(m.launches().map((c) => c.args[3])).toEqual(["ps-beta"]);
   });
 
   it("restarts a session whose name no longer resolves where tmux says it runs", async () => {
@@ -512,15 +543,15 @@ describe("list", () => {
 describe("names across a stop", () => {
   it("a stopped folder comes back under its display name, though claude deleted its record", async () => {
     const m = machine();
-    m.live("alpha", { name: "Alpha: General (CLI)" });
+    m.live("alpha", { name: "Alpha: Notes" });
     await m.sessions(["stop", "--dir", "alpha"]);
     expect(readRoster(m.cfg.rosterFile)).toEqual([]);
     // Claude drops the record with the process; the registry no longer knows the session.
     m.agents.length = 0;
     await m.sessions(["resume", "--dir", "alpha"]);
-    expect(m.launches()[0]!.args).toContain("Alpha: General (CLI)");
+    expect(m.launches()[0]!.args).toContain("Alpha: Notes");
     expect(rosterView(m.cfg.rosterFile, m.root)).toEqual([
-      { folder: "alpha", session: "ps-alpha", name: "Alpha: General (CLI)" },
+      { folder: "alpha", session: "ps-alpha", name: "Alpha: Notes" },
     ]);
   });
 
@@ -614,6 +645,28 @@ describe("session names", () => {
         "  scope this one: sessions start --dir wikis:notes --session ps-wikis-notes\n"
     );
     expect(m.launches()).toHaveLength(1);
+  });
+
+  it("stop and restart of the never-started folder leave the other folder's session alone", async () => {
+    const { m } = await clash();
+    expect(await m.sessions(["stop", "--dir", "wikis:notes", "--force"])).toBe(0);
+    expect(m.io.stdout).toContain("=> ~/wikis/notes has no session — nothing to stop");
+    expect(await m.sessions(["restart", "--dir", "wikis:notes", "--force"])).toBe(1);
+    expect(m.io.stderr).toContain("start: ps-notes is already the session for ~/code/notes");
+    expect(m.kills()).toEqual([]);
+    expect(m.launches()).toHaveLength(1);
+    expect(rosterView(m.cfg.rosterFile, m.home).map((e) => [e.folder, e.session])).toEqual([
+      ["code/notes", "ps-notes"],
+    ]);
+  });
+
+  it("stop refuses a name that matches two folders, listing both, and kills nothing", async () => {
+    const { m } = await clash();
+    expect(await m.sessions(["stop", "--dir", "notes", "--force"])).toBe(1);
+    expect(m.io.stderr).toBe(
+      "sessions: 'notes' names 2 folders — pick one: code:notes, wikis:notes\n"
+    );
+    expect(m.kills()).toEqual([]);
   });
 
   it("scope this one: the new folder starts scoped, the old keeps its bare name", async () => {

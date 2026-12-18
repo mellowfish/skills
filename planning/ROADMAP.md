@@ -20,6 +20,15 @@ Nothing yet.
 - **Offer `planning/` from `setup-agent-context`**: now that the planning skill is here, step 2 asks whether to set up `planning/`, proposing yes, and `LAYOUT.md` points to the planning skill.
 - **Document the repo's skill philosophy**: what makes a skill here worth shipping and how it is shaped, written for a person to read and for an agent to point to.
 - **Linux support for `sessions:spawn`**: trial the CLI on a Linux machine with tmux and Claude Code, check that liveness and the `ver` column read correctly from the process title there, and widen the skill's macOS-only claim once they do.
+- **Claude Desktop beside `sessions:spawn`, a possible enhancement**: the author works from the CLI alone, so how the two interact is known only from older builds.
+  Trial them on a scratch repo with the current Desktop build:
+
+  - a Desktop session open in a folder while each verb runs on that folder;
+  - a Desktop session in its own worktree: how `list` shows it, whether `resume` and `reap` leave it alone, and whether it is locked;
+  - that session archived, then cleared: whether its worktree still ends up detached, and whether `--reattach` brings it back; `references/reattach.md` says to archive before resuming, on an inference this would check;
+  - `ps-` and `wts-` sessions opened, renamed, restarted and archived from Desktop, and what `list` and the app say after each.
+
+  If they don't mix well, the answer can be that the skill is for people who work from the CLI, said plainly in its README.
 - **A permission-rules skill, lowest priority**: model-invoked when editing permission rules or when auto mode blocks something, covering when to deny versus allow, why a wide allow list is a hole, how a prefix-matched deny gets bypassed, and how to word auto-mode exceptions.
   Every example has to be generic, and its claims checked against current Claude Code behaviour first.
   Once it lands, link it from the Negation section of `writing-for-agents`.

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { type Ctx } from "../lib/primary.ts";
 import { readRoster } from "../lib/roster.ts";
 import { assertWorktreeSession, planStopWorktrees } from "../lib/worktree.ts";
-import { write } from "./helpers.ts";
+import { jsonl, write } from "./helpers.ts";
 import { machine } from "./machine.ts";
 
 const map = (home: string) => `personal\t${home}/.claude\nwork\t${home}/.claude-work\n`;
@@ -102,12 +102,50 @@ describe("resume", () => {
     for (const [why, entrypoints, cont] of cases) {
       const m = machine();
       m.repo("api");
-      const wt = m.worktree("api", "x");
+      const wt = m.worktree("api", "x", { conversation: false });
       for (const e of entrypoints) m.conversation(wt, e);
       expect(await m.sessions(["resume", "--dir", "api", "--label", "x"]), why).toBe(0);
       expect(m.launches()[0]!.args.includes("--continue"), why).toBe(cont);
       expect(m.io.stdout, why).toBe("=> resumed wts-x\n");
     }
+  });
+
+  it("a sweep skips a worktree nothing was ever said in, which naming it still starts", async () => {
+    const m = machine();
+    m.repo("api");
+    m.worktree("api", "used");
+    const blank = m.worktree("api", "blank", { conversation: false });
+    // What an earlier blank launch leaves: a transcript with no prompt and no reply.
+    write(
+      path.join(m.home, ".claude", "projects", blank.replace(/[^A-Za-z0-9]/g, "-"), "b.jsonl"),
+      jsonl(
+        { type: "custom-title", customTitle: "blank" },
+        { type: "attachment", entrypoint: "cli", cwd: blank },
+        { type: "user", entrypoint: "cli", isMeta: true, message: { content: "caveat" } }
+      )
+    );
+    for (const sweep of [
+      ["resume", "--all", "-n"],
+      ["resume", "--dir", "api", "--kind", "worktree"],
+    ]) {
+      expect(await m.sessions(sweep)).toBe(0);
+      expect(m.io.stderr).toBe(
+        `SKIP wts-blank — no conversation to resume — \`sessions resume --path ${blank}\` starts a fresh one\n`
+      );
+    }
+    expect(m.launches().map((c) => c.args[3])).toEqual(["wts-used"]);
+    await m.sessions(["resume", "--path", blank]);
+    expect(m.launches()[1]!.args[3]).toBe("wts-blank");
+    expect(m.launches()[1]!.args).not.toContain("--continue");
+  });
+
+  it("a sweep keeps a worktree whose conversation is on another account", async () => {
+    const m = machine();
+    m.repo("api");
+    write(path.join(m.home, ".config", "sessions", "accounts"), map(m.home));
+    m.worktree("api", "a");
+    await m.sessions(["resume", "--all", "--kind", "worktree", "--account", "work"]);
+    expect(m.launches().map((c) => c.args[3])).toEqual(["wts-a"]);
   });
 
   it("checks every launch survived, once per pass, and fails the ones that did not", async () => {
@@ -847,6 +885,21 @@ describe("list", () => {
       ["primary", "archived"],
       ["worktree", "archived"],
     ]);
+    // A prompt a person queued since: possibly in use, so out of the queue but still shown.
+    fs.appendFileSync(
+      path.join(m.home, ".claude", "projects", "p", "sid-p.jsonl"),
+      jsonl({
+        type: "user",
+        timestamp: "2026-11-20T10:05:00.000Z",
+        promptSource: "queued",
+        origin: { kind: "human" },
+        message: { content: "hi" },
+      })
+    );
+    await m.sessions(["list", "--disconnected", "--json"]);
+    expect(JSON.parse(m.io.stdout).map((r: { kind: string }) => r.kind)).toEqual(["worktree"]);
+    await m.sessions(["list", "--kind", "primary"]);
+    expect(m.io.stdout).toMatch(/\napi\s+-\s+up\s+archived\? /);
     await m.sessions(["list", "--disconnected", "--kind", "worktree"]);
     expect(m.io.stdout).toMatch(/^FOLDER\s+WORKTREE[\s\S]*\napi\s+x\s+up\s+archived/);
     expect(m.io.stdout).not.toContain("healthy");

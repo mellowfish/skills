@@ -14,14 +14,14 @@ function entered(o: { via: "self" | "descendant" }) {
   let holder: string;
   if (o.via === "self") {
     // The registry follows the process's cwd, so the pane's own claude now reports the worktree.
-    holder = m.live("ps-docs", main, { cwd: wt, status: "busy", name: "Docs: General (CLI)" });
+    holder = m.live("ps-docs", main, { cwd: wt, status: "busy", name: "Docs: Notes" });
   } else {
-    const pane = m.live("ps-docs", main, { status: "busy", name: "Docs: General (CLI)" });
+    const pane = m.live("ps-docs", main, { status: "busy", name: "Docs: Notes" });
     holder = "4242";
     m.parents.set(holder, "4241");
     m.parents.set("4241", pane);
     m.parents.set(pane, "1");
-    m.agents.push({ pid: 4242, cwd: wt, status: "busy", name: "Docs: General (CLI)" });
+    m.agents.push({ pid: 4242, cwd: wt, status: "busy", name: "Docs: Notes" });
   }
   return { m, main, wt, holder };
 }

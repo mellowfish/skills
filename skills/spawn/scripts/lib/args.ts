@@ -3,7 +3,8 @@
  *
  * `--flag value` and `--flag=value` both work, repeatable flags collect into a list, and a literal
  * `--` ends parsing so whatever follows passes through untouched (the harness's own args). Every
- * refusal names the fix.
+ * refusal names the fix. A text flag never takes an empty value, so an unset shell variable is caught
+ * here instead of reading as the flag left out.
  */
 import { SessionsError } from "./config.ts";
 
@@ -65,10 +66,16 @@ export function parseArgs(argv: string[], spec: Spec, verb: string): Parsed {
     } else {
       const next = argv[i + 1];
       if (next === undefined || next.startsWith("-"))
-        throw new SessionsError(`${verb}: --${name} needs a value — --${name} <value>`);
+        throw new SessionsError(
+          `${verb}: --${name} needs a value — --${name} <value>, or --${name}=<value> for one that starts with -`
+        );
       value = next;
       i++;
     }
+    // An empty value is refused rather than read as absent: `--account "$UNSET"` falling back to
+    // the default account, or `--base ""` to the default base, is a silent wrong target.
+    if (value === "")
+      throw new SessionsError(`${verb}: --${name} is empty — give it a value, or leave it out`);
     if (s.repeat) {
       const prev = flags[name];
       flags[name] = [...(Array.isArray(prev) ? prev : []), String(value)];

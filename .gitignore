@@ -2,6 +2,9 @@
 node_modules/
 coverage/
 
+# Local material that is never committed: scratch output, and private data kept beside the code.
+tmp/
+
 # OS and editor files
 .DS_Store
 .idea/

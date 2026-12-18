@@ -171,15 +171,22 @@ export function resolveBase(ctx: Ctx, repo: string, o: { noFetch: boolean; dry: 
 }
 
 /**
- * A repo's name with its org-wide prefix off, for session labels: the prefix is the least
- * informative part, and `globex-` is mid-rename to `initech-`. Bare `initech` alone stays, since
- * it marks a genuinely family-level repo. A clone overrides it with `git config sessions.shortName`.
+ * A repo's name for session labels. `git config sessions.shortName` names one clone outright;
+ * otherwise the first `sessions.stripPrefix` it starts with comes off — a multi-valued key, set
+ * globally for prefixes every repo of an org shares (`git config --global --add
+ * sessions.stripPrefix acme-`), since such a prefix is the least informative part of a label. A
+ * name that is only the prefix stays whole. None is stripped unless one is set.
  */
 export function repoShortName(exec: Exec, repo: string): string {
   const short = gitConfig(exec, repo, "sessions.shortName");
   if (short) return short;
   const name = path.basename(repo);
-  for (const p of ["initech-", "globex-", "acme-"])
+  const prefixes = (
+    output(exec, "git", ["config", "--get-all", "sessions.stripPrefix"], { cwd: repo }) ?? ""
+  )
+    .split("\n")
+    .filter(Boolean);
+  for (const p of prefixes)
     if (name.startsWith(p) && name.length > p.length) return name.slice(p.length);
   return name;
 }

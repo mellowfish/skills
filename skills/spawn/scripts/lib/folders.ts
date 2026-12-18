@@ -35,16 +35,18 @@ export const tilde = (cfg: Config, p: string) =>
 
 function byPath(cfg: Config, typed: string, cwd: string): Folder {
   const dir = expandPath(cfg, typed, cwd);
+  const entry = rosterByDir(cfg.rosterFile, dir);
+  if (entry) return { dir, entry };
   if (!isDir(dir)) throw new SessionsError(`no folder at ${dir}`);
   if (!isFolder(cfg, dir))
     throw new SessionsError(
       `${dir} holds neither a .git nor a ${cfg.harness.marker}, so no session runs there`
     );
-  return { dir, entry: rosterByDir(cfg.rosterFile, dir) };
+  return { dir };
 }
 
 /**
- * The folder a caller named. A roster entry is found by name even when its folder has gone, so a
+ * The folder a caller named. A roster entry is found by name or path even when its folder has gone, so a
  * session started there can still be stopped; a verb that launches checks the folder is there.
  */
 export function resolveFolder(cfg: Config, typed: string, cwd = process.cwd()): Folder {

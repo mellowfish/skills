@@ -182,11 +182,11 @@ function checks(exec: Exec, cfg: Config, nodeVersion: string): Check[] {
 }
 
 /** `--link <dir>`: put a `sessions` symlink in `dir`, or say it is there already. */
-function link(io: SetupIo, cfg: Config, typed: string, cwd: string) {
+function link(io: SetupIo, cfg: Config, typed: string, cwd: string, dry: boolean) {
   const dir = expandPath(cfg, typed, cwd);
   const dest = path.join(dir, "sessions");
   const target = linkTarget(cfg);
-  fs.mkdirSync(dir, { recursive: true });
+  if (!dry) fs.mkdirSync(dir, { recursive: true });
   let stat: fs.Stats | undefined;
   try {
     stat = fs.lstatSync(dest);
@@ -198,16 +198,20 @@ function link(io: SetupIo, cfg: Config, typed: string, cwd: string) {
   } else if (stat?.isSymbolicLink() && (isOurs(cfg, dest) || realpath(dest) === undefined)) {
     // Ours by another path, or dangling: repointing it loses nothing.
     const was = fs.readlinkSync(dest);
-    fs.rmSync(dest);
-    fs.symlinkSync(target, dest);
-    io.out(`=> repointed ${tilde(cfg, dest)} from ${tilde(cfg, was)} to ${tilde(cfg, target)}\n`);
+    if (!dry) {
+      fs.unlinkSync(dest); // not rmSync, which leaves a dangling link in place on some Node 24 builds
+      fs.symlinkSync(target, dest);
+    }
+    io.out(
+      `=> ${dry ? "would repoint" : "repointed"} ${tilde(cfg, dest)} from ${tilde(cfg, was)} to ${tilde(cfg, target)}\n`
+    );
   } else if (stat) {
     throw new SessionsError(
       `setup --link: ${tilde(cfg, dest)} is already there and is not this skill's launcher — remove it, or link into another folder`
     );
   } else {
-    fs.symlinkSync(target, dest);
-    io.out(`=> linked ${tilde(cfg, dest)} -> ${tilde(cfg, target)}\n`);
+    if (!dry) fs.symlinkSync(target, dest);
+    io.out(`=> ${dry ? "would link" : "linked"} ${tilde(cfg, dest)} -> ${tilde(cfg, target)}\n`);
   }
   if (!pathDirs(cfg).includes(dir))
     io.out(
@@ -216,7 +220,7 @@ function link(io: SetupIo, cfg: Config, typed: string, cwd: string) {
 }
 
 /** `--root <name>=<path>`, repeatable. */
-function roots(io: SetupIo, cfg: Config, specs: string[], cwd: string) {
+function roots(io: SetupIo, cfg: Config, specs: string[], cwd: string, dry: boolean) {
   for (const spec of specs) {
     const eq = spec.indexOf("=");
     if (eq <= 0)
@@ -227,8 +231,10 @@ function roots(io: SetupIo, cfg: Config, specs: string[], cwd: string) {
       name: spec.slice(0, eq),
       path: spec.slice(eq + 1),
       cwd,
+      dry,
     });
-    io.out(`=> ${replaced ? "replaced" : "added"} root ${root.name}: ${tilde(cfg, root.path)}\n`);
+    const did = dry ? (replaced ? "would replace" : "would add") : replaced ? "replaced" : "added";
+    io.out(`=> ${did} root ${root.name}: ${tilde(cfg, root.path)}\n`);
   }
 }
 
@@ -237,12 +243,15 @@ export function setup(
   io: SetupIo,
   exec: Exec,
   cfg: Config,
-  o: { roots: string[]; link?: string; cwd: string; nodeVersion?: string }
+  o: { roots: string[]; link?: string; cwd: string; nodeVersion?: string; dry?: boolean }
 ): number {
   // Each root is reported as it is added, so one refused after another leaves nothing unsaid, and
   // a rerun replaces rather than duplicates.
-  roots(io, cfg, o.roots, o.cwd);
-  if (o.link !== undefined) link(io, cfg, o.link, o.cwd);
+  // A dry run checks and reports each change it would make, and the report below shows the machine
+  // as it stands, before any of them.
+  const dry = o.dry === true;
+  roots(io, cfg, o.roots, o.cwd, dry);
+  if (o.link !== undefined) link(io, cfg, o.link, o.cwd, dry);
 
   const all = checks(exec, cfg, o.nodeVersion ?? process.versions.node);
   const w = Math.max(...all.map((c) => c.state.length));

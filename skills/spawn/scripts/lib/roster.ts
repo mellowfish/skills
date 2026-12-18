@@ -30,6 +30,7 @@ import type { Registry } from "./registry.ts";
 import { isFolder, rootOf } from "./roots.ts";
 import { listSessions, panePid, sessionPath } from "./tmux.ts";
 import { norm, repoOfWorktree, worktreesOf } from "./worktree-support.ts";
+import { writeFileAtomic } from "./write-file.ts";
 
 export interface RosterEntry {
   dir: string;
@@ -65,13 +66,11 @@ function readJsonl<T extends { dir: string }>(file: string): T[] {
   return out;
 }
 
-/** Rewrites the file whole, via a temp file and a rename, so no reader sees it half-written. */
+/** Rewrites the file whole; see `writeFileAtomic`. */
 function writeJsonl(file: string, recs: { dir: string; [k: string]: unknown }[]) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const sorted = [...recs].sort((a, b) => a.dir.localeCompare(b.dir));
-  const tmp = `${file}.${process.pid}.${Date.now()}`;
-  fs.writeFileSync(tmp, sorted.map((r) => `${JSON.stringify(r)}\n`).join(""));
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, sorted.map((r) => `${JSON.stringify(r)}\n`).join(""));
 }
 
 const same = (a: string, b: string) => norm(a) === norm(b);
@@ -147,8 +146,8 @@ export function rosterUpsert(
 /**
  * Every display name a folder's session has had, beside the roster and never pruned. The roster
  * cannot hold it: `stop` takes a folder off the roster, and the harness may drop a session's
- * record when its process exits, so after a stop nothing else remembers that `web-app` was
- * "API: General (CLI)", which a stop and resume once lost.
+ * record when its process exits, so after a stop nothing else would remember a name set in the
+ * app, and the next resume would launch under the default instead.
  */
 export const namesFile = (rosterFile: string) => path.join(path.dirname(rosterFile), "names.jsonl");
 
