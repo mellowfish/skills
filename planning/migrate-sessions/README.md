@@ -59,3 +59,9 @@ Ordered so each phase is checked against the one before it (0009).
 - [0009 — One harness seam, Claude Code its only implementation](decisions/0009-one-harness-seam-neutral-names.md) — read before adding Claude-specific code outside the harness module, naming anything after a harness, changing the roster's format, or ordering the build.
 - [0010 — A `worktree-created` hook of the user's own](decisions/0010-a-worktree-created-hook.md) — read when changing what runs before a worktree's session launches, or adding per-repo configuration for it.
 - [0011 — macOS only, for now](decisions/0011-macos-only-for-now.md) — read when changing what platforms the skill claims.
+
+## Local Branch Reviews
+
+- **Phases 1–6 review** — branch `migrate-sessions`
+  - Ran against base `bc06b06` at 2026-12-18 14:57 (head was `90e14f0`), findings in `migrate-sessions-phases-1-6-code-review.md`.
+  - 0 High · 6 Medium · 11 Low — mostly guards on the verbs that kill sessions and remove worktrees or branches, plus behaviour and steering the port kept from the source's own setup.
