@@ -5,7 +5,7 @@ Only [`SKILL.md`](SKILL.md) loads when the skill fires; [`references/`](referenc
 
 ## What ships where
 
-The skill is this folder: `SKILL.md`, the two reference files, and the CLI under [`scripts/`](scripts/).
+The skill is this folder: `SKILL.md`, the reference files, and the CLI under [`scripts/`](scripts/).
 It ships as the `sessions` plugin in the repo's [marketplace](../../.claude-plugin/marketplace.json), so [Claude Code](https://claude.com/product/claude-code) names it `sessions:spawn`.
 The plugin is the theme — running, tracking and recapping agent sessions — with room for more skills of that kind; `spawn` was chosen over `run`, `start`, `launch` and `dispatch` because it pairs with the CLI's `reap` the way processes are talked about.
 The name leans towards starting, so the description has to keep covering listing, restarting and reaping.
@@ -64,6 +64,9 @@ The tool keeps its own guards underneath: the `ps-` and `wts-` prefixes as the a
 - **A root is searched one level down unless `--depth` says otherwise**; the ancestor walked three levels everywhere for one deep repo's sake.
   Discovery skips dotted folders and does not look inside a folder it found, so a worktree under `.claude/` or a monorepo package never shows up as a folder of its own.
 - **An ambiguous name is refused, never guessed**, since a wrong guess starts or stops the wrong session.
+- **`stop` and `restart` act only on a session the folder has**, never on the name a folder would be given if it were started, since that name may be another folder's session.
+  Both guesses were made once, and each killed the wrong session: `stop` fell back to a session name after an ambiguity refusal, and both verbs computed a never-started folder's name and hit the session already holding it.
+  The callers are nearly always an agent holding the exact path, so guessing buys nothing.
 - **The roster records each folder's session name** rather than deriving it, so a name can change without losing the session; a clash is refused with both ways out, and the person chooses, because scoping both names is usually clearer but not always.
 - **The display name defaults to the folder in title case**, behind its root's label when it has one: a prefix on every session is noise for the root most sessions live under, and right for a few, such as a notes vault.
   A name set in the app wins, and is remembered in `names.jsonl` beside the roster, since Claude deletes a session's record when its process exits and `stop` takes the folder off the roster.
@@ -85,6 +88,8 @@ The tool keeps its own guards underneath: the `ps-` and `wts-` prefixes as the a
   The cost is that a session started and never prompted does not come back by itself; naming it starts it.
 - **`reap` never takes `--all`**: a sweep would remove every clean worktree, an open PR's included, and each worktree's work wants judging first.
   It never touches residue whose `.git` link is gone, since git run there answers for the main checkout and would read the removal as done.
+- **The brief `start` copies in is the only untracked file `reap` ignores.** Counting it kept every worktree started the way the skill says to.
+  A lockfile left by `--install` still counts as work, so a repo that commits none needs it deleted first; [cleanup.md](references/cleanup.md) says how to tell.
 - **The `worktree-created` hook is the person's own script**, run once per worktree, before the first launch there, with no timeout; a failure only warns.
   `resume` and `restart` run it too in a worktree that has not had it, such as a hand-made one; a mark in the worktree's git dir keeps it to once, so it never overwrites an `.env` a session has edited.
   A fresh worktree lacks everything git ignores, and what fills it is each person's own.
@@ -115,3 +120,6 @@ When a fact changes, change the code that relies on it and the fact together, an
 The tests under [`scripts/test/`](scripts/test/) run in the repo's Vitest suite on a fake machine ([`scripts/test/machine.ts`](scripts/test/machine.ts)): tmux, `claude agents`, and a small git with worktrees, branches, locks and config.
 `reap` has the most tests, since it is the destructive verb; loosening its no-force removal, its merged-PR tip check or its residue guard fails them.
 Anything touching a live machine — a real start, restart or reap — is checked by hand on a throwaway worktree, since the fake cannot show what Claude Code or Remote Control does.
+
+To trial the skill text and the CLI together without touching live sessions, give a fresh agent an installed copy of this folder in a scratch `HOME`, with its own tmux server and a stand-in `claude` that registers itself, writes a transcript with a Remote Control connect record, and idles.
+Run it once with no roots and once with roots and a `worktree-created` hook, through setup, a task split off with a brief, a reboot, and a cleanup; the two shapes turned up different gaps.

@@ -34,6 +34,9 @@ Things that follow from it:
 
 - `claude plugin validate` does not read the `skills` paths (it reports them as `pathsNotRead`), so `npm run lint:marketplace` checks the entries against the files; `workflow.md`'s checks table says what it covers.
 - Every installed plugin caches a copy of the whole repo; only its listed skills load.
+  Claude Code also runs a dependency install in each cached copy, because the repo root has both a `package.json` and a lockfile it supports.
+  That pulls in the dev tooling, which no skill uses: 166 MB for every plugin at every cached version, as of Claude Code 2.1.354.
+  The marketplace clone doesn't get this install, and Claude Code deletes a replaced version once it has been orphaned for 14 days and no session is using it.
 - **A plugin installs and enables as a whole**: Claude Code has no documented way to take some of its skills and not others.
   So a plugin's theme decides what a user gets together, and anyone wanting a single skill copies its folder into their own skills directory, which the flat layout keeps easy — unless the skill needs its plugin's subagents or hooks.
 - Claude Code names a skill `<plugin>:<skill>`, so a plugin named after its only skill reads as `foo:foo`.
