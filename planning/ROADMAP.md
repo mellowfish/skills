@@ -8,8 +8,7 @@ A shipped entry moves to Done with a `(shipped YYYY-MM-DD)` stamp and gets trimm
 
 ## In progress
 
-- **Migrate `sessions`**: the skill for running durable agent sessions under tmux, one per checkout or worktree, rewritten generic.
-  See [migrate-sessions](migrate-sessions/README.md).
+Nothing yet.
 
 ## Up next
 
@@ -35,6 +34,7 @@ Nothing yet.
 
 ## Done
 
+- **Migrate `sessions` (shipped 2026-12-22)**: the skill and CLI for running durable agent sessions under tmux, one per project folder or worktree, as `spawn` in a new `sessions` plugin; trialled by strangers in scratch homes and through a marketplace install and update, then confirmed on the author's own machine across a full tmux restart; the calls behind it are in the skill's `MAINTAINING.md`.
 - **Migrate `branch-review` (shipped 2026-12-15)**: the two-phase review skill, its four agents and a write-fence hook, in a new `review` plugin; trialled on blind replays of past reviews, a stranger's scratch repo, teammate pull requests and the author's own working repos, then confirmed fencing from a marketplace install; the calls behind it are in the skill's `MAINTAINING.md`.
 - **Migrate `planning` (shipped 2026-12-12)**: the skill, its work-items generator and a new `workflow` plugin, trialled two rounds in scratch repos; the calls behind it are in `.ai/skill-design-calls.md`.
 - **Decide how skill scripts run once installed (shipped 2026-12-12)**: Node's built-in type stripping, dependency-free; recorded in `.ai/stack.md`.
