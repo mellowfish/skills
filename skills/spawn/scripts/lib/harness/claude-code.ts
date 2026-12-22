@@ -546,7 +546,7 @@ export function rcTranscriptEvent(accts: Accounts, sessionId: string, startedMs:
   const files = [f];
   const text = fs.readFileSync(f, "utf8");
   const bridgeLine = text.split("\n").find((l) => l.includes('"type":"bridge-session"'));
-  let bridge = "";
+  let bridge: string;
   try {
     bridge = bridgeLine ? (JSON.parse(bridgeLine).bridgeSessionId ?? "") : "";
   } catch {
@@ -707,7 +707,7 @@ export function sessionVersion(
  * is not laid out that way.
  */
 export function installedVersion(exec: Exec, claudeBin: string): string {
-  let v = "";
+  let v: string;
   try {
     v = path.basename(fs.readlinkSync(claudeBin));
   } catch {

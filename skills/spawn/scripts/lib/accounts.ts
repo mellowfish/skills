@@ -135,7 +135,7 @@ export function resolveAccount(
   let from: string;
   const fromGit = () =>
     output(exec, "git", ["-C", o.dir, "config", "--get", "sessions.account"])?.trim() ?? "";
-  let git = "";
+  let git: string;
   if (o.explicit) {
     account = o.explicit;
     from = "--account";

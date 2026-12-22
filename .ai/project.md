@@ -35,11 +35,12 @@ Things that follow from it:
 - `claude plugin validate` does not read the `skills` paths (it reports them as `pathsNotRead`), so `npm run lint:marketplace` checks the entries against the files; `workflow.md`'s checks table says what it covers.
 - Every installed plugin caches a copy of the whole repo; only its listed skills load.
   Claude Code deletes a replaced version once it has been orphaned for 14 days and no session is using it.
-- **The empty `overrides` in `package.json` is deliberate; don't tidy it away.**
+- **Never remove `overrides` from `package.json`, even once its entries are no longer needed; empty it instead.**
   Claude Code runs a dependency install in each cached copy whose root has a `package.json` and an npm lockfile, and has no setting to turn that off, but it skips a `package.json` that sets `overrides`.
   Without it, every plugin at every cached version carries 166 MB of dev tooling that no skill uses; with it, a copy is under 2 MB.
-  The docs state the skip but not that an empty object counts, which was tested on Claude Code 2.1.356.
-  If that stops working, `{ "typescript": "$typescript" }` also skipped the install and changes nothing for npm.
+  The docs state the skip but not that an empty object counts; both an empty one and the current entries were tested on Claude Code 2.1.356.
+  If an empty one stops working, `{ "typescript": "$typescript" }` also skipped the install and changes nothing for npm.
+  The entries themselves lift `glob` and `minimatch` past security advisories that `textlint` and `remark-cli` still pin; drop them once `npm audit` is clean without them.
 - **A plugin installs and enables as a whole**: Claude Code has no documented way to take some of its skills and not others.
   So a plugin's theme decides what a user gets together, and anyone wanting a single skill copies its folder into their own skills directory, which the flat layout keeps easy — unless the skill needs its plugin's subagents or hooks.
 - Claude Code names a skill `<plugin>:<skill>`, so a plugin named after its only skill reads as `foo:foo`.
