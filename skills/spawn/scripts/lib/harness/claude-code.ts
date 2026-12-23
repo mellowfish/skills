@@ -29,7 +29,7 @@ export function claudeCode(env: NodeJS.ProcessEnv, home: string): Harness {
     // Desktop shows a restarted session as archived for a couple of minutes, then picks the
     // replacement up on its own (seen 2026-10-05).
     restartNote:
-      "Desktop may show restarted sessions as archived for a couple of minutes; they self-heal",
+      "Desktop may show restarted sessions as archived for a couple of minutes; most self-heal",
     notRunnable: () =>
       runnable(bin) ? undefined : `claude not executable at ${bin} — set SESSIONS_CLAUDE`,
     stablePath: marketplaceCopy,

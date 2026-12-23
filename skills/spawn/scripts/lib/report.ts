@@ -105,14 +105,14 @@ export function pause(ms: number) {
  * `tmux new-session` succeeds as soon as the command starts, so a session that exits at once — a
  * `--continue` with nothing to continue, a bad forwarded flag — used to read as resumed. One wait
  * per pass, not per launch, so `resume --all` costs the same few seconds as one resume.
- * Returns the sessions that died; the recorded list is cleared either way.
+ * Returns the sessions that died; the ones still up stay recorded, for `watch.ts`.
  */
 export function checkLaunches(ctx: Ctx): string[] {
   const all = ctx.launched ?? [];
-  ctx.launched = [];
   if (!all.length) return [];
   pause(ctx.cfg.settleMs);
   const dead = all.filter((l) => !hasSession(ctx.exec, l.sess));
+  ctx.launched = all.filter((l) => !dead.includes(l));
   for (const l of dead) {
     ctx.io.out(
       `FAILED ${l.sess} — ${ctx.cfg.harness.name} exited within ${Math.round(ctx.cfg.settleMs / 1000)}s of launch\n`

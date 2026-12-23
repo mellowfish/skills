@@ -165,7 +165,7 @@ export interface Deps {
   nodeVersion?: string;
   /** The process `reap --self` finds its session from, when not this one. */
   pid?: string;
-  /** Blocks for a while, for the waits of `reap --self`. */
+  /** Blocks for a while, for the waits of `reap --self` and of a bulk pass's watch. */
   sleep?: (ms: number) => void;
 }
 
@@ -499,7 +499,12 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
             info(ctx, "no linked worktrees in the repos on the roster or under a root");
           else plans.push(...planResume(ctx, cands, { ...wtOpts, sweep: true }));
         }
-        return runVerb(ctx, PASS.resume, plans, { dry, ordered: true, kind: sel.kind });
+        return runVerb(ctx, PASS.resume, plans, {
+          dry,
+          ordered: true,
+          kind: sel.kind,
+          watch: clockOf(deps),
+        });
       }
       case "stop": {
         const sel = selection(verb, f);
@@ -584,6 +589,7 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
           kind: sel.kind,
           // Said once, so nobody re-runs anything.
           note: ctx.cfg.harness.restartNote,
+          watch: sel.all ? clockOf(deps) : undefined,
         });
       }
     }

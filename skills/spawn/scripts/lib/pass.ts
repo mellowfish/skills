@@ -5,6 +5,8 @@
 import { type Kind, listAll } from "./list.ts";
 import type { Ctx } from "./primary.ts";
 import { type Planned, type VerbInfo, info, runPass } from "./report.ts";
+import type { Clock } from "./self-reap.ts";
+import { watchLaunches } from "./watch.ts";
 import { norm } from "./worktree-support.ts";
 
 /**
@@ -30,15 +32,18 @@ export function inListOrder(ctx: Ctx, plans: Planned[], kind?: Kind): Planned[] 
 
 /**
  * Run a verb's plans as one pass and return the exit code. `note` is said once, before the first
- * headline, and only when there is something to act on.
+ * headline, and only when there is something to act on. `watch` is the clock for watching what the
+ * pass launched, on the bulk passes that do.
  */
 export function runVerb(
   ctx: Ctx,
   verb: VerbInfo,
   plans: Planned[],
-  o: { dry: boolean; ordered?: boolean; kind?: Kind; note?: string }
+  o: { dry: boolean; ordered?: boolean; kind?: Kind; note?: string; watch?: Clock }
 ): number {
   const ordered = o.ordered ? inListOrder(ctx, plans, o.kind) : plans;
   if (o.note && ordered.length) info(ctx, o.note);
-  return runPass(ctx, verb, ordered, o) ? 0 : 1;
+  const ok = runPass(ctx, verb, ordered, o);
+  const reachable = o.dry || !o.watch || watchLaunches(ctx, o.watch);
+  return ok && reachable ? 0 : 1;
 }

@@ -57,7 +57,7 @@ export interface Ctx {
   accts: Accounts;
   reg: Registry;
   io: Io;
-  /** Sessions launched this run, waiting on the survival check (`report.ts`, `launched`). */
+  /** Sessions launched this run, less any the survival check found gone (`report.ts`). */
   launched?: Launch[];
 }
 

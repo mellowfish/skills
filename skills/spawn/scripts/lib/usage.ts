@@ -240,7 +240,12 @@ and wts- are the authorization boundary: a worktree verb never acts on a ps- ses
 primary verb on a wts- one.
 
 After a restart Claude Desktop may show the session as archived for a couple of minutes, then picks
-the replacement up on its own — nothing to clean up.
+the replacement up on its own. Sometimes one stays archived: it reconnects, and an archive nobody
+asked for cuts it off minutes later. So after its launches \`restart --all\` or \`resume --all\` watches
+them (SESSIONS_WATCH_MS, default 240000; 0 skips it), relaunches once each session that gets
+archived and is not busy, watches those as long again, and ends by saying how many are connected,
+with a line for each that is not. Interrupting the watch harms nothing. A session archived on purpose
+during it is relaunched too. A restart or resume of named sessions does not watch.
 
 Accounts: with no account map there is one account and sessions inherit CLAUDE_CONFIG_DIR. With a
 map — ~/.config/sessions/accounts, one \`name<TAB>config-folder\` line per account — a session
@@ -260,10 +265,12 @@ fails every session already gone, with a \`see why:\` line to run by hand. --all
 kinds in \`list\` order (a folder's primary, then its worktrees), every check made before anything is
 killed, ending with \`-- / N of M <verb>ed\` when there was more than one target.
 
-Exit status: 0 on success; 1 on a refusal, when a stop/restart skipped a session, or when any launch failed.
+Exit status: 0 on success; 1 on a refusal, when a stop/restart skipped a session, when any launch
+failed, or when the watch after --all ends with a session archived, failed or logged out.
 
 Environment:
   SESSIONS_CLAUDE       claude binary             (default: ~/.local/bin/claude)
   SESSIONS_ROSTER       primary roster            (default: ~/.local/state/sessions/roster.jsonl)
+  SESSIONS_WATCH_MS     watch after --all         (default: 240000)
   SESSIONS_RECORDS      claude's session records  (default: <each account's folder>/sessions)
 `;

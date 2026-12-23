@@ -41,13 +41,22 @@ Only that harness ships, and there is no `--harness` flag or setting.
 
 - **Primary and worktree sessions are one tool with one set of verbs**, not a noun per kind, because the common calls are the bulk ones — `restart --all` after an update, `resume --all` after a reboot — and a noun split would make each of them two commands.
   The flags say which kind a single-target call means; `--kind` narrows a bulk call and is never needed for the common case.
+
 - **Arguments are named flags**, not positions, so a call documents itself and a refusal can name the missing flag; `rename` and `roots`, whose targets are unambiguous, are the positional exceptions.
+
 - **`resume` absorbed the old `adopt`**: it puts a session into any linked worktree of the repo, hand-made ones included, and writes no git state unless `--reattach` is given.
   That flag is rarely needed now that few sessions start in desktop panes; it stays because working the case out from scratch costs more than keeping it, with its steps in [reattach.md](references/reattach.md) rather than in `SKILL.md`.
   Hand-made worktrees (made for staging files and the like) still deserve a properly attached session.
+
 - **A bulk verb is one pass, reported in one shape**, in `list` order, every check made before anything is killed.
   The two kinds were once separate scripts with three output dialects, and their failure paths had already drifted; one loop is what keeps them from drifting again.
   A failed launch never throws out of the loop, since that once left a primary killed and every target after it untouched.
+
+- **A bulk `restart` or `resume` watches what it launched**, because a batch is sometimes archived minutes after it reconnects ([fact 15](references/environment-facts.md)), and the person finds out only when a session is missing from their phone.
+  Staggering the launches was considered and left out, since launching many at once does not explain it.
+  Each session is relaunched once, so an archive that keeps coming back is reported rather than fought, and never while it is busy.
+  Nothing tells such an archive from one a person makes during the watch, so that one is undone too.
+  A restart of named sessions does not watch: it was never seen to need it, and the wait would be most of its cost.
 
 ### The guard is the skill, not the permission prompt
 
