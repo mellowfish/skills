@@ -95,6 +95,10 @@ The tool keeps its own guards underneath: the `ps-` and `wts-` prefixes as the a
   The command half checks first and stays as a background command, because its exit is the only way to say something in a session without typing into its pane, which could answer an open dialog.
 - **It reads the end of the turn from the transcript, not from `idle`**: that waiting command keeps the session `busy` ([fact 14](references/environment-facts.md)).
 - **Any new turn cancels a self-reap**, rather than reaping at the next idle, since whoever sent the message is still using the session; a slash command counts.
+- **The wait gives up after five minutes, with no setting for it**; `LIMIT_MS` is the one place to tune it.
+  A reap that does not happen is always said in the session, because the person has just been told that it is about to go.
+- **The reaper gets `PATH`, the `SESSIONS_*` variables and the account, not `gh`'s.** Where `gh` works only through a variable such as `GH_TOKEN` that the tmux server lacks, a squash-merged branch passes the first check and is refused at the last one.
+  That was left alone as unlikely and harmless, and the token must not go on the reaper's command line, which the process list shows.
 - **An unmerged branch is a question, not a refusal.** Most such requests mean "abandon this", so sending someone to their own terminal for a git command is silly, and keeping the branch without a word is a quiet failure; the flag carries the answer.
 - **Only an unusual self-reap is logged**, since reaping merged work is routine; a deleted unmerged branch's line holds its last commit.
 - **The `worktree-created` hook is the person's own script**, run once per worktree, before the first launch there, with no timeout; a failure only warns.
