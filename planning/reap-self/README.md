@@ -73,3 +73,9 @@ No open questions remain.
 - [0003 — The wait gives up after five minutes, and a failure comes back to the session](decisions/0003-five-minute-limit-and-failures-reported-back.md) — read when building the wait or how a failure is reported.
 - [0004 — Only an unusual self-reap is logged](decisions/0004-log-only-the-unusual.md) — read when building the log.
 - [0005 — The skill has a session offer the reap after a merge](decisions/0005-offer-after-a-merge.md) — read when editing the skill's docs.
+
+## Local Branch Reviews
+
+- **Whole-plan review (Phases 1 and 2)** — branch `reap-self`
+  - Ran against base `2d5e7b1` at 2026-12-23 13:39 (head was `51a1c9e`), findings in `reap-self-code-review.md`.
+  - 1 High · 5 Medium · 6 Low — mostly ways a self-reap can destroy or kill more than the person agreed to (a detached worktree's commits, a misread turn, an over-wide branch flag), plus gaps in failure reporting and tests.
