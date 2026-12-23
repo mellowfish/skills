@@ -177,7 +177,8 @@ Pass `--force` only when the person has said to kill that session anyway.
 - **`stop`** kills the session and leaves everything else: a worktree, its branch and its lock stay; a primary leaves the roster.
 - **`reap`** removes a worktree and deletes its branch, killing its session first, each only as far as its guard allows; what a guard keeps is reported as `KEPT` with the reason.
   Uncommitted or untracked work keeps the worktree, apart from the brief `start` copied in.
-  It takes explicit names and never `--all`, because each worktree's work needs judging first.
+  It takes one worktree per call and never `--all`, because each worktree's work needs judging first.
+  A detached worktree whose commit no branch or tag holds is kept too, with the `git branch` command that saves it.
   An unmerged branch is kept unless `--delete-branch` is passed, which needs the person's yes: tell them it is unmerged and where it exists, which `-n` prints, and ask once.
   Run it with `-n` first.
 
@@ -188,6 +189,7 @@ When a worktree session learns that its pull request merged, it offers this, onc
 
 1. Run `sessions reap --self -n`.
    Uncommitted work is refused by path: settle it with the person, then start again.
+   So is a detached commit that no branch or tag holds: tell the person, run the `git branch` command it prints with a name they pick, then start again.
    An unmerged branch is refused too: tell the person it is not merged and where it exists, both from the output, and ask once whether to delete the local branch.
    Their answer is a flag on the next step: `--delete-branch` or `--keep-branch`; a "no" to the whole thing ends it here.
 2. Finish or stop any other background work, since one ending cancels the reap and one still running dies with the session.

@@ -11,24 +11,28 @@ const TURN_OVER = [
   { type: "assistant", message: { stop_reason: "end_turn", content: [] } },
   { type: "system", subtype: "turn_duration" },
 ];
-const TOOL_USE = {
+const toolUse = (command: string) => ({
   type: "assistant",
   message: {
     stop_reason: "tool_use",
-    content: [{ type: "tool_use", name: "Bash", input: { command: "sessions reap --self" } }],
+    content: [{ type: "tool_use", name: "Bash", input: { command } }],
   },
-};
+});
 const ENQUEUED = { type: "queue-operation", operation: "enqueue", content: "one more thing" };
 
 /** A repo `api` whose worktree `x` has a live session mid-turn, busy and with a transcript. */
-function setup(w: Parameters<Machine["worktree"]>[2] = {}, name = "wts-x") {
+function setup(
+  w: Parameters<Machine["worktree"]>[2] = {},
+  name = "wts-x",
+  command = "sessions reap --self"
+) {
   const m = machine();
   const repo = m.repo("api");
   const wt = m.worktree("api", "x", { locked: "worktree-session: x", branch: "x", ...w });
   const pid = m.live(name, wt, { status: "busy", sessionId: "s1" });
   const transcript = write(
     path.join(m.home, ".claude", "projects", "p", "s1.jsonl"),
-    jsonl({ type: "user", message: { content: "we are done here" } }, TOOL_USE)
+    jsonl({ type: "user", message: { content: "we are done here" } }, toolUse(command))
   );
   // The command runs a couple of processes below the session's own.
   m.parents.set("7002", "7001");
@@ -156,11 +160,20 @@ describe("reap --self", () => {
       await refused(s, "it exists locally, not on origin, as last fetched");
     });
 
+    it("a detached commit no ref holds, and a branch git cannot read", async () => {
+      const s = setup({ branch: null });
+      await refused(s, "on no branch — `git -C ");
+      await refused(s, "or its commits are lost", ["--delete-branch"]);
+      await refused(s, "on no branch", ["-n"]);
+      s.r.wts[0]!.branch = "?";
+      await refused(s, "git cannot say what it has checked out");
+    });
+
     it("an unregistered session, and one with no transcript to follow", async () => {
       const s = setup();
       s.r.merged.add("x");
       s.m.agents[0]!.sessionId = "gone";
-      await refused(s, "its transcript is unreadable");
+      await refused(s, "its transcript shows no call of its own that ran this");
       s.m.agents.length = 0;
       await refused(s, "not registered yet");
     });
@@ -195,6 +208,25 @@ describe("reap --self", () => {
       expect(await s.reap(["--delete-branch", "--keep-branch"])).toBe(1);
       s.untouched();
     });
+  });
+
+  it("reaps a detached worktree whose commit a ref holds, unless that commit moves", async () => {
+    const s = setup({ branch: null });
+    s.m.heldBy.set(s.wt, "x");
+    expect(await s.reap([], endTurn(s))).toBe(0);
+    expect(s.r.wts).toEqual([]);
+    expect(s.log()).toBe("");
+
+    const moved = setup({ branch: null });
+    moved.m.heldBy.set(moved.wt, "x");
+    expect(
+      await moved.reap([], (n) => {
+        if (n === 0) moved.r.wts[0]!.head = "feedfacefeedface";
+        endTurn(moved)(n);
+      })
+    ).toBe(1);
+    expect(moved.m.io.stdout).toContain("its branch or commit changed");
+    moved.untouched();
   });
 
   it("-n says what would go and stops there", async () => {
@@ -240,7 +272,7 @@ describe("reap --self", () => {
           }
         })
       ).toBe(1);
-      expect(s.m.io.stdout).toContain("its branch changed since the reap was asked for");
+      expect(s.m.io.stdout).toContain("its branch or commit changed since the reap was asked for");
       s.untouched();
     });
 
@@ -297,6 +329,20 @@ describe("reap --self", () => {
       );
     });
 
+    it("a message arrives while the last check runs", async () => {
+      const s = setup();
+      s.r.onOrigin.add("x"); // merged on origin only, so the check fetches
+      await back(
+        s,
+        (n) => {
+          if (n > 0) return;
+          s.say(...TURN_OVER);
+          s.m.on.fetch = () => s.say(ENQUEUED);
+        },
+        "cancelled: a new turn"
+      );
+    });
+
     it("the session was cleared", async () => {
       const s = merged();
       await back(
@@ -328,7 +374,51 @@ describe("reap --self", () => {
     s.m.fail.diesFor.add(REAPER);
     expect(await s.reap()).toBe(1);
     expect(s.m.io.stdout).toContain("NOT REAPED wts-x — the reaper stopped without saying why");
+    expect(s.log()).toContain("wts-x not reaped: the reaper stopped without saying why");
+    expect(fs.readdirSync(s.m.cfg.selfReapDir)).toEqual([]);
     s.untouched();
+  });
+
+  it("says so, and logs it, when the reaper cannot start", async () => {
+    const s = setup();
+    s.r.merged.add("x");
+    s.m.fail.newSessionFor.add(REAPER);
+    expect(await s.reap()).toBe(1);
+    expect(s.m.io.stderr).toContain("the reaper did not start");
+    expect(s.log()).toContain("wts-x not reaped: the reaper did not start");
+    s.untouched();
+  });
+
+  it("refuses when a person typed it, though the session made a dry run", async () => {
+    const s = setup({}, "wts-x", "sessions reap --self -n");
+    s.r.merged.add("x");
+    expect(await s.reap(["-n"])).toBe(0);
+    expect(await s.reap()).toBe(1);
+    expect(s.m.io.stderr).toContain("ask the session to reap itself");
+    expect(s.m.launches()).toEqual([]);
+    s.untouched();
+  });
+
+  it("refuses a second while one waits, and the first still goes ahead", async () => {
+    const s = setup();
+    s.r.merged.add("x");
+    const job = path.join(s.m.cfg.selfReapDir, "wts-x.json");
+    let second = "";
+    const code = await s.reap([], (n) => {
+      if (n > 0) return;
+      const before = fs.readFileSync(job, "utf8");
+      void run(
+        ["reap", "--self"],
+        { out: () => {}, err: (t) => void (second += t) },
+        { exec: s.m.exec, cfg: s.m.cfg, pid: "7002", now: () => s.m.clock.now, sleep: () => {} }
+      );
+      expect(fs.readFileSync(job, "utf8")).toBe(before);
+      expect(s.m.kills()).toEqual([]);
+      s.say(...TURN_OVER);
+    });
+    expect(second).toContain(`${REAPER} is already waiting to reap it`);
+    expect(code).toBe(0);
+    expect(s.r.wts).toEqual([]);
   });
 });
 

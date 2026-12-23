@@ -15,6 +15,7 @@ import {
   turnSince,
 } from "../lib/harness/claude-code.ts";
 import { Registry, statusDetail, versionCol } from "../lib/registry.ts";
+import { runsSelfReap } from "../lib/self-reap.ts";
 import { cfgFor, fakeExec, jsonl, tempHome, write } from "./helpers.ts";
 
 const SID = "11111111-2222-3333-4444-555555555555";
@@ -383,32 +384,47 @@ describe("versions", () => {
 
 describe("turnSince", () => {
   const over = { type: "assistant", message: { stop_reason: "end_turn", content: [] } };
+  const closed = { type: "system", subtype: "turn_duration" };
   const calling = { type: "assistant", message: { stop_reason: "tool_use", content: [] } };
   const result = { type: "user", message: { content: [{ type: "tool_result", content: "ok" }] } };
+  const call = (command: string) => ({
+    type: "assistant",
+    message: { stop_reason: "tool_use", content: [{ type: "tool_use", input: { command } }] },
+  });
   /** The state after `recs` land on a transcript marked while its turn was running. */
   function after(...recs: object[]) {
     const home = tempHome();
     const accts = { implicit: true, list: [{ name: "", dir: home }] } as unknown as Accounts;
-    const f = write(path.join(home, "projects", "p", "id.jsonl"), jsonl({ type: "user" }, over));
-    const mark = turnMark(accts, "id", ["reap", "--self"])!;
+    const f = write(
+      path.join(home, "projects", "p", "id.jsonl"),
+      jsonl({ type: "user" }, over, call("sessions reap --self"))
+    );
+    const mark = turnMark(accts, "id", runsSelfReap)!;
     if (recs.length) fs.appendFileSync(f, jsonl(...recs));
     return turnSince(accts, "id", mark);
   }
 
-  it("is running until a reply ends the turn, whatever came before the mark", () => {
+  it("is running until the turn is closed, whatever came before the mark", () => {
     expect(after()).toBe("running");
     expect(after(result, calling)).toBe("running");
-    expect(after(result, over)).toBe("ended");
-    expect(after(result, over, { type: "system", subtype: "turn_duration" })).toBe("ended");
+    expect(after(result, over, closed)).toBe("ended");
   });
 
   it("is running again when a hook sends the session back to work", () => {
-    expect(after(over, calling)).toBe("running");
-    expect(after(over, calling, result)).toBe("running");
+    const feedback = { type: "user", isMeta: true, message: { content: "Stop hook feedback:" } };
+    // Still running its hooks, then blocked by one, then at work again, then done.
+    expect(after(result, over)).toBe("running");
+    expect(after(result, over, feedback)).toBe("running");
+    expect(after(result, over, feedback, calling, result)).toBe("running");
+    expect(after(result, over, feedback, over, closed)).toBe("ended");
   });
 
   it("is a new turn on anything queued or prompted, a slash command included", () => {
-    expect(after({ type: "queue-operation", operation: "enqueue" })).toBe("new-turn");
+    for (const operation of ["enqueue", "dequeue", "remove"])
+      expect(after({ type: "queue-operation", operation }, over, closed)).toBe("new-turn");
+    // Queued and taken off the queue before the mark, so its delivery is the only trace after it.
+    const delivered = { type: "attachment", attachment: { type: "queued_command" } };
+    expect(after(result, delivered, over, closed)).toBe("new-turn");
     expect(after(over, { type: "user", message: { content: "hi" } })).toBe("new-turn");
     const slash = { type: "user", message: { content: "<command-name>/x</command-name>" } };
     expect(after(over, slash)).toBe("new-turn");
@@ -417,27 +433,51 @@ describe("turnSince", () => {
   it("marks the newest call that ran the command, not the end of the file", () => {
     const home = tempHome();
     const accts = { implicit: true, list: [{ name: "", dir: home }] } as unknown as Accounts;
-    const call = (command: string) => ({
-      type: "assistant",
-      message: { stop_reason: "tool_use", content: [{ type: "tool_use", input: { command } }] },
-    });
     const before = jsonl(call("sessions reap --self -n"), over, call("sessions reap --self — é"));
     const f = path.join(home, "projects", "p", "id.jsonl");
-    write(f, before + jsonl(result, over));
-    const mark = turnMark(accts, "id", ["reap", "--self"])!;
+    write(f, before + jsonl(result, over, closed));
+    const mark = turnMark(accts, "id", runsSelfReap)!;
     expect(mark).toBe(Buffer.byteLength(before));
     expect(turnSince(accts, "id", mark)).toBe("ended");
+  });
+
+  it("has no mark when only a dry run, or something merely naming the command, matches", () => {
+    const home = tempHome();
+    const accts = { implicit: true, list: [{ name: "", dir: home }] } as unknown as Accounts;
+    const edit = { type: "tool_use", input: { new_string: "sessions reap --self" } };
+    write(
+      path.join(home, "projects", "p", "id.jsonl"),
+      jsonl(call("sessions reap --self -n"), { type: "assistant", message: { content: [edit] } })
+    );
+    expect(turnMark(accts, "id", runsSelfReap)).toBeUndefined();
+  });
+
+  it("tells a self-reap from its dry run, whatever is around it", () => {
+    for (const c of [
+      "sessions reap --self",
+      "cd /code/my-new-app && sessions reap --self --delete-branch 2>&1",
+      "sessions reap --self -n; sessions reap --self",
+      'bash -c "sessions reap --self"',
+    ])
+      expect(runsSelfReap(c), c).toBe(true);
+    for (const c of [
+      "sessions reap --self -n",
+      "sessions reap -n --self | cat",
+      "sessions reap --self --dry-run",
+      "sessions reap --label x",
+    ])
+      expect(runsSelfReap(c), c).toBe(false);
   });
 
   it("ignores meta notes and subagent records", () => {
     const meta = { type: "user", isMeta: true, message: { content: "a skill's text" } };
     const side = { type: "user", isSidechain: true, message: { content: "a subagent's brief" } };
-    expect(after(meta, over, side)).toBe("ended");
+    expect(after(meta, over, closed, side)).toBe("ended");
   });
 
   it("is a new turn when the transcript is gone, and has no mark to give", () => {
     const accts = { implicit: true, list: [{ name: "", dir: tempHome() }] } as unknown as Accounts;
-    expect(turnMark(accts, "id", ["reap"])).toBeUndefined();
+    expect(turnMark(accts, "id", runsSelfReap)).toBeUndefined();
     expect(turnSince(accts, "id", 0)).toBe("new-turn");
   });
 });

@@ -503,13 +503,17 @@ export function sessionCleared(accts: Accounts, sessionId: string): boolean {
 // ── turns ───────────────────────────────────────────────────────────────────
 
 /**
- * The transcript offset just past the newest tool call whose input holds every one of `words`: the
- * call that launched the command asking. Not the file's size, because a background command takes
- * seconds to get here and a short turn is over by then, so its end would sit before the mark and
- * never be seen (two of three real trials, 2026-12-23). The size is the fallback when no call
- * matches, which can only make the caller wait in vain.
+ * The transcript offset just past the newest shell call whose command `matches`: the call that
+ * launched the command asking. Not the file's size, because a background command takes seconds to
+ * get here and a short turn is over by then, so its end would sit before the mark and never be seen
+ * (two of three real trials, 2026-12-23). Undefined when no call matches, as when a person typed the
+ * command with `!`.
  */
-export function turnMark(accts: Accounts, sessionId: string, words: string[]): number | undefined {
+export function turnMark(
+  accts: Accounts,
+  sessionId: string,
+  matches: (command: string) => boolean
+): number | undefined {
   const f = transcriptOf(accts, sessionId);
   if (!f) return undefined;
   const body = fs.readFileSync(f);
@@ -518,22 +522,21 @@ export function turnMark(accts: Accounts, sessionId: string, words: string[]): n
     const nl = body.indexOf(10, at);
     const end = nl < 0 ? body.length : nl + 1;
     const line = body.subarray(at, end).toString("utf8");
-    if (line.includes('"tool_use"')) for (const r of records(line)) if (ran(r, words)) mark = end;
+    if (line.includes('"tool_use"')) for (const r of records(line)) if (ran(r, matches)) mark = end;
     at = end;
   }
-  return mark ?? body.length;
+  return mark;
 }
 
-/** Whether a record is the session's own tool call with every one of `words` in its input. */
-function ran(r: Record<string, unknown>, words: string[]): boolean {
+/** Whether a record is the session's own tool call running a command that `matches`. */
+function ran(r: Record<string, unknown>, matches: (command: string) => boolean): boolean {
   if (r.type !== "assistant" || r.isSidechain) return false;
   const content = (r.message as { content?: unknown } | undefined)?.content;
   if (!Array.isArray(content)) return false;
-  return content.some((c) => {
-    if (c?.type !== "tool_use") return false;
-    const input = JSON.stringify(c.input ?? "");
-    return words.every((w) => input.includes(w));
-  });
+  return content.some(
+    (c) =>
+      c?.type === "tool_use" && typeof c.input?.command === "string" && matches(c.input.command)
+  );
 }
 
 /**
@@ -541,10 +544,14 @@ function ran(r: Record<string, unknown>, words: string[]): boolean {
  * anything has started another.
  *
  * `claude agents --json` cannot say: a session with a background command running reads `busy` for as
- * long as it runs, long after the turn ended (2.1.357, 2026-12-23). The transcript can. A turn's
- * last reply has `stop_reason` `end_turn`, and a `system`/`turn_duration` record follows it. A
- * message, a finished background task or another session's message is a `queue-operation` `enqueue`
- * as it arrives, mid-turn or not, and a prompt is a `user` record that is no tool result.
+ * long as it runs, long after the turn ended (2.1.357, 2026-12-23). The transcript can: a
+ * `system`/`turn_duration` record closes a turn. The last reply's `end_turn` does not, since Stop
+ * hooks run after it and may send the session back to work.
+ *
+ * A message, a finished background task or another session's message is a `queue-operation`
+ * `enqueue` as it arrives, mid-turn or not, and a prompt is a `user` record that is no tool result.
+ * One queued before the mark shows only as it is delivered: a `remove` or `dequeue`, or just the
+ * `queued_command` attachment that hands it to the running turn.
  *
  * Every doubt reads as a new turn, because the caller is about to kill the session: a slash command
  * counts as one, and so does a transcript that has gone or shrunk.
@@ -557,13 +564,14 @@ export function turnSince(accts: Accounts, sessionId: string, mark: number): Tur
   let ended = false;
   for (const r of records(body.subarray(mark).toString("utf8"))) {
     if (r.isSidechain) continue;
-    if (r.type === "queue-operation" && r.operation === "enqueue") return "new-turn";
-    if (r.type === "user") {
-      if (startsTurn(r)) return "new-turn";
-      if (!r.isMeta) ended = false;
-    }
-    if (r.type === "assistant")
-      ended = (r.message as { stop_reason?: unknown } | undefined)?.stop_reason === "end_turn";
+    if (r.type === "queue-operation") return "new-turn";
+    if (
+      r.type === "attachment" &&
+      (r.attachment as { type?: unknown } | undefined)?.type === "queued_command"
+    )
+      return "new-turn";
+    if (r.type === "user" && startsTurn(r)) return "new-turn";
+    if (r.type === "user" || r.type === "assistant") ended = false;
     if (r.type === "system" && r.subtype === "turn_duration") ended = true;
   }
   return ended ? "ended" : "running";

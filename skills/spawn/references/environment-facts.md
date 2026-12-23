@@ -65,6 +65,9 @@ A fact may have moved on a later build; when one seems wrong, check it against t
 14. **A running background command keeps a session `busy` after its turn ends, dies with the session, and wakes it by exiting.**
     `claude agents --json` reads `busy` for as long as the command runs, so status cannot say that a turn is over; the transcript can.
     A turn's last reply has `stop_reason` `end_turn`, and a `system`/`turn_duration` record follows it: all 273 such records in the 60 newest transcripts on the machine checked came right after an `end_turn`.
+    Only `turn_duration` closes the turn: Stop hooks run between the two, and one that blocks adds an `isMeta` `user` record (`Stop hook feedback: …`) and sends the session back to work.
+    Of 1,377 finished turns in terminal sessions, 1,376 had one; the other was followed at once by a new prompt.
+    A message queued while a tool call is being written is delivered with that call's result, as a `queued_command` attachment, and its `queue-operation` `remove` may come before the call itself.
     When the command exits, a `queue-operation` `enqueue` record lands and a new turn starts, in which the session reads the output.
     A background command takes seconds to start, and a short turn is over by then, so anything it looks for in its own turn has to be read from the tool call that launched it, not from the transcript's end at that moment.
     Killing the session's tmux session took a command still running with it.

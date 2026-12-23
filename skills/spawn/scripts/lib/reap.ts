@@ -14,6 +14,8 @@
  *  - The worktree is removed WITHOUT --force, so git refuses one holding uncommitted or untracked
  *    work. The lock comes off explicitly first, because a lock outranks a single --force and
  *    doubling it would also override that refusal; a worktree git then keeps is locked again.
+ *  - A DETACHED worktree goes only when some ref holds its commit (`detachedHead`). Git does not
+ *    refuse a clean one, and removing it drops the last thing naming commits made there.
  *  - The branch goes only once it is merged: the main checkout's HEAD holds every commit on it
  *    (`inHead`), a freshly fetched `origin/<default>` does (`onDefault`), or `mergedPrVerdict`
  *    shows a merged PR already holds its work. A pushed copy is not enough — it may since have
@@ -83,16 +85,11 @@ function defaultBranch(exec: Exec, main: string): string {
  * worktree branch carried under an older default, may have been pushed without it, so its PR's head is the bare name — that
  * is looked up too. Safety is unchanged; the tip and content gates still decide.
  *
- * It reads `origin/<default>` as `onDefault` just fetched it (as last fetched, on a dry run).
+ * It reads `origin/<default>` as `onDefault` just fetched it.
  *
  * Returns undefined when the branch may go, else the reason it stays.
  */
-export function mergedPrVerdict(
-  ctx: Ctx,
-  main: string,
-  br: string,
-  _o: { dry: boolean }
-): string | undefined {
+export function mergedPrVerdict(ctx: Ctx, main: string, br: string): string | undefined {
   const { exec, cfg } = ctx;
   const tip = output(exec, "git", ["rev-parse", "--verify", "-q", `refs/heads/${br}`], {
     cwd: main,
@@ -168,16 +165,15 @@ function inHead(exec: Exec, main: string, br: string): boolean {
  * `origin/<default>` when every commit on the branch is already there, else undefined. `-d` checks
  * against the main checkout's HEAD, which is often a stale local `main` or some other feature
  * branch, so a worktree branched off a fresh `origin/main` that never committed reads as unmerged.
- * A dry run fetches nothing and judges against origin as last fetched.
+ * A dry run fetches too: judged on a stale origin, it calls a branch that just merged unmerged.
  */
-function onDefault(ctx: Ctx, main: string, br: string, dry: boolean): string | undefined {
+function onDefault(ctx: Ctx, main: string, br: string): string | undefined {
   const { exec } = ctx;
   const def = defaultBranch(exec, main);
-  if (!dry)
-    exec.run("git", ["fetch", "--quiet", "origin", def], {
-      cwd: main,
-      env: { ...ctx.cfg.env, GIT_TERMINAL_PROMPT: "0" },
-    });
+  exec.run("git", ["fetch", "--quiet", "origin", def], {
+    cwd: main,
+    env: { ...ctx.cfg.env, GIT_TERMINAL_PROMPT: "0" },
+  });
   const r = git(exec, main, ["merge-base", "--is-ancestor", `refs/heads/${br}`, `origin/${def}`]);
   return r.code === 0 ? `origin/${def}` : undefined;
 }
@@ -191,6 +187,44 @@ export function branchKept(br: string): string | undefined {
 /** `branchAt` answers `HEAD` for a detached worktree and `?` for an unreadable one. */
 export const noBranch = (br: string) => !br || br === "?" || br === "HEAD";
 
+/** A detached worktree's commit and the ref that holds it, or why the worktree has to stay. */
+export type DetachedHead = { at: string; by: string; kept?: undefined } | { kept: string };
+
+/**
+ * What a worktree with no branch (`noBranch`) has checked out. Any branch, tag or remote-tracking
+ * ref containing the commit will do, since the question is only whether it can still be found.
+ */
+export function detachedHead(ctx: Ctx, wt: string, br: string): DetachedHead {
+  const { exec } = ctx;
+  const at =
+    br === "HEAD"
+      ? output(exec, "git", ["rev-parse", "--verify", "-q", "HEAD"], { cwd: wt })?.trim()
+      : undefined;
+  if (!at) return { kept: "git cannot say what it has checked out" };
+  const by = output(
+    exec,
+    "git",
+    [
+      "for-each-ref",
+      "--count=1",
+      "--format=%(refname:short)",
+      `--contains=${at}`,
+      "refs/heads",
+      "refs/tags",
+      "refs/remotes",
+    ],
+    { cwd: wt }
+  )?.trim();
+  if (by) return { at, by };
+  const sha = at.slice(0, 7);
+  return {
+    kept: `detached at ${sha}, on no branch — \`git -C ${wt} branch <name> ${sha}\` first, or its commits are lost`,
+  };
+}
+
+const heldElsewhere = (h: { at: string; by: string }) =>
+  `detached at ${h.at.slice(0, 7)}, which ${h.by} holds — no branch to delete`;
+
 /** A kept worktree keeps its branch checked out, so the branch is never tried; say so. */
 function keptWith(ctx: Ctx, br: string, dry: boolean) {
   if (!noBranch(br))
@@ -203,18 +237,15 @@ export type BranchChoice = "delete" | "keep";
 /** Whether a branch's work is already elsewhere, and what says so or why not. */
 export type BranchVerdict = { merged: true; by: string } | { merged: false; why: string };
 
-/** The one judgement of whether a branch is merged. A dry run fetches nothing first. */
-export function branchVerdict(ctx: Ctx, main: string, br: string, dry: boolean): BranchVerdict {
+/** The one judgement of whether a branch is merged. */
+export function branchVerdict(ctx: Ctx, main: string, br: string): BranchVerdict {
   if (inHead(ctx.exec, main, br))
     return { merged: true, by: "merged into the main checkout's HEAD" };
-  const holder = onDefault(ctx, main, br, dry);
+  const holder = onDefault(ctx, main, br);
   if (holder) return { merged: true, by: `${holder} holds every commit` };
-  const why = mergedPrVerdict(ctx, main, br, { dry });
+  const why = mergedPrVerdict(ctx, main, br);
   if (why) return { merged: false, why };
-  return {
-    merged: true,
-    by: dry ? "PR merged; checked against origin as last fetched" : "PR merged",
-  };
+  return { merged: true, by: "PR merged" };
 }
 
 /** The commit a local branch is on, or "". */
@@ -224,7 +255,7 @@ export const branchTip = (exec: Exec, main: string, br: string) =>
 
 /**
  * Where an unmerged branch exists, for whoever decides whether to delete the local one. Origin is
- * asked directly, which writes nothing, so a dry run may; offline it is judged as last fetched.
+ * asked directly; offline it is judged as last fetched.
  */
 export function branchWhereabouts(ctx: Ctx, main: string, br: string): string {
   const { exec } = ctx;
@@ -251,7 +282,7 @@ function deleteBranch(ctx: Ctx, main: string, br: string, dry: boolean, choice?:
   const kept = branchKept(br);
   if (kept) return keep(kept);
   if (choice === "keep") return keep("--keep-branch");
-  const v = branchVerdict(ctx, main, br, dry);
+  const v = branchVerdict(ctx, main, br);
   if (!v.merged && choice !== "delete") {
     keep(v.why);
     if (dry) sub(ctx, `${branchWhereabouts(ctx, main, br)}; --delete-branch deletes the local one`);
@@ -323,15 +354,29 @@ function removeWorktree(
   }
 
   const work = workBesidesBrief(ctx, wt);
+  const detached = noBranch(br) ? detachedHead(ctx, wt, br) : undefined;
   if (dry) {
     if (work === undefined) return sub(ctx, `would try worktree ${wt} (status unreadable)`);
     if (work.length) {
       sub(ctx, `would keep worktree ${wt} (${workKept(work)})`);
       return keptWith(ctx, br, true);
     }
+    if (detached?.kept !== undefined)
+      return sub(ctx, `would keep worktree ${wt} (${detached.kept})`);
     sub(ctx, `would remove worktree ${wt}`);
-    if (noBranch(br)) return sub(ctx, "detached — no branch to delete");
+    if (detached) return sub(ctx, heldElsewhere(detached));
     return deleteBranch(ctx, main, br, dry, choice);
+  }
+
+  // The unlock below is for the removal only, and a kept worktree is precisely the one holding work
+  // nobody has saved — leaving it unlocked would hand it to the harness's stale-worktree sweep.
+  const keep = (why: string) => {
+    lockWorktree(exec, main, wt, ctx.cfg.harness.lockReason(`${sess} (reaped, worktree kept)`));
+    sub(ctx, `KEPT worktree ${wt} (${why})`);
+  };
+  if (detached?.kept !== undefined && !work?.length) {
+    unlockWorktree(exec, main, wt);
+    return keep(detached.kept);
   }
 
   // The brief is the tool's own copy, not work: with nothing else uncommitted it goes first, so
@@ -343,28 +388,17 @@ function removeWorktree(
   // Judge by whether the .git link survives, NOT by the exit code: a removal that worked still
   // exits non-zero when it cannot rmdir a directory holding ignored files (the harness's own).
   if (fs.existsSync(path.join(wt, ".git"))) {
-    // The unlock was for this removal only, and a kept worktree is precisely the one holding work
-    // nobody has saved — leaving it unlocked would hand it to the harness's stale-worktree sweep.
-    lockWorktree(exec, main, wt, ctx.cfg.harness.lockReason(`${sess} (reaped, worktree kept)`));
-    sub(
-      ctx,
-      `KEPT worktree ${wt} (${work?.length ? workKept(work) : "uncommitted or untracked work"})`
-    );
+    keep(work?.length ? workKept(work) : "uncommitted or untracked work");
     return keptWith(ctx, br, false);
   }
   sub(ctx, `removed worktree ${wt}`);
   pruneResidue(ctx, wt);
   if (!worktreesOf(exec, main).length && rosterKeepsOnlyWorktrees(ctx.cfg.rosterFile, main))
     rosterForget(ctx.cfg.rosterFile, main);
-  if (noBranch(br)) return sub(ctx, "detached — no branch to delete");
+  if (detached && detached.kept === undefined) return sub(ctx, heldElsewhere(detached));
   deleteBranch(ctx, main, br, dry, choice);
 }
 
-/**
- * Reap each named session: kill it, remove its worktree, delete its branch, each as far as its
- * guard allows. What a guard keeps is reported as KEPT with the reason, and is not a failure — it
- * is the answer. Returns whether every session got past the kill gate.
- */
 /** One thing to reap: a live `wts-` session, a worktree, or both (the session running in it). */
 export interface ReapTarget {
   sess?: string;
@@ -380,58 +414,47 @@ function wtSessionAt(ctx: Ctx, dir: string): string | undefined {
 }
 
 /**
- * What `--label`, `--dir` and `--path` name, as reap targets.
+ * What `--label`, `--dir` and `--path` name, as the one thing to reap.
  *
  * `--path` is the worktree itself, selected exactly as `resume --path` selects it. `--label` is the
  * live `wts-<label>` session when there is one (with `--dir` as a check, as on `stop`); otherwise
  * the worktree that label names, as `resume --dir R --label L` would find it — in the `--dir`s
  * given, or across every repo on the roster or under a root, where more than one match is refused rather
- * than guessed at. A label naming nothing at all is a note, as on `stop`.
+ * than guessed at. A label naming nothing at all is a note, as on `stop`, and undefined.
  */
-export function reapTargets(
+export function reapTarget(
   ctx: Ctx,
-  sel: { labels: string[]; repos: string[]; paths: string[] },
+  sel: { label: string; repos: string[] } | { path: string; repos: string[] },
   cwd?: string
-): ReapTarget[] {
+): ReapTarget | undefined {
   const { exec, cfg } = ctx;
-  const out: ReapTarget[] = [];
-  if (sel.paths.length) {
-    for (const w of selectWorktrees(
+  if ("path" in sel) {
+    const w = selectWorktrees(
       ctx,
-      { all: false, repos: sel.repos, labels: [], paths: sel.paths },
+      { all: false, repos: sel.repos, labels: [], paths: [sel.path] },
       cwd
-    ))
-      out.push({ wt: w.path, sess: wtSessionAt(ctx, w.path) });
-    return out;
+    )[0]!; // throws when the path is no linked worktree
+    return { wt: w.path, sess: wtSessionAt(ctx, w.path) };
   }
+  const { label } = sel;
   const repos = sel.repos.map((r) => resolveWorktreeRepo(ctx, r, cwd));
-  for (const label of sel.labels) {
-    const sess = sessionsForLabels(ctx, [label], sel.repos, cwd)[0]!; // refuses a prefixed label
-    if (hasSession(exec, sess)) {
-      out.push({ sess });
-      continue;
-    }
-    const hits = (repos.length ? repos : gitRepos(cfg)).flatMap((r) =>
-      worktreesOf(exec, r).filter((w) => worktreeNamed(ctx, w, label))
+  const sess = sessionsForLabels(ctx, [label], sel.repos, cwd)[0]!; // refuses a prefixed label
+  if (hasSession(exec, sess)) return { sess };
+  const hits = (repos.length ? repos : gitRepos(cfg)).flatMap((r) =>
+    worktreesOf(exec, r).filter((w) => worktreeNamed(ctx, w, label))
+  );
+  if (hits.length > 1)
+    throw new SessionsError(
+      `--label ${label} names ${hits.length} worktrees (${hits.map((w) => w.path).join(", ")}) — add --dir, or name one with --path`
     );
-    if (hits.length > 1)
-      throw new SessionsError(
-        `--label ${label} names ${hits.length} worktrees (${hits.map((w) => w.path).join(", ")}) — add --dir, or name one with --path`
-      );
-    if (!hits.length) {
-      if (repos.length)
-        throw new SessionsError(
-          `no session ${sess} and no worktree '${label}' in ${repos.map((r) => path.basename(r)).join(", ")} — \`sessions list\` shows what is on disk`
-        );
-      info(
-        ctx,
-        `nothing to reap for '${label}': no session ${sess}, and no worktree by that label`
-      );
-      continue;
-    }
-    out.push({ wt: hits[0]!.path, sess: wtSessionAt(ctx, hits[0]!.path) });
-  }
-  return out;
+  const hit = hits[0];
+  if (hit) return { wt: hit.path, sess: wtSessionAt(ctx, hit.path) };
+  if (repos.length)
+    throw new SessionsError(
+      `no session ${sess} and no worktree '${label}' in ${repos.map((r) => path.basename(r)).join(", ")} — \`sessions list\` shows what is on disk`
+    );
+  info(ctx, `nothing to reap for '${label}': no session ${sess}, and no worktree by that label`);
+  return undefined;
 }
 
 /**
@@ -462,56 +485,46 @@ export function occupiedBySomeoneElse(ctx: Ctx, wt: string, except?: string): bo
 }
 
 /**
- * Reap each target: kill its session if one runs, remove its worktree, delete its branch, each as
+ * Reap one target: kill its session if one runs, remove its worktree, delete its branch, each as
  * far as its guard allows. What a guard keeps is reported as KEPT with the reason, and is not a
- * failure — it is the answer. Returns whether every target got past the session checks.
+ * failure — it is the answer. Returns whether it got past the session checks.
  */
-export function reapWorktrees(
+export function reapWorktree(
   ctx: Ctx,
-  targets: ReapTarget[],
+  t: ReapTarget,
   o: { force: boolean; dry: boolean; branch?: BranchChoice }
-) {
+): boolean {
   const { exec, cfg } = ctx;
-  let ok = true;
-  for (const t of targets) {
-    if (t.sess) {
-      const g = killGate(ctx, t.sess, o.force);
-      if (g === "skipped") ok = false;
-      if (typeof g === "string") continue;
-      const { pid, st } = g;
-      const wt = t.wt ?? g.wt;
-      // Killing our own session is the gate's call; pulling the directory out from under another
-      // one is not, whatever --force says.
-      if (occupiedBySomeoneElse(ctx, wt, t.sess)) {
-        ok = false;
-        continue;
-      }
-      // Captured before the kill: once the session dies nothing else says which branch it was on.
-      const br = branchAt(exec, wt);
-      if (o.dry) info(ctx, `would reap ${t.sess} (pid ${pid || "-"}, ${st})`);
-      else {
-        killWorktreeSession(ctx, t.sess);
-        info(ctx, `reaped ${t.sess} (was pid ${pid || "-"}, ${st})`);
-      }
-      removeWorktree(ctx, t.sess, wt, br, o.dry, o.branch);
-      continue;
-    }
-    const wt = t.wt!;
-    if (occupiedBySomeoneElse(ctx, wt)) {
-      ok = false;
-      continue;
-    }
+  if (t.sess) {
+    const g = killGate(ctx, t.sess, o.force);
+    if (typeof g === "string") return g !== "skipped";
+    const { pid, st } = g;
+    const wt = t.wt ?? g.wt;
+    // Killing our own session is the gate's call; pulling the directory out from under another
+    // one is not, whatever --force says.
+    if (occupiedBySomeoneElse(ctx, wt, t.sess)) return false;
+    // Captured before the kill: once the session dies nothing else says which branch it was on.
     const br = branchAt(exec, wt);
-    const label = labelForWorktree(exec, cfg.harness, wt, noBranch(br) ? "" : br);
-    info(ctx, `${o.dry ? "would reap" : "reaping"} worktree ${label || wt} (no session running)`);
-    removeWorktree(ctx, wtSessFor(label || "unnamed"), wt, br, o.dry, o.branch);
+    if (o.dry) info(ctx, `would reap ${t.sess} (pid ${pid || "-"}, ${st})`);
+    else {
+      killWorktreeSession(ctx, t.sess);
+      info(ctx, `reaped ${t.sess} (was pid ${pid || "-"}, ${st})`);
+    }
+    removeWorktree(ctx, t.sess, wt, br, o.dry, o.branch);
+    return true;
   }
-  return ok;
+  const wt = t.wt!;
+  if (occupiedBySomeoneElse(ctx, wt)) return false;
+  const br = branchAt(exec, wt);
+  const label = labelForWorktree(exec, cfg.harness, wt, noBranch(br) ? "" : br);
+  info(ctx, `${o.dry ? "would reap" : "reaping"} worktree ${label || wt} (no session running)`);
+  removeWorktree(ctx, wtSessFor(label || "unnamed"), wt, br, o.dry, o.branch);
+  return true;
 }
 
-/** reap names sessions one by one: a sweep that removes worktrees is never what a routine call means. */
+/** reap names one worktree at a time: a sweep that removes worktrees is never what a routine call means. */
 export function refuseReapAll(): never {
   throw new SessionsError(
-    "reap: takes --label or --path names, not --all — judge each worktree first (`sessions list`); `sessions stop --all` stops every session and keeps the worktrees"
+    "reap: takes one --label or --path, not --all — judge each worktree first (`sessions list`); `sessions stop --all` stops every session and keeps the worktrees"
   );
 }

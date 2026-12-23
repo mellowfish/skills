@@ -17,7 +17,7 @@ Usage: sessions <verb> [--flag value ...] [-- <extra claude args>]
   resume   --path <dir> [--path ...] [--label <name>] [--reattach]      worktrees by path, wherever they live
   restart  --all [--kind primary|worktree] | --dir <folder> ... | --label <label> ...
   stop     --all [--kind primary|worktree] | --dir <folder> ... | --label <label> ...
-  reap     --label <label> ... [--dir <folder>] | --path <dir> ... [--force] [-n]   worktree, branch, session
+  reap     --label <label> [--dir <folder>] | --path <dir> [--force] [-n]           one worktree, branch, session
   reap     --self [-n]                                                  the worktree session running it
            either form: [--delete-branch | --keep-branch]
   rename   <session> <new name> [-n]                                    a primary session's tmux name, live
@@ -164,7 +164,7 @@ reap      Removes a worktree and deletes its branch, killing its wts- session fi
           or path), across every known repo or the --dir given — more than one match is refused.
           --path names the worktree directly. A worktree a claude this tool did not start is
           running in (a Desktop pane) is refused, never killed; so is one whose .git link is gone.
-          Never --all, since each worktree wants judging first (\`sessions list\`).
+          One worktree per call and never --all, since each wants judging first (\`sessions list\`).
           Stop a session but keep its worktree? Use \`stop\`.
           The worktree is removed without --force, so git keeps one holding uncommitted or
           untracked work — and reap locks it again, so Claude Code's sweep cannot take it either.
@@ -174,20 +174,21 @@ reap      Removes a worktree and deletes its branch, killing its wts- session fi
           that head (or the head minus sessions.branchPrefix or a legacy claude/, its pushed name) already
           holds the work: its merged head is the branch tip, or the branch matches a freshly
           fetched origin/<default> over every path it touched. Then -D. A branch ending -review
-          always stays. A detached worktree has no branch to delete. -n names the session, the
-          worktree and the branch, and what each guard would say — judged against origin as last
-          fetched, since a dry run fetches nothing.
+          always stays. A detached worktree goes when some branch or tag holds its commit; one
+          nothing holds is kept, with the \`git branch\` command that saves it. -n names the session, the
+          worktree and the branch, and what each guard would say, and changes nothing but
+          git's record of origin/<default>, which it fetches to judge by.
   --delete-branch  delete the local branch even when it is unmerged; the output names its last
                    commit. Uncommitted work still keeps the worktree, and its branch with it, and
                    a -review branch still stays.
   --keep-branch    keep the branch even when it is merged
   --self           reap the wts- session this command runs in, from inside it. Every guard above is
                    checked first, while the session can still report: uncommitted work, another
-                   session in the worktree, or an unmerged branch with neither branch flag refuses
-                   with nothing killed. Then a short-lived tmux session (sessions-reaper-...) waits
-                   for the turn to end, checks again and reaps. Any new turn before that cancels
+                   session in the worktree, a detached commit nothing holds, or an unmerged branch
+                   with neither branch flag refuses with nothing killed. Then a short-lived tmux
+                   session (sessions-reaper-...) waits for the turn to end, checks again and reaps. Any new turn before that cancels
                    it, and it gives up after five minutes. The command itself keeps running until
-                   then, so run it as a background command: it dies with the session, and exits
+                   then, so the session runs it as a background command, never a person with \`!\`: it dies with the session, and exits
                    with NOT REAPED and the reason only when the reap did not happen. -n checks and
                    stops there. Takes no --label, --dir, --path or --force, and refuses in a
                    primary session. A self-reap that failed, was cancelled or timed out, or that

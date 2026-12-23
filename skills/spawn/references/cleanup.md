@@ -46,7 +46,7 @@ Match each candidate to one, and say which and why before touching anything:
 - **PR open** — `stop` the session, keep the worktree; the work is in review.
 - **A `-review` branch** — the worktree goes by the rules above, but the branch always stays local; `reap` keeps any branch ending in `-review` and says so.
 - **Commits not pushed anywhere** — `stop`, keep the worktree, and flag it.
-  This is the case where removing the worktree would lose real work, and git's refusal is a backstop, not the plan.
+  `reap` would keep the branch, or a detached worktree whose commit nothing holds, but that is a backstop, not the plan: git itself removes a clean worktree whatever its commits.
 - **Pushed, no PR, and the person is done with it** — `reap`.
   The session and worktree go; the branch is `KEPT` as unmerged, since a pushed copy may since have been deleted or rewritten.
   `reap -n` says whether it is on origin at the same commit; pass that on and ask once whether the local branch should go too, then add `--delete-branch` on a yes.
@@ -64,9 +64,9 @@ Match each candidate to one, and say which and why before touching anything:
 Report residue plainly.
 A worktree deliberately kept is not a failure of the cleanup, and `reap` reports what it declined to destroy as `KEPT`, with the reason.
 
-**The app's session list is a third layer, and for an archived session there is nothing left in it.** Archiving is what removes the entry; the process it leaves running is what `stop` and `reap` are for.
-So never tell the person to archive an entry for a session they archived; the report ends at what was removed and what was kept.
-Only a session stopped *without* being archived first leaves an entry nothing on disk can clear; say so once in that case.
+**The app's session list is a third layer, and it clears by itself.** Archiving a session removes its entry, and so does killing one that had registered, archived or not ([fact 13](environment-facts.md)).
+So never tell the person to archive an entry afterwards; the report ends at what was removed and what was kept.
+Only a session killed before it registered can leave an entry behind, which nothing on disk can clear ([fact 6](environment-facts.md)); say so once in that case.
 
 ## Blind spots to name, not paper over
 
