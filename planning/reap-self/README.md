@@ -1,0 +1,67 @@
+# Let a worktree session reap itself
+
+- **Status:** Planning
+
+## Summary
+
+`sessions reap --self` lets a finished `wts-` session remove its own worktree, branch and session.
+Today a person archives the finished session by hand, then asks a different session to run `reap` on it.
+With this, they tell the finished session to clean itself up, and that is the whole chore.
+
+## What we know
+
+- **Plain `reap` skips the session that runs it.** Its status is `busy` while its own command runs, and `killCheck` in `skills/spawn/scripts/lib/primary.ts` refuses that without `--force`.
+
+- **`--force` is not the way round it.** `reapWorktrees` kills the session before it removes the worktree, and the command is a descendant of the session it kills, so it may die in between.
+  That is inferred from the order and the process tree, not tested.
+
+- **`reap` kills first and judges the work second.** A session whose worktree is kept for uncommitted work is still killed, and one whose branch is kept still loses its worktree.
+  From another session that is fine, because the report survives; from inside, it would end the session with nobody told why.
+
+- **The app's entry probably clears.** Fact 6 in `skills/spawn/references/environment-facts.md` records two sessions reaped at status `waiting` that left the app's list cleanly.
+  Neither was `idle`, and neither had just finished a turn.
+
+- **Closing a session's pane in the desktop app is not archiving it.** It only hides the transcript: the session stays connected and listed in the sidebar, and a later message shows there as new activity.
+  So Remote Control is connected when the reap happens whether the pane is open or closed, and a failure reported by the session is seen either way.
+
+- **The tool has no way to send a message into a session today.** Typing into its pane could answer an open dialog.
+  A likelier route is a background command the session starts itself, which waits for the outcome and exits only on a failure, so its exit wakes the session to report it; a successful reap takes the command down with the session.
+
+## The shape
+
+1. **Find itself.** `--self` resolves to the `wts-` session whose pane the command runs under, and refuses in a primary session or outside one of this tool's sessions.
+   It takes no `--label`, `--dir`, `--path` or `--force`.
+2. **Check first, while the session can still report.** It runs `reap`'s guards and prints the result.
+   Uncommitted or untracked work, or another session in the worktree, stops it there with nothing killed.
+   An unmerged branch stops it too, until the person confirms.
+   `-n` prints the same and always stops there.
+3. **Hand off.** A short-lived tmux session, outside the one being reaped and with its working directory outside the worktree, takes over.
+4. **Wait, then reap.** It waits for the session to go idle, checks again, and runs the normal `reap` without `--force`.
+   Any new turn before the kill cancels it, and the session says so.
+   A turn queued before the first idle may never show as a status change, so status alone may not catch it; the transcript's records might.
+   It gives up after five minutes, and logs anything but a clean reap of merged work.
+
+## Phases
+
+- [ ] **Phase 1: Check what the app does** — on throwaway worktree sessions connected to Remote Control and left `idle` after finishing a turn, with the person watching the app:
+
+  - reaped from outside with the pane left open: what the pane shows, and whether the entry leaves the sidebar by itself, on desktop and mobile;
+  - the pane closed first, then reaped: whether the entry leaves the sidebar by itself;
+  - a background command left running: whether the session still reads `idle`, and whether the command exiting starts a turn that reports its output.
+
+  Record the results in `environment-facts.md`, and settle from them what the session's last message tells the person to do with the pane.
+  If the entry stays, stop and decide whether the rest is still worth building.
+- [ ] **Phase 2: Build `reap --self`** — the shape above, and the confirmed delete of an unmerged branch on plain `reap` too, with tests, `usage.ts` and the skill's docs.
+  Done when the fake-machine tests cover each refusal, the time limit and a cancelled wait, and a throwaway worktree session has reaped itself on a real machine with its worktree, branch and session gone.
+
+## Open questions
+
+No open questions remain.
+
+## Decisions
+
+- [0001 — An unmerged branch asks first, then goes too](decisions/0001-unmerged-branch-asks-first.md) — read when building the up-front checks or the flags.
+- [0002 — A new turn during the wait cancels the reap](decisions/0002-new-turn-cancels.md) — read when building the wait.
+- [0003 — The wait gives up after five minutes, and a failure comes back to the session](decisions/0003-five-minute-limit-and-failures-reported-back.md) — read when building the wait or how a failure is reported.
+- [0004 — Only an unusual self-reap is logged](decisions/0004-log-only-the-unusual.md) — read when building the log.
+- [0005 — The skill has a session offer the reap after a merge](decisions/0005-offer-after-a-merge.md) — read when editing the skill's docs.

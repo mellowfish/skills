@@ -8,7 +8,7 @@ A shipped entry moves to Done with a `(shipped YYYY-MM-DD)` stamp and gets trimm
 
 ## In progress
 
-Nothing yet.
+- **[Let a worktree session reap itself](reap-self/README.md)**: `sessions reap --self`, so a finished session can clean up its own worktree, branch and session.
 
 ## Up next
 
