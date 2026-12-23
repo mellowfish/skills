@@ -59,6 +59,16 @@ A fact may have moved on a later build; when one seems wrong, check it against t
     Verified on 2026-12-15 with probes over each case, after a hand-made worktree's `resume` died this way, and rechecked on 2.1.352 on 2026-12-18.
     In a folder not yet trusted, the trust prompt comes first, so the session waits there instead of exiting.
     So every launch that would pass `--continue` first checks the account's `projects/<slugified-cwd>`, and starts fresh where there is nothing to pick up.
+13. **Killing a session that has registered clears it from the app by itself, whatever it was doing.**
+    Three worktree sessions connected to Remote Control were reaped seconds apart on 2.1.357 on 2026-12-23, each after finishing a turn: one with its pane open in the desktop app, one with its pane closed, and one still reading `busy` over a background command.
+    All three left the desktop sidebar and the mobile list with nothing archived by hand, and the open pane showed its session as archived.
+14. **A running background command keeps a session `busy` after its turn ends, dies with the session, and wakes it by exiting.**
+    `claude agents --json` reads `busy` for as long as the command runs, so status cannot say that a turn is over; the transcript can.
+    A turn's last reply has `stop_reason` `end_turn`, and a `system`/`turn_duration` record follows it: all 273 such records in the 60 newest transcripts on the machine checked came right after an `end_turn`.
+    When the command exits, a `queue-operation` `enqueue` record lands and a new turn starts, in which the session reads the output.
+    A background command takes seconds to start, and a short turn is over by then, so anything it looks for in its own turn has to be read from the tool call that launched it, not from the transcript's end at that moment.
+    Killing the session's tmux session took a command still running with it.
+    Checked on 2.1.357 on 2026-12-23; `reap --self` rests on all of it.
 
 A related trap when inspecting leftovers by hand: because the worktree lives *inside* the main repo, git run in a leftover directory whose `.git` link is gone answers for the main checkout, so `git status` there reports the main repo's files.
 A leftover directory tells you nothing about the branch it held — read `git worktree list`.

@@ -27,6 +27,10 @@ export interface Config {
    * a folder's session.
    */
   rosterFile: string;
+  /** Where a session reaping itself and the process doing it leave each other word (`self-reap.ts`). */
+  selfReapDir: string;
+  /** A line for each self-reap that was anything but a clean one of merged work. */
+  selfReapLog: string;
   /**
    * How long a pass waits after its launches before checking each session is still up. A session
    * that cannot start — no conversation for --continue, a bad flag — exits within a couple of
@@ -46,6 +50,9 @@ const LAUNCHER = path.join(import.meta.dirname, "..", "sessions");
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): Config {
   const conf = path.join(home, ".config", "sessions");
+  const rosterFile =
+    env.SESSIONS_ROSTER || path.join(home, ".local", "state", "sessions", "roster.jsonl");
+  const state = path.dirname(rosterFile);
   return {
     home,
     env,
@@ -54,8 +61,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, home = os.homed
     accountsFile: path.join(conf, "accounts"),
     worktreeCreatedHook: path.join(conf, "hooks", "worktree-created"),
     launcher: LAUNCHER,
-    rosterFile:
-      env.SESSIONS_ROSTER || path.join(home, ".local", "state", "sessions", "roster.jsonl"),
+    rosterFile,
+    selfReapDir: path.join(state, "self-reap"),
+    selfReapLog: path.join(state, "self-reap.log"),
     settleMs: settleMs(env.SESSIONS_SETTLE_MS),
   };
 }

@@ -916,6 +916,7 @@ describe("list", () => {
       branches: new Set(["main"]),
       tips: new Map(),
       merged: new Set(),
+      remoteTips: new Map(),
       onOrigin: new Set(),
       changed: new Map(),
       landed: new Set(),

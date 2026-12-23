@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { loadAccounts } from "../lib/accounts.ts";
+import { type Accounts, loadAccounts } from "../lib/accounts.ts";
 import {
   hasConversation,
   installedVersion,
@@ -11,6 +11,8 @@ import {
   sessionCleared,
   sessionVersion,
   transcriptOf,
+  turnMark,
+  turnSince,
 } from "../lib/harness/claude-code.ts";
 import { Registry, statusDetail, versionCol } from "../lib/registry.ts";
 import { cfgFor, fakeExec, jsonl, tempHome, write } from "./helpers.ts";
@@ -376,5 +378,66 @@ describe("versions", () => {
     expect(versionCol("2.1.300", "2.1.300")).toBe("2.1.300");
     expect(versionCol("2.1.299", "2.1.300")).toBe("2.1.299*");
     expect(versionCol("2.1.299", "-")).toBe("2.1.299");
+  });
+});
+
+describe("turnSince", () => {
+  const over = { type: "assistant", message: { stop_reason: "end_turn", content: [] } };
+  const calling = { type: "assistant", message: { stop_reason: "tool_use", content: [] } };
+  const result = { type: "user", message: { content: [{ type: "tool_result", content: "ok" }] } };
+  /** The state after `recs` land on a transcript marked while its turn was running. */
+  function after(...recs: object[]) {
+    const home = tempHome();
+    const accts = { implicit: true, list: [{ name: "", dir: home }] } as unknown as Accounts;
+    const f = write(path.join(home, "projects", "p", "id.jsonl"), jsonl({ type: "user" }, over));
+    const mark = turnMark(accts, "id", ["reap", "--self"])!;
+    if (recs.length) fs.appendFileSync(f, jsonl(...recs));
+    return turnSince(accts, "id", mark);
+  }
+
+  it("is running until a reply ends the turn, whatever came before the mark", () => {
+    expect(after()).toBe("running");
+    expect(after(result, calling)).toBe("running");
+    expect(after(result, over)).toBe("ended");
+    expect(after(result, over, { type: "system", subtype: "turn_duration" })).toBe("ended");
+  });
+
+  it("is running again when a hook sends the session back to work", () => {
+    expect(after(over, calling)).toBe("running");
+    expect(after(over, calling, result)).toBe("running");
+  });
+
+  it("is a new turn on anything queued or prompted, a slash command included", () => {
+    expect(after({ type: "queue-operation", operation: "enqueue" })).toBe("new-turn");
+    expect(after(over, { type: "user", message: { content: "hi" } })).toBe("new-turn");
+    const slash = { type: "user", message: { content: "<command-name>/x</command-name>" } };
+    expect(after(over, slash)).toBe("new-turn");
+  });
+
+  it("marks the newest call that ran the command, not the end of the file", () => {
+    const home = tempHome();
+    const accts = { implicit: true, list: [{ name: "", dir: home }] } as unknown as Accounts;
+    const call = (command: string) => ({
+      type: "assistant",
+      message: { stop_reason: "tool_use", content: [{ type: "tool_use", input: { command } }] },
+    });
+    const before = jsonl(call("sessions reap --self -n"), over, call("sessions reap --self — é"));
+    const f = path.join(home, "projects", "p", "id.jsonl");
+    write(f, before + jsonl(result, over));
+    const mark = turnMark(accts, "id", ["reap", "--self"])!;
+    expect(mark).toBe(Buffer.byteLength(before));
+    expect(turnSince(accts, "id", mark)).toBe("ended");
+  });
+
+  it("ignores meta notes and subagent records", () => {
+    const meta = { type: "user", isMeta: true, message: { content: "a skill's text" } };
+    const side = { type: "user", isSidechain: true, message: { content: "a subagent's brief" } };
+    expect(after(meta, over, side)).toBe("ended");
+  });
+
+  it("is a new turn when the transcript is gone, and has no mark to give", () => {
+    const accts = { implicit: true, list: [{ name: "", dir: tempHome() }] } as unknown as Accounts;
+    expect(turnMark(accts, "id", ["reap"])).toBeUndefined();
+    expect(turnSince(accts, "id", 0)).toBe("new-turn");
   });
 });

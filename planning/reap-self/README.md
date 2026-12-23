@@ -1,6 +1,6 @@
 # Let a worktree session reap itself
 
-- **Status:** Planning
+- **Status:** Built, awaiting review
 
 ## Summary
 
@@ -43,7 +43,7 @@ With this, they tell the finished session to clean itself up, and that is the wh
 
 ## Phases
 
-- [ ] **Phase 1: Check what the app does** — on throwaway worktree sessions connected to Remote Control and left `idle` after finishing a turn, with the person watching the app:
+- [x] **Phase 1: Check what the app does** — on throwaway worktree sessions connected to Remote Control and left `idle` after finishing a turn, with the person watching the app:
 
   - reaped from outside with the pane left open: what the pane shows, and whether the entry leaves the sidebar by itself, on desktop and mobile;
   - the pane closed first, then reaped: whether the entry leaves the sidebar by itself;
@@ -51,8 +51,16 @@ With this, they tell the finished session to clean itself up, and that is the wh
 
   Record the results in `environment-facts.md`, and settle from them what the session's last message tells the person to do with the pane.
   If the entry stays, stop and decide whether the rest is still worth building.
-- [ ] **Phase 2: Build `reap --self`** — the shape above, and the confirmed delete of an unmerged branch on plain `reap` too, with tests, `usage.ts` and the skill's docs.
+
+  Every entry left by itself, on desktop and mobile, and an open pane shows the session as archived, so the last message asks nothing of the person.
+  A background command does wake the session by exiting, but keeps it `busy` until then, so the wait reads the transcript instead of the status.
+  Recorded as facts 13 and 14.
+- [x] **Phase 2: Build `reap --self`** — the shape above, and the confirmed delete of an unmerged branch on plain `reap` too, with tests, `usage.ts` and the skill's docs.
   Done when the fake-machine tests cover each refusal, the time limit and a cancelled wait, and a throwaway worktree session has reaped itself on a real machine with its worktree, branch and session gone.
+
+  Three throwaway sessions reaped themselves on 2.1.357: merged work, an unmerged branch with `--delete-branch`, and one with `--keep-branch`.
+  A message sent mid-wait cancelled a reap, and the session said so.
+  The first trial found that a short turn ends before the command is running, so the wait is measured from the tool call that launched it.
 
 ## Open questions
 

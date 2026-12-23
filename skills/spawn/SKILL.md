@@ -1,6 +1,6 @@
 ---
 name: spawn
-description: Run durable Claude Code sessions in tmux, reachable by Remote Control, with the `sessions` CLI — one per project folder (`ps-<name>`), or one per git worktree (`wts-<label>`) for a task split off to run on its own. Use when the user wants to spin off a task ("kick off X in a worktree", "split that off as its own session I can pick up from my phone"); to start, stop, rename or list sessions for project folders ("start a session in api-gateway", "what sessions are running"); to bring sessions back after a reboot or move a cleared Desktop pane into tmux; to roll sessions onto a new CLI build ("restart everything after this update"); to clean up archived sessions and their worktrees, judging each one's work first ("what's safe to reap?"); or to set the tool up for the first time.
+description: Run durable Claude Code sessions in tmux, reachable by Remote Control, with the `sessions` CLI — one per project folder (`ps-<name>`), or one per git worktree (`wts-<label>`) for a task split off to run on its own. Use when the user wants to spin off a task ("kick off X in a worktree", "split that off as its own session I can pick up from my phone"); to start, stop, rename or list sessions for project folders ("start a session in api-gateway", "what sessions are running"); to bring sessions back after a reboot or move a cleared Desktop pane into tmux; to roll sessions onto a new CLI build ("restart everything after this update"); to clean up archived sessions and their worktrees, judging each one's work first ("what's safe to reap?"), or have a finished worktree session remove itself ("we're done, reap yourself", "the PR merged"); or to set the tool up for the first time.
 ---
 
 # spawn
@@ -178,7 +178,29 @@ Pass `--force` only when the person has said to kill that session anyway.
 - **`reap`** removes a worktree and deletes its branch, killing its session first, each only as far as its guard allows; what a guard keeps is reported as `KEPT` with the reason.
   Uncommitted or untracked work keeps the worktree, apart from the brief `start` copied in.
   It takes explicit names and never `--all`, because each worktree's work needs judging first.
+  An unmerged branch is kept unless `--delete-branch` is passed, which needs the person's yes: tell them it is unmerged and where it exists, which `-n` prints, and ask once.
   Run it with `-n` first.
+
+### A worktree session reaping itself
+
+Asked to clean itself up ("we're done here, reap yourself"), a `wts-` session does it alone, with no archiving and no second session.
+When a worktree session learns that its pull request merged, it offers this, once, and goes ahead only on a yes.
+
+1. Run `sessions reap --self -n`.
+   Uncommitted work is refused by path: settle it with the person, then start again.
+   An unmerged branch is refused too: tell the person it is not merged and where it exists, both from the output, and ask once whether to delete the local branch.
+   Their answer is a flag on the next step: `--delete-branch` or `--keep-branch`; a "no" to the whole thing ends it here.
+2. Finish or stop any other background work, since one ending cancels the reap and one still running dies with the session.
+3. Run `sessions reap --self`, with the flag if there is one, **as a background command**, as the last tool call of the turn.
+   In the foreground it holds its own turn open, and the reap waits for the turn to end.
+4. End the turn at once, saying that the session is about to go: its entry leaves the app's list by itself, and an open pane shows it as archived.
+   **Done when** the turn is over; there is nothing to check afterwards.
+
+If the command exits, the reap was refused or did not happen, and its output says why: `SKIP` or `NOT REAPED`.
+Tell the person, and run it again only if they ask again.
+Any message from them before the session goes cancels it.
+
+### Cleaning up other sessions
 
 Asked to clean up archived sessions, or what is safe to reap, read [`references/cleanup.md`](references/cleanup.md) first — the survey, the disposition per worktree, and the blind spots to name.
 

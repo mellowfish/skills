@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { run } from "../lib/cli.ts";
+import { type Deps, run } from "../lib/cli.ts";
 import type { Config } from "../lib/config.ts";
 import {
   type Call,
@@ -41,6 +41,8 @@ export interface GitRepo {
   head?: string;
   /** Branches on origin (`refs/remotes/origin/<b>`), for `start --checkout`. */
   remotes?: Set<string>;
+  /** What `ls-remote` answers: each branch on origin now, and its commit. */
+  remoteTips: Map<string, string>;
   /** Branches whose every commit is already on origin/main (`merge-base --is-ancestor` against it passes). */
   onOrigin: Set<string>;
   /** Paths each branch touched since its merge base with origin/main. */
@@ -260,6 +262,11 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
       if (a === "check-ref-format") return /[\s~^:?*[\\]|\.\./.test(args.at(-1)!) ? undefined : "";
       if (a === "symbolic-ref")
         return args.at(-1) === "HEAD" ? `${repo?.head ?? "main"}\n` : "origin/main\n";
+      if (a === "ls-remote") {
+        if (fail.fetch) return { code: 128, stdout: "", stderr: "could not read from remote" };
+        const oid = repo?.remoteTips.get(args.at(-1)!.replace("refs/heads/", ""));
+        return oid ? `${oid}\t${args.at(-1)}\n` : "";
+      }
       if (a === "fetch") return fail.fetch ? undefined : "";
       if (a === "show-ref") {
         const ref = args.at(-1)!;
@@ -321,6 +328,7 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
       branches: new Set(["main"]),
       tips: new Map(),
       merged: new Set(),
+      remoteTips: new Map(),
       onOrigin: new Set(),
       changed: new Map(),
       landed: new Set(),
@@ -385,10 +393,10 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
     err: (s: string) => void (io.stderr += s),
   };
   const clock = { now: new Date(2026, 10, 20, 9, 5, 7) };
-  const sessions = (argv: string[], cwd = root) => {
+  const sessions = (argv: string[], cwd = root, deps: Deps = {}) => {
     io.stdout = "";
     io.stderr = "";
-    return run(argv, io, { exec, cfg, cwd, now: () => clock.now });
+    return run(argv, io, { exec, cfg, cwd, now: () => clock.now, ...deps });
   };
   const calls = (cmd: string, verb?: string) =>
     exec.calls.filter((c) => c.cmd === cmd && (!verb || c.args.includes(verb)));
@@ -403,7 +411,7 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
       .map((c) => (c.args[0] === "-C" ? c.args.slice(2) : c.args))
       .filter((a) => {
         const v = a.join(" ");
-        return !/^(worktree list|rev-parse|for-each-ref|config --get|symbolic-ref|check-ref-format|show-ref|cat-file|status|merge-base|diff)/.test(
+        return !/^(worktree list|rev-parse|for-each-ref|config --get|symbolic-ref|check-ref-format|show-ref|cat-file|status|merge-base|diff|ls-remote)/.test(
           v
         );
       })

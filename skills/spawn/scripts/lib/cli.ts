@@ -29,11 +29,12 @@ import {
   startTargets,
   stopTargets,
 } from "./primary.ts";
-import { reapTargets, reapWorktrees, refuseReapAll } from "./reap.ts";
+import { type BranchChoice, reapTargets, reapWorktrees, refuseReapAll } from "./reap.ts";
 import { Registry } from "./registry.ts";
-import { VERBS as PASS, type Planned, info } from "./report.ts";
+import { VERBS as PASS, type Planned, info, pause } from "./report.ts";
 import { addRoot, readRoots, removeRoot } from "./roots.ts";
 import { rosterSync } from "./roster.ts";
+import { type Clock, REAPER_VERB, reapSelf, selfReaper } from "./self-reap.ts";
 import { setup } from "./setup.ts";
 import { USAGE } from "./usage.ts";
 import {
@@ -111,7 +112,17 @@ const SPECS: Record<string, Spec> = {
     force: BOOL,
     "dry-run": DRY,
   },
-  reap: { all: BOOL, dir: DIR, label: DIR, path: DIR, force: BOOL, "dry-run": DRY },
+  reap: {
+    all: BOOL,
+    self: BOOL,
+    dir: DIR,
+    label: DIR,
+    path: DIR,
+    "delete-branch": BOOL,
+    "keep-branch": BOOL,
+    force: BOOL,
+    "dry-run": DRY,
+  },
   restart: {
     all: BOOL,
     dir: DIR,
@@ -152,6 +163,10 @@ export interface Deps {
   now?: () => Date;
   /** The Node version `setup` judges, when not this process's. */
   nodeVersion?: string;
+  /** The process `reap --self` finds its session from, when not this one. */
+  pid?: string;
+  /** Blocks for a while, for the waits of `reap --self`. */
+  sleep?: (ms: number) => void;
 }
 
 /** Read the machine once: accounts, the registry, and the roster refreshed from what is live. */
@@ -169,6 +184,11 @@ function context(io: Io, exec: Exec, cfg: Config): Ctx {
   rosterSync(exec, cfg, accts, reg);
   return { exec, cfg, accts, reg, io };
 }
+
+const clockOf = (deps: Deps): Clock => ({
+  now: () => (deps.now?.() ?? new Date()).getTime(),
+  sleep: deps.sleep ?? pause,
+});
 
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);
 const list = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
@@ -292,6 +312,11 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
       io.out(USAGE);
       return 0;
     }
+    if (verb === REAPER_VERB) {
+      const exec = deps.exec ?? realExec;
+      const cfg = deps.cfg ?? loadConfig();
+      return selfReaper(rest[0] ?? "", (own) => context(own, exec, cfg), clockOf(deps));
+    }
     if (!VERBS.includes(verb))
       throw new SessionsError(`unknown verb '${verb}' — it takes: ${VERBS.join(", ")}`);
     if ((verb === "restart" || verb === "resume") && own.includes("--continue"))
@@ -313,9 +338,16 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
       );
     if (verb === "reap") {
       if (f.all) refuseReapAll();
-      if (!list(f.label).length && !list(f.path).length)
+      if (f["delete-branch"] && f["keep-branch"])
+        throw new SessionsError("reap: --delete-branch and --keep-branch together — pass one");
+      const named = [f.dir, f.label, f.path].some((v) => list(v).length > 0);
+      if (f.self && (named || f.force))
         throw new SessionsError(
-          "reap: name at least one --label (a session or worktree, without the wts- prefix) or --path (see `sessions list`)"
+          "reap: --self is the session running the command, so it takes no --label, --dir, --path or --force"
+        );
+      if (!f.self && !list(f.label).length && !list(f.path).length)
+        throw new SessionsError(
+          "reap: name at least one --label (a session or worktree, without the wts- prefix) or --path (see `sessions list`), or pass --self from inside one"
         );
       if (list(f.label).length && list(f.path).length)
         throw new SessionsError("reap: --label and --path together — name each worktree one way");
@@ -487,12 +519,24 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
         return runVerb(ctx, PASS.stop, plans, { dry, ordered: sel.all, kind: sel.kind });
       }
       case "reap": {
+        const branch: BranchChoice | undefined = f["delete-branch"]
+          ? "delete"
+          : f["keep-branch"]
+            ? "keep"
+            : undefined;
+        if (f.self)
+          return reapSelf(ctx, {
+            dry,
+            choice: branch,
+            pid: deps.pid ?? String(process.pid),
+            clock: clockOf(deps),
+          });
         const targets = reapTargets(
           ctx,
           { labels: list(f.label), repos: list(f.dir), paths: list(f.path) },
           cwd
         );
-        return reapWorktrees(ctx, targets, { force: f.force === true, dry }) ? 0 : 1;
+        return reapWorktrees(ctx, targets, { force: f.force === true, dry, branch }) ? 0 : 1;
       }
       case "rename": {
         if (words.length !== 2)

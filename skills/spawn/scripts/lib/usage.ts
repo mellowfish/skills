@@ -18,6 +18,8 @@ Usage: sessions <verb> [--flag value ...] [-- <extra claude args>]
   restart  --all [--kind primary|worktree] | --dir <folder> ... | --label <label> ...
   stop     --all [--kind primary|worktree] | --dir <folder> ... | --label <label> ...
   reap     --label <label> ... [--dir <folder>] | --path <dir> ... [--force] [-n]   worktree, branch, session
+  reap     --self [-n]                                                  the worktree session running it
+           either form: [--delete-branch | --keep-branch]
   rename   <session> <new name> [-n]                                    a primary session's tmux name, live
   roots    add <name> <path> [--depth N] [--label <text>] [-n] | remove <name> [-n] | list
   setup    [--root <name>=<path> ...] [--link <dir>] [-n]               report what is missing; fix it
@@ -175,6 +177,22 @@ reap      Removes a worktree and deletes its branch, killing its wts- session fi
           always stays. A detached worktree has no branch to delete. -n names the session, the
           worktree and the branch, and what each guard would say — judged against origin as last
           fetched, since a dry run fetches nothing.
+  --delete-branch  delete the local branch even when it is unmerged; the output names its last
+                   commit. Uncommitted work still keeps the worktree, and its branch with it, and
+                   a -review branch still stays.
+  --keep-branch    keep the branch even when it is merged
+  --self           reap the wts- session this command runs in, from inside it. Every guard above is
+                   checked first, while the session can still report: uncommitted work, another
+                   session in the worktree, or an unmerged branch with neither branch flag refuses
+                   with nothing killed. Then a short-lived tmux session (sessions-reaper-...) waits
+                   for the turn to end, checks again and reaps. Any new turn before that cancels
+                   it, and it gives up after five minutes. The command itself keeps running until
+                   then, so run it as a background command: it dies with the session, and exits
+                   with NOT REAPED and the reason only when the reap did not happen. -n checks and
+                   stops there. Takes no --label, --dir, --path or --force, and refuses in a
+                   primary session. A self-reap that failed, was cancelled or timed out, or that
+                   went ahead on an unmerged branch, leaves a line in self-reap.log beside the
+                   roster.
 
 LISTING
 list      One table over both kinds, grouped by folder: the folder's primary row, then each linked

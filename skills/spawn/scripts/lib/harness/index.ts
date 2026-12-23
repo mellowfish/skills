@@ -39,6 +39,12 @@ export interface PrepCtx {
   io: { out(s: string): void; err(s: string): void };
 }
 
+/**
+ * What a session's turn has done since a mark: still going, over, or followed by another turn (or a
+ * message waiting to start one).
+ */
+export type TurnState = "running" | "ended" | "new-turn";
+
 export interface Harness {
   /** What a person calls the running process, for messages: "claude is running in it". */
   readonly name: string;
@@ -94,6 +100,16 @@ export interface Harness {
 
   /** Whether the session was cleared and has had no prompt since. */
   cleared(accts: Accounts, reg: Registry, pid: string | undefined): boolean;
+  /**
+   * The point in the session's record of its conversation where it ran a command holding every one of
+   * `words`, for `turnSince`; undefined when there is no record to read.
+   */
+  turnMark(accts: Accounts, sessionId: string, words: string[]): number | undefined;
+  /**
+   * What the turn running at `mark` has done since. Read from the conversation rather than from the
+   * session's status, which may go on reading busy after a turn while a background command runs.
+   */
+  turnSince(accts: Accounts, sessionId: string, mark: number): TurnState;
   /** Remote-access state of a live pid; `tmuxSession` when it is a pane of ours. */
   remote(
     exec: Exec,
