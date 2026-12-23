@@ -68,6 +68,7 @@ Finding 4 is here on the cost of changing it later: once the flag has shipped, n
   Recommend both, since the first still implies that only archiving removes an entry.
 - **[Q1](#q1-should-the-calibration-except-a-branch-deletion-the-person-confirmed)** — whether the calibration says a confirmed deletion is not the High case.
   Recommend yes, in one clause.
+- **[Q3](#q3-should-reap-take-only-one-worktree-per-call)** — whether `reap` stops taking several names; raised during burn-down.
 
 **Then edit:** the shared detached check in `reap.ts` first, then `check` in `self-reap.ts`, then the flag refusal in `cli.ts`, then the help, `SKILL.md` and `cleanup.md` once for all three.
 
@@ -136,7 +137,8 @@ Each sits in a wave's Decide half beside the findings it bears on, or in its own
 
 ### Q1. Should the calibration except a branch deletion the person confirmed?
 
-- **Status:** Open
+- **Status:** Answered
+- **Resolution:** yes, narrowly, in [review-calibration.md](../../../.ai/review-calibration.md): only an unmerged branch the person was told about and agreed to delete is excepted, and commits lost any other way stay High.
 - **Bears on:** [finding 1](#1-a-detached-worktree-is-reaped-with-no-question-losing-commits-no-ref-holds), [finding 4](#4-one-branch-deletion-flag-applies-to-every-worktree-named-in-the-call)
 
 `.ai/review-calibration.md` rates "a branch deleted while no ref still holds its commits" High with no exception.
@@ -145,13 +147,26 @@ If the calibration stays as it is, a later review may file the agreed behaviour 
 
 ### Q2. Should the plan record that the reaper passes force?
 
-- **Status:** Open
+- **Status:** Answered
+- **Resolution:** yes: the plan README's "The shape", step 4, now says the reaper passes `--force` and why.
 - **Bears on:** the plan README's "The shape", step 4
 
 The plan says the reaper "runs the normal `reap` without `--force`".
 `selfReaper` calls `reapWorktrees` with `force: true`, and its comment explains why: the waiting command keeps the session `busy`, so the busy check would always refuse.
 The checks that `force` skips are otherwise covered, since `check` tests registration itself and the transcript says whether the turn is over.
 The review could not tell whether the change was agreed; if it was, only the plan's wording is out of date.
+
+### Q3. Should reap take only one worktree per call?
+
+- **Status:** Answered
+- **Resolution:** yes: `reap` refuses more than one `--label` or `--path`, and `reapTarget` and `reapWorktree` in [reap.ts](../../../skills/spawn/scripts/lib/reap.ts) take one target.
+  The reason is in [MAINTAINING.md](../../../skills/spawn/MAINTAINING.md), and the help and skill text say so.
+- **Bears on:** [finding 4](#4-one-branch-deletion-flag-applies-to-every-worktree-named-in-the-call)
+
+Raised during burn-down.
+`--label` and `--path` repeat on `reap`, though its help and `cleanup.md` both say each worktree is judged on its own.
+With `--self` taking the routine case, the need to name several at once is mostly gone.
+Refusing more than one would make finding 4's flag check unnecessary.
 
 ---
 
@@ -160,7 +175,12 @@ The review could not tell whether the change was agreed; if it was, only the pla
 - **Severity:** High
 - **Effort:** Medium
 - **Decision:** refuse a detached HEAD that no ref contains, or make it a question answered by a flag as an unmerged branch is; and whether plain `reap` gets the same guard
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** `detachedHead` in [reap.ts](../../../skills/spawn/scripts/lib/reap.ts) asks git whether a branch, tag or remote-tracking ref holds the commit, and both forms use it.
+  When none does, `--self` refuses before anything is killed, and plain `reap` keeps the worktree and locks it again; each prints the `git branch` command that saves the commit.
+  An unreadable branch stops the reap the same way.
+  `Check` has its own detached case carrying the commit, which the last check compares again.
+  The help, `SKILL.md` and `cleanup.md` state the rule; tests cover a held, an unheld and a moved commit.
 - **Where:** [self-reap.ts](../../../skills/spawn/scripts/lib/self-reap.ts) — `check` (line 112), `selfReaper` (line 259); [reap.ts](../../../skills/spawn/scripts/lib/reap.ts) — the header's list of guards (lines 12-21), `noBranch` (line 192), `removeWorktree` (lines 333 and 359), `reapWorktrees` (line 504, a worktree with no session); [usage.ts](../../../skills/spawn/scripts/lib/usage.ts) — "A detached worktree has no branch to delete" (line 177), `--self` (lines 184-195); [SKILL.md](../../../skills/spawn/SKILL.md) — "A worktree session reaping itself", step 1; [cleanup.md](../../../skills/spawn/references/cleanup.md) — "git's refusal is a backstop" (line 49); [reap.test.ts](../../../skills/spawn/scripts/test/reap.test.ts) — "of a detached worktree is not looked for" (line 240)
 
 `check` returns `{ main, br: "", tip: "" }` as soon as `noBranch(br)` holds, before any merged check.
@@ -189,7 +209,11 @@ Cover a contained and an uncontained HEAD on the fake machine; the existing `rea
 - **Severity:** Medium
 - **Effort:** Small
 - **Decision:** reset `ended` on the hook's feedback record only, or also wait for `turn_duration` after an `end_turn`; first confirm it from the transcripts of a session whose Stop hook blocks once and of one whose Stop hook runs for more than three seconds, reading the records between the `end_turn` and the next assistant record
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** `turnSince` in [claude-code.ts](../../../skills/spawn/scripts/lib/harness/claude-code.ts) now counts a turn as over only at its `turn_duration` record, never at the reply's `end_turn`.
+  A throwaway session on 2.1.357 with a Stop hook that took 8 seconds and blocked once confirmed the shape: the feedback is an `isMeta` `user` record, and `turn_duration` came only after the last hook.
+  In 400 recent transcripts, 1,376 of 1,377 finished terminal turns had one; without one the reap times out.
+  Recorded in fact 14, with a unit case per step.
 - **Where:** [claude-code.ts](../../../skills/spawn/scripts/lib/harness/claude-code.ts) — `turnSince` (lines 561-567) and its comment (lines 544-550); [self-reap.ts](../../../skills/spawn/scripts/lib/self-reap.ts) — `QUIET_MS` (line 48), `selfReaper` (lines 240-245 and 261); [claude-code.test.ts](../../../skills/spawn/scripts/test/claude-code.test.ts) — "is running again when a hook sends the session back to work" (line 405); [environment-facts.md](../../../skills/spawn/references/environment-facts.md) — fact 14 (line 67)
 
 `turnSince` reads a turn as ended on `end_turn` alone, and `if (!r.isMeta) ended = false` leaves it ended across a meta record.
@@ -212,7 +236,10 @@ The still-running hook needs `turn_duration`, which fact 14 says follows an `end
 - **Severity:** Medium
 - **Effort:** Extra-small
 - **Decision:** treat any `queue-operation` after the mark as a new turn, or only the ones that take a message off the queue; first confirm it from the transcript of a message sent while the session is generating a tool call, reading the records after that call's result
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** any `queue-operation` after the mark is a new turn, and so is a `queued_command` attachment.
+  Real transcripts confirmed mid-turn delivery and showed the attachment can be the only trace after the mark, because the `remove` may come before the tool call; the write-up's fix alone would have missed that.
+  Recorded in fact 14, with unit cases.
 - **Where:** [claude-code.ts](../../../skills/spawn/scripts/lib/harness/claude-code.ts) — `turnSince` (line 560) and its comment (lines 545-550), `turnMark` (line 521); the promise is repeated in [SKILL.md](../../../skills/spawn/SKILL.md) — "Any message from them before the session goes cancels it" (line 201), [usage.ts](../../../skills/spawn/scripts/lib/usage.ts) — `--self` (lines 188-189), [self-reap.ts](../../../skills/spawn/scripts/lib/self-reap.ts) — the header (line 13) and the hand-off message (line 184), [MAINTAINING.md](../../../skills/spawn/MAINTAINING.md) — "Any new turn cancels a self-reap" (line 96)
 
 The mark sits just past the tool call that launched the command, so a message queued while that call was being generated is recorded before the mark and never read.
@@ -234,7 +261,8 @@ That errs towards cancelling, which is the rule the function's comment already s
 - **Severity:** Medium
 - **Effort:** Small
 - **Decision:** refuse `--delete-branch` with more than one `--label` or `--path`, or document that it covers every name in the call
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** [cli.ts](../../../skills/spawn/scripts/lib/cli.ts) refuses more than one `--label` or `--path` on `reap` whatever the flags, with a test, so one yes cannot reach a second branch; see [Q3](#q3-should-reap-take-only-one-worktree-per-call).
 - **Where:** [cli.ts](../../../skills/spawn/scripts/lib/cli.ts) — `case "reap"` (lines 522-539) and the reap flag checks (lines 339-354); [usage.ts](../../../skills/spawn/scripts/lib/usage.ts) — lines 20-22 and `--delete-branch` (lines 180-182); [SKILL.md](../../../skills/spawn/SKILL.md) — the `reap` bullet (line 181); [cleanup.md](../../../skills/spawn/references/cleanup.md) — dispositions (lines 50-54)
 
 `--label` and `--path` repeat, and `cli.ts` passes one branch choice to `reapWorktrees` for all of them.
@@ -255,7 +283,8 @@ A line of documentation leaves it possible.
 - **Severity:** Medium
 - **Effort:** Extra-small
 - **Decision:** correct both lines of the paragraph, so that killing a registered session is also said to clear its entry (fact 13), or only line 69, limiting it to a session killed before it registered (fact 6)
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** both lines of the paragraph in [cleanup.md](../../../skills/spawn/references/cleanup.md) corrected, pointing at facts 13 and 6.
 - **Where:** [cleanup.md](../../../skills/spawn/references/cleanup.md) — "The app's session list is a third layer" (lines 67 and 69)
 
 Line 69 reads "Only a session stopped *without* being archived first leaves an entry nothing on disk can clear; say so once in that case."
@@ -272,7 +301,8 @@ Two contradicting instructions with a recoverable result are Medium under the ca
 - **Severity:** Medium
 - **Effort:** Small
 - **Decision:** None needed — add one fake-machine case that queues a message while the reaper's last check runs, and expect a cancellation with nothing killed
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** a case in [self-reap.test.ts](../../../skills/spawn/scripts/test/self-reap.test.ts) queues a message as the reaper's own `git fetch` runs; it fails when the second look at the transcript is removed.
 - **Where:** [self-reap.test.ts](../../../skills/spawn/scripts/test/self-reap.test.ts) — `reap` in `setup` (line 45), "comes back to the session" (line 256); the behaviour is in [self-reap.ts](../../../skills/spawn/scripts/lib/self-reap.ts) — `selfReaper` (line 261)
 
 Decision 0002 says any new turn between the hand-off and the kill cancels.
@@ -290,7 +320,10 @@ The branch has to be merged on origin rather than in the main checkout's HEAD, s
 - **Severity:** Low
 - **Effort:** Small
 - **Decision:** return undefined from `turnMark` when no call matches and have `reapSelf` refuse, accepting that an earlier dry run still matches, or also leave `-n` calls out of the match
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** `turnMark` answers undefined when no call matches, and `reapSelf` refuses, telling the person to ask the session instead.
+  What counts as the call is now `runsSelfReap` in [self-reap.ts](../../../skills/spawn/scripts/lib/self-reap.ts), which reads the shell command alone and leaves dry runs out, so a typed command after the skill's own `-n` is refused too.
+  `-n` itself no longer needs a mark.
 - **Where:** [claude-code.ts](../../../skills/spawn/scripts/lib/harness/claude-code.ts) — `turnMark` (line 524, and its comment at lines 509-510), `ran` (line 527); [self-reap.ts](../../../skills/spawn/scripts/lib/self-reap.ts) — `reapSelf` (lines 140-151, with the refusal text at line 148); [index.ts](../../../skills/spawn/scripts/lib/harness/index.ts) — `turnMark`'s comment (lines 103-106); [claude-code.test.ts](../../../skills/spawn/scripts/test/claude-code.test.ts) — the `after` helper (line 393)
 
 A person who types `!sessions reap --self` in the session runs the command with no assistant tool call behind it.
@@ -311,7 +344,9 @@ The `after` helper relies on the fallback and needs a matching call in its fixtu
 - **Severity:** Low
 - **Effort:** Extra-small
 - **Decision:** look for the result once more when the job file is gone, or read the job before the result; either way correct the comment above the check
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** the result file is gone: the reaper writes why it gave up into the job file, in one atomic write, so in [self-reap.ts](../../../skills/spawn/scripts/lib/self-reap.ts) a missing job can only mean the session was killed.
+  The command also asks whether the reaper is running before it reads the job, so what it then reads is the reaper's last word.
 - **Where:** [self-reap.ts](../../../skills/spawn/scripts/lib/self-reap.ts) — `reapSelf` (lines 188-195, with the comment at line 194), `giveUp` (lines 228-233)
 
 The loop looks for the result file, then for the job file.
@@ -329,7 +364,9 @@ The comment says a missing job means the session was killed, which is untrue whe
 - **Severity:** Low
 - **Effort:** Small
 - **Decision:** log from the command only, where it reports a reaper that died or never started, or also move the reaper's first reads inside its `try` so a throw records why
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** the command in [self-reap.ts](../../../skills/spawn/scripts/lib/self-reap.ts) logs a reaper that stopped without a word and one that tmux could not start, with a test for each.
+  The log says only that it stopped, not why.
 - **Where:** [self-reap.ts](../../../skills/spawn/scripts/lib/self-reap.ts) — `reapSelf` (lines 180-183 and 196-201), `selfReaper` (lines 222-226); the promise is in [usage.ts](../../../skills/spawn/scripts/lib/usage.ts) — `--self` (lines 193-195)
 
 The help promises a line in `self-reap.log` for a self-reap that failed, and decision 0004 says the same.
@@ -350,7 +387,9 @@ A guard's refusal stays out of the log on purpose, and a test asserts that.
 - **Severity:** Low
 - **Effort:** Small
 - **Decision:** have the skill text run `git fetch origin` before each `reap -n`, or let the dry run fetch
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** `reap -n` fetches `origin/<default>` as the real run does, in [reap.ts](../../../skills/spawn/scripts/lib/reap.ts), so no agent has to remember to.
+  This reverses the dry run's "fetches nothing" rule for `reap` alone; the help says so.
 - **Where:** [SKILL.md](../../../skills/spawn/SKILL.md) — "A worktree session reaping itself", step 1 (lines 189-192), the `reap` bullet (lines 181-182); [cleanup.md](../../../skills/spawn/references/cleanup.md) — the survey block (lines 26-32); [usage.ts](../../../skills/spawn/scripts/lib/usage.ts) — `--self` (lines 191-192); [self-reap.ts](../../../skills/spawn/scripts/lib/self-reap.ts) — `check` (line 115); [reap.ts](../../../skills/spawn/scripts/lib/reap.ts) — `onDefault` (lines 173-183), `mergedPrVerdict` (lines 131-154)
 
 A PR updated with GitHub's "Update branch" button before merging has a merged head that is not the local tip.
@@ -369,7 +408,9 @@ Plain `reap -n` has the same gap in the `reap` bullet and in the cleanup survey,
 - **Severity:** Low
 - **Effort:** Small
 - **Decision:** carry the command's merged verdict to the reaper while the branch has not moved, pass the `gh` variables by a route that keeps tokens off the command line, or document that `gh` must work from the tmux server's environment
-- **Status:** Open
+- **Status:** Rejected
+- **Resolution:** the setup it needs, `gh` working only through a variable the tmux server lacks, is unlikely enough not to carry code for; `gh auth login` works in both halves.
+  When it does happen nothing is lost, and the session says why it was not reaped.
 - **Where:** [self-reap.ts](../../../skills/spawn/scripts/lib/self-reap.ts) — `reapSelf` (lines 161-167, comment included), `selfReaper` (line 257); [reap.ts](../../../skills/spawn/scripts/lib/reap.ts) — `mergedPrVerdict` (line 109), `onDefault` (lines 176-180), `deleteBranch` (line 254); [self-reap.test.ts](../../../skills/spawn/scripts/test/self-reap.test.ts) — "starts the reaper outside the worktree, with the PATH the checks used" (line 112)
 
 The comment says that what the checks relied on goes along, but only `PATH`, `SESSIONS_*` and the account variable do.
@@ -388,7 +429,8 @@ A branch that was merged at a given commit is still merged while its tip is that
 - **Severity:** Low
 - **Effort:** Small
 - **Decision:** None needed — make the fake's `new-session` refuse a name already running, then add a case for a second `reap --self` while the first waits
-- **Status:** Open
+- **Status:** Fixed
+- **Resolution:** the fake's `new-session` refuses a name already running, and a case in [self-reap.test.ts](../../../skills/spawn/scripts/test/self-reap.test.ts) runs a second self-reap while the first waits.
 - **Where:** [self-reap.test.ts](../../../skills/spawn/scripts/test/self-reap.test.ts) — "refuses up front, with nothing killed" (line 122); [machine.ts](../../../skills/spawn/scripts/test/machine.ts) — `new-session` (lines 299-306); the behaviour is in [self-reap.ts](../../../skills/spawn/scripts/lib/self-reap.ts) — `reapSelf` (line 154)
 
 The "already waiting to reap it" refusal protects the first reap, and no test reaches it.

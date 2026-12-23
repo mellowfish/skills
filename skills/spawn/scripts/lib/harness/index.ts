@@ -101,10 +101,14 @@ export interface Harness {
   /** Whether the session was cleared and has had no prompt since. */
   cleared(accts: Accounts, reg: Registry, pid: string | undefined): boolean;
   /**
-   * The point in the session's record of its conversation where it ran a command holding every one of
-   * `words`, for `turnSince`; undefined when there is no record to read.
+   * The point in the session's record of its conversation where it last ran a shell command that
+   * `matches`, for `turnSince`; undefined when it ran none, or there is no record to read.
    */
-  turnMark(accts: Accounts, sessionId: string, words: string[]): number | undefined;
+  turnMark(
+    accts: Accounts,
+    sessionId: string,
+    matches: (command: string) => boolean
+  ): number | undefined;
   /**
    * What the turn running at `mark` has done since. Read from the conversation rather than from the
    * session's status, which may go on reading busy after a turn while a background command runs.

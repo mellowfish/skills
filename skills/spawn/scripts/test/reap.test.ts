@@ -57,6 +57,18 @@ describe("reap", () => {
     expect(fs.existsSync(path.join(wt, ".git"))).toBe(true);
   });
 
+  it("keeps a detached worktree whose commit no ref holds, naming the command that saves it", async () => {
+    const { m, wt, r } = setup({ branch: null });
+    const sha = r.wts[0]!.head.slice(0, 7);
+    const why = `(detached at ${sha}, on no branch — \`git -C ${wt} branch <name> ${sha}\` first`;
+    expect(await m.sessions(["reap", "--label", "x", "-n"])).toBe(0);
+    expect(m.io.stdout).toContain(`would keep worktree ${wt} ${why}`);
+    expect(await m.sessions(["reap", "--label", "x"])).toBe(0);
+    expect(m.io.stdout).toContain(`KEPT worktree ${wt} ${why}`);
+    expect(r.wts[0]!.locked).toBe(`${LOCK} (reaped, worktree kept)`);
+    expect(m.git("worktree", "remove")).toEqual([]);
+  });
+
   it("removes a worktree whose only untracked file is the brief start copied in", async () => {
     const { m, wt, r } = setup();
     write(path.join(wt, ".claude", "session-brief.md"), "the task\n");
@@ -126,7 +138,7 @@ describe("reap", () => {
       r.onOrigin.add(br);
       expect(await m.sessions(["reap", "--label", "x", "-n"])).toBe(0);
       expect(m.io.stdout).toContain(`would delete branch ${br} (origin/main holds every commit)`);
-      expect(m.git("fetch")).toEqual([]);
+      expect(m.git("branch", "-D")).toEqual([]);
       expect(await m.sessions(["reap", "--label", "x"])).toBe(0);
       expect(m.git("fetch")[0]!.args).toEqual(["fetch", "--quiet", "origin", "main"]);
       expect(m.io.stdout).toContain(`     deleted branch ${br} (origin/main holds every commit)`);
@@ -237,10 +249,12 @@ describe("reap", () => {
       expect(m.git("branch")).toEqual([]);
     });
 
-    it("of a detached worktree is not looked for", async () => {
-      const { m } = setup({ branch: null });
+    it("of a detached worktree is not looked for, once some ref holds its commit", async () => {
+      const { m, wt, r } = setup({ branch: null });
+      m.heldBy.set(wt, "claude/x");
       expect(await m.sessions(["reap", "--label", "x"])).toBe(0);
-      expect(m.io.stdout).toContain("detached — no branch to delete");
+      expect(m.io.stdout).toMatch(/detached at \w{7}, which claude\/x holds — no branch to delete/);
+      expect(r.wts).toEqual([]);
       expect(m.git("branch")).toEqual([]);
       expect(m.calls("gh")).toEqual([]);
     });
@@ -251,12 +265,14 @@ describe("reap", () => {
     m.repo("api");
     m.live("wts-busy", m.worktree("api", "busy"), { status: "busy" });
     m.live("wts-new", m.worktree("api", "new"), { registered: false });
-    expect(await m.sessions(["reap", "--label", "busy", "--label", "new"])).toBe(1);
+    expect(await m.sessions(["reap", "--label", "busy"])).toBe(1);
     expect(m.io.stderr).toContain("SKIP wts-busy — status busy (mid-task); pass --force");
+    expect(await m.sessions(["reap", "--label", "new"])).toBe(1);
     expect(m.io.stderr).toContain("SKIP wts-new — not registered yet");
     expect(m.kills()).toEqual([]);
     expect(m.gitWrites()).toEqual([]);
-    expect(await m.sessions(["reap", "--label", "busy", "--label", "new", "--force"])).toBe(0);
+    expect(await m.sessions(["reap", "--label", "busy", "--force"])).toBe(0);
+    expect(await m.sessions(["reap", "--label", "new", "--force"])).toBe(0);
     expect(m.kills()).toHaveLength(2);
   });
 
@@ -397,12 +413,12 @@ describe("reap", () => {
       expect(r.wts[0]!.locked).toBe(`${LOCK} (reaped, worktree kept)`);
     });
 
-    it("dry run writes nothing", async () => {
+    it("dry run changes nothing but the record of origin it judges by", async () => {
       const { m, wt } = idle();
       expect(await m.sessions(["reap", "--label", "x", "-n"])).toBe(0);
       expect(m.io.stdout).toContain("=> would reap worktree x (no session running)");
       expect(m.io.stdout).toContain(`would remove worktree ${wt}`);
-      expect(m.gitWrites()).toEqual([]);
+      expect(m.gitWrites()).toEqual(["fetch --quiet origin main"]);
     });
   });
 
@@ -438,7 +454,7 @@ describe("reap", () => {
       expect(r.wts[0]!.locked).toBe(LOCK);
     });
 
-    it("says what each guard would keep, and fetches nothing to judge a merged PR", async () => {
+    it("says what each guard would keep, and fetches to judge a merged PR", async () => {
       const dirty = setup({ dirty: true });
       await dirty.m.sessions(["reap", "--label", "x", "-n"]);
       expect(dirty.m.io.stdout).toContain("would keep worktree");
@@ -457,11 +473,8 @@ describe("reap", () => {
       pr.r.changed.set(pr.br, ["a.ts"]);
       pr.r.landed.add(pr.br);
       await pr.m.sessions(["reap", "--label", "x", "-n"]);
-      expect(pr.m.io.stdout).toContain(
-        "would delete branch claude/x (PR merged; checked against origin as last fetched)"
-      );
-      expect(pr.m.git("fetch")).toEqual([]);
-      expect(pr.m.gitWrites()).toEqual([]);
+      expect(pr.m.io.stdout).toContain("would delete branch claude/x (PR merged)");
+      expect(pr.m.gitWrites()).toEqual(["fetch --quiet origin main"]);
 
       const review = setup({ branch: "y-review" });
       await review.m.sessions(["reap", "--label", "x", "-n"]);
@@ -472,11 +485,27 @@ describe("reap", () => {
   });
 
   describe("refuses", () => {
+    it("more than one worktree named, whatever the flags", async () => {
+      const { m, wt } = setup();
+      m.worktree("api", "y");
+      for (const argv of [
+        ["--label", "x", "--label", "y"],
+        ["--path", wt, "--path", `${wt}/../y`],
+      ]) {
+        for (const flags of [[], ["-n"], ["--delete-branch"]]) {
+          expect(await m.sessions(["reap", ...argv, ...flags])).toBe(1);
+          expect(m.io.stderr).toContain("reap: takes one worktree at a time");
+        }
+      }
+      expect(m.kills()).toEqual([]);
+      expect(m.gitWrites()).toEqual([]);
+    });
+
     it("--all, naming stop --all as the sweep that keeps worktrees", async () => {
       const { m } = setup();
       expect(await m.sessions(["reap", "--all"])).toBe(1);
       expect(m.io.stderr).toMatch(
-        /reap: takes --label or --path names, not --all .* `sessions stop --all`/
+        /reap: takes one --label or --path, not --all .* `sessions stop --all`/
       );
       expect(m.kills()).toEqual([]);
     });

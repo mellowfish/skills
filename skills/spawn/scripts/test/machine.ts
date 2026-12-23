@@ -87,6 +87,10 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
   const parents = new Map<string, string>();
   /** What `for-each-ref --points-at HEAD` answers for a detached worktree, by path. */
   const pointsAt = new Map<string, string>();
+  /** What `for-each-ref --contains` answers for a detached worktree, by path; nothing when unset. */
+  const heldBy = new Map<string, string>();
+  /** Run as `git fetch` runs, for what changes on the machine meanwhile. */
+  const on: { fetch?: () => void } = {};
   const fail = {
     newSession: false,
     /** Session names whose `new-session` fails, while every other launch succeeds. */
@@ -242,6 +246,7 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
       }
       if (a === "rev-parse") {
         if (args.includes("--verify")) {
+          if (args.at(-1) === "HEAD") return here ? `${here.head}\n` : undefined;
           const br = args.at(-1)!.replace("refs/heads/", "");
           return repo?.branches.has(br) ? `${repo.tips.get(br) ?? sha()}\n` : undefined;
         }
@@ -256,7 +261,7 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
           return main ? `${here ? here.branch || "HEAD" : "main"}\n` : undefined;
       }
       if (a === "for-each-ref") {
-        const at = pointsAt.get(cwd);
+        const at = (args.some((x) => x.startsWith("--contains")) ? heldBy : pointsAt).get(cwd);
         return at ? `${at}\n` : "";
       }
       if (a === "check-ref-format") return /[\s~^:?*[\\]|\.\./.test(args.at(-1)!) ? undefined : "";
@@ -267,7 +272,10 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
         const oid = repo?.remoteTips.get(args.at(-1)!.replace("refs/heads/", ""));
         return oid ? `${oid}\t${args.at(-1)}\n` : "";
       }
-      if (a === "fetch") return fail.fetch ? undefined : "";
+      if (a === "fetch") {
+        on.fetch?.();
+        return fail.fetch ? undefined : "";
+      }
       if (a === "show-ref") {
         const ref = args.at(-1)!;
         if (ref.startsWith("refs/remotes/origin/"))
@@ -298,7 +306,7 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
         return tmux.delete(target) ? "" : undefined;
       case "new-session": {
         const name = raw[raw.indexOf("-s") + 1];
-        if (fail.newSession || fail.newSessionFor.has(name!))
+        if (fail.newSession || fail.newSessionFor.has(name!) || tmux.has(name!))
           return { code: 1, stdout: "", stderr: "duplicate session" };
         if (fail.diesFor.has(name!)) return "";
         const dir = raw[raw.indexOf("-c") + 1]!;
@@ -429,6 +437,8 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
     revCounts,
     parents,
     pointsAt,
+    heldBy,
+    on,
     fail,
     exec,
     io,

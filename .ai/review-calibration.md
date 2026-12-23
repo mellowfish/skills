@@ -29,13 +29,14 @@ Two audiences are hurt by a defect: the people who install a skill, and this rep
 - **State a person has to repair by hand.** A rebase or amend that drops or folds in work that was not the branch's, a lost stash, or a findings file deleted while it still holds deferrals with nowhere else to live, is High.
 - **What the session manager destroys.** `spawn` kills tmux sessions, rewrites its roster, and its `reap` removes worktrees and branches.
   A branch deleted while no ref still holds its commits, or a worktree removed from under a session still running in it, is High: getting either back is a hand repair.
+  The one exception is an unmerged branch deleted because the person was told it was unmerged and said yes to deleting that branch; commits lost any other way, as a side effect or through a yes about something else, stay High.
   Killing an idle session or dropping a roster entry is Medium, since a `start` restores both.
 
 ## Out of scope
 
 - Error handling inside scripts for infrastructure failures — a missing binary, a failed `git` call, an unreadable file.
   Let it throw; the run is rerun.
-  This holds for a pass over several targets too, such as `spawn`'s `resume --all`, `restart --all` or a multi-label `reap`: a throw midway stops the pass, and rerunning `resume --all` brings back whatever is still down.
+  This holds for a pass over several targets too, such as `spawn`'s `resume --all` or `restart --all`: a throw midway stops the pass, and rerunning `resume --all` brings back whatever is still down.
 - Anything under `planning/` for work in flight, including its decisions and earlier findings files: it is deleted when that work closes out.
 - Markdown layout, line breaks and import order: the formatters own them.
 - Claims in the skill text that a Claude Code behaviour was verified on a given version; a review cannot re-run those checks, and a wrong one surfaces at the next trial.

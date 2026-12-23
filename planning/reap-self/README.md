@@ -1,6 +1,6 @@
 # Let a worktree session reap itself
 
-- **Status:** Built, awaiting review
+- **Status:** Built and reviewed, ready to merge
 
 ## Summary
 
@@ -36,7 +36,8 @@ With this, they tell the finished session to clean itself up, and that is the wh
    An unmerged branch stops it too, until the person confirms.
    `-n` prints the same and always stops there.
 3. **Hand off.** A short-lived tmux session, outside the one being reaped and with its working directory outside the worktree, takes over.
-4. **Wait, then reap.** It waits for the session to go idle, checks again, and runs the normal `reap` without `--force`.
+4. **Wait, then reap.** It waits for the session to go idle, checks again, and runs the normal `reap`.
+   It passes `--force`, which skips only the busy and registration checks: the waiting command keeps the session `busy` (fact 14), so the busy check would always refuse, and the reaper checks both itself.
    Any new turn before the kill cancels it, and the session says so.
    A turn queued before the first idle may never show as a status change, so status alone may not catch it; the transcript's records might.
    It gives up after five minutes, and logs anything but a clean reap of merged work.
@@ -79,3 +80,19 @@ No open questions remain.
 - **Whole-plan review (Phases 1 and 2)** — branch `reap-self`
   - Ran against base `2d5e7b1` at 2026-12-23 13:39 (head was `51a1c9e`), findings in `reap-self-code-review.md`.
   - 1 High · 5 Medium · 6 Low — mostly ways a self-reap can destroy or kill more than the person agreed to (a detached worktree's commits, a misread turn, an over-wide branch flag), plus gaps in failure reporting and tests.
+  - Resolved at 2026-12-23 14:22.
+  - Resolution notes:
+    - A detached worktree whose commit no ref holds is kept, and refused by `--self` (finding 1).
+    - A turn is over only at its `turn_duration` record, so a slow or blocking Stop hook no longer reads as the end (finding 2).
+    - Any queue activity or message delivered mid-turn cancels (finding 3).
+    - `reap` takes one worktree per call (finding 4, Q3, raised during burn-down).
+    - Both lines about leftover app entries in `cleanup.md` corrected (finding 5).
+    - Tests added for a message during the last check and for a second self-reap (findings 6 and 12).
+    - A self-reap a person typed is refused, dry runs aside (finding 7).
+    - The reaper's reason goes in the job file, and the separate result file is gone (finding 8).
+    - The command logs a reaper that died or never started (finding 9).
+    - `reap -n` fetches before judging (finding 10).
+    - Rejected: the reaper lacking `gh` variables is unlikely, loses nothing and reports itself (finding 11).
+    - The calibration excepts only the deletion of an unmerged branch the person agreed to (Q1).
+    - Step 4 of the shape says that the reaper passes `--force`, and why (Q2).
+    - After the fixes, a throwaway worktree session on merged work reaped itself on 2.1.357.

@@ -3,7 +3,8 @@
  *
  * It cannot do that from inside. `reap` kills the session before it touches the worktree, the
  * command is a descendant of the session it would kill, and whatever a guard then kept would be
- * reported to nobody. So it is two processes that leave each other word in files:
+ * reported to nobody. So it is two processes, with one job file
+ * between them: the reaper deletes it once the session is gone, or writes in it why it is not.
  *
  *  - The COMMAND, run by the session, makes every check while the session can still report a refusal.
  *    Then it starts the reaper and stays running, as a background command of the session, for one
@@ -27,9 +28,10 @@ import {
   branchTip,
   branchVerdict,
   branchWhereabouts,
+  detachedHead,
   noBranch,
   occupiedBySomeoneElse,
-  reapWorktrees,
+  reapWorktree,
   workBesidesBrief,
   workKept,
 } from "./reap.ts";
@@ -60,9 +62,13 @@ interface Job {
   /** Where the transcript records this command being run; anything after it is judged. */
   mark: number;
   wt: string;
-  br: string;
-  tip: string;
+  /** The branch and its tip; or, detached, the commit alone. */
+  br?: string;
+  tip?: string;
+  detachedAt?: string;
   choice?: BranchChoice;
+  /** Why the reap did not happen, written by the reaper as its last word. */
+  notReaped?: string;
 }
 
 export interface Clock {
@@ -72,7 +78,24 @@ export interface Clock {
 
 const reaperSession = (sess: string) => `sessions-reaper-${sanitize(sess)}`;
 const jobFile = (ctx: Ctx, sess: string) => path.join(ctx.cfg.selfReapDir, `${sess}.json`);
-const resultFile = (ctx: Ctx, sess: string) => path.join(ctx.cfg.selfReapDir, `${sess}.result`);
+
+/** The job as it stands, or undefined once the reaper has cleared it. */
+function readJob(file: string): Job | undefined {
+  if (!fs.existsSync(file)) return undefined;
+  return JSON.parse(fs.readFileSync(file, "utf8")) as Job;
+}
+
+/** Whether a shell command holds a self-reap that is not a dry run. */
+export const runsSelfReap = (command: string) =>
+  command.split(/[;|&\n]/).some((part) => {
+    const words = part.split(/[\s"'`()]+/);
+    return (
+      words.includes("reap") &&
+      words.includes("--self") &&
+      !words.includes("-n") &&
+      !words.includes("--dry-run")
+    );
+  });
 
 /** The `wts-` session this process runs under; refused anywhere else. */
 function ownSession(ctx: Ctx, pid: string): string {
@@ -90,13 +113,30 @@ function ownSession(ctx: Ctx, pid: string): string {
 
 /** What the checks found: a reason to leave everything alone, or what is about to go. */
 type Check =
-  { stop: string } | { stop?: undefined; main: string; br: string; tip: string; unmerged?: string };
+  | { stop: string }
+  | {
+      stop?: undefined;
+      main: string;
+      br: string;
+      tip: string;
+      unmerged?: string;
+      detachedAt?: undefined;
+    }
+  /** No branch, but a commit some ref holds; one nothing holds is a `stop`. */
+  | {
+      stop?: undefined;
+      main: string;
+      detachedAt: string;
+      br?: undefined;
+      tip?: undefined;
+      unmerged?: undefined;
+    };
 
 /**
  * Every guard `reap` has, asked before anything is killed. `reap` itself kills first and judges the
  * work second, which is fine from another session and would leave nobody to tell from inside.
  */
-function check(ctx: Ctx, sess: string, wt: string, dry: boolean, choice?: BranchChoice): Check {
+function check(ctx: Ctx, sess: string, wt: string, choice?: BranchChoice): Check {
   const { exec, reg } = ctx;
   if (!reg.isRegistered(panePid(exec, sess)))
     return { stop: "not registered yet; wait a few seconds and retry" };
@@ -109,10 +149,13 @@ function check(ctx: Ctx, sess: string, wt: string, dry: boolean, choice?: Branch
   if (!work) return { stop: `git status is unreadable in ${wt}` };
   if (work.length) return { stop: workKept(work) };
   const br = branchAt(exec, wt);
-  if (noBranch(br)) return { main, br: "", tip: "" };
+  if (noBranch(br)) {
+    const h = detachedHead(ctx, wt, br);
+    return h.kept !== undefined ? { stop: h.kept } : { main, detachedAt: h.at };
+  }
   const tip = branchTip(exec, main, br);
   if (branchKept(br)) return { main, br, tip };
-  const v = branchVerdict(ctx, main, br, dry);
+  const v = branchVerdict(ctx, main, br);
   if (v.merged) return { main, br, tip };
   if (!choice)
     return {
@@ -136,27 +179,35 @@ export function reapSelf(
   const sess = ownSession(ctx, o.pid);
   const pid = panePid(exec, sess);
   const { sessionId } = reg.sessionRec(pid);
-  // From the call that ran this command, since by now its turn may be over or another one started.
-  const mark = cfg.harness.turnMark(accts, sessionId, ["reap", "--self"]);
   const wt = sessionPath(exec, sess);
-  const c = check(ctx, sess, wt, o.dry, o.choice);
+  const c = check(ctx, sess, wt, o.choice);
   if (c.stop !== undefined) return refuse(ctx, sess, c.stop);
+  if (o.dry)
+    return reapWorktree(ctx, { sess, wt }, { force: true, dry: true, branch: o.choice }) ? 0 : 1;
+
+  // From the call that ran this command, since by now its turn may be over or another one started.
+  const mark = cfg.harness.turnMark(accts, sessionId, runsSelfReap);
   if (mark === undefined)
     return refuse(
       ctx,
       sess,
-      "its transcript is unreadable, so nothing can tell when its turn ends"
+      "its transcript shows no call of its own that ran this, so nothing can tell which turn to wait for — ask the session to reap itself rather than typing the command"
     );
-  if (o.dry)
-    return reapWorktrees(ctx, [{ sess, wt }], { force: true, dry: true, branch: o.choice }) ? 0 : 1;
-
   const reaper = reaperSession(sess);
   if (hasSession(exec, reaper)) return refuse(ctx, sess, `${reaper} is already waiting to reap it`);
-  const job: Job = { sess, pid, sessionId, mark, wt, br: c.br, tip: c.tip, choice: o.choice };
+  const job: Job = {
+    sess,
+    pid,
+    sessionId,
+    mark,
+    wt,
+    br: c.br,
+    tip: c.tip,
+    detachedAt: c.detachedAt,
+    choice: o.choice,
+  };
   const file = jobFile(ctx, sess);
-  const result = resultFile(ctx, sess);
   fs.mkdirSync(cfg.selfReapDir, { recursive: true });
-  fs.rmSync(result, { force: true });
   writeFileAtomic(file, `${JSON.stringify(job)}\n`);
   // The tmux server's environment is whatever first started it, so what the checks above relied on
   // goes along: a PATH that finds git, gh and node, where this tool's files are, and the account.
@@ -179,25 +230,24 @@ export function reapSelf(
   ]);
   if (r.code !== 0) {
     fs.rmSync(file, { force: true });
-    return refuse(ctx, sess, `the reaper did not start: ${tmuxWhy(r)}`);
+    const why = `the reaper did not start: ${tmuxWhy(r)}`;
+    log(ctx, o.clock, sess, `not reaped: ${why}`);
+    return refuse(ctx, sess, why);
   }
   info(ctx, `${sess} will be reaped once this turn ends; any new turn before then cancels it`);
 
   const until = o.clock.now() + LIMIT_MS + GRACE_MS;
   for (;;) {
-    if (fs.existsSync(result)) {
-      const why = fs.readFileSync(result, "utf8").trim();
-      fs.rmSync(result, { force: true });
-      ctx.io.out(`NOT REAPED ${sess} — ${why}\n`);
-      return 1;
-    }
-    // The reaper clears its job once the session is killed, so this process is only outliving it.
-    if (!fs.existsSync(file)) return 0;
-    if (!hasSession(exec, reaper) || o.clock.now() > until) {
-      // It may have left word between the two looks.
-      if (fs.existsSync(result) || !fs.existsSync(file)) continue;
+    // Asked before the job is read, so what the job says once the reaper is gone is its last word.
+    const stopped = !hasSession(exec, reaper) || o.clock.now() > until;
+    const left = readJob(file);
+    // The session is killed and this process is only outliving it.
+    if (!left) return 0;
+    if (stopped || left.notReaped !== undefined) {
+      const why = left.notReaped ?? "the reaper stopped without saying why";
+      if (left.notReaped === undefined) log(ctx, o.clock, sess, `not reaped: ${why}`);
       fs.rmSync(file, { force: true });
-      ctx.io.out(`NOT REAPED ${sess} — the reaper stopped without saying why\n`);
+      ctx.io.out(`NOT REAPED ${sess} — ${why}\n`);
       return 1;
     }
     o.clock.sleep(POLL_MS);
@@ -227,8 +277,7 @@ export function selfReaper(file: string, fresh: (io: Io) => Ctx, clock: Clock): 
   const { harness } = ctx.cfg;
   const giveUp = (why: string) => {
     log(ctx, clock, sess, `not reaped: ${why}`);
-    writeFileAtomic(resultFile(ctx, sess), `${why}\n`);
-    fs.rmSync(file, { force: true });
+    writeFileAtomic(file, `${JSON.stringify({ ...job, notReaped: why.trim() })}\n`);
     return 1;
   };
   const turn = () => harness.turnSince(ctx.accts, job.sessionId, job.mark);
@@ -254,10 +303,12 @@ export function selfReaper(file: string, fresh: (io: Io) => Ctx, clock: Clock): 
     const pid = panePid(ctx.exec, sess);
     if (pid !== job.pid || ctx.reg.sessionRec(pid).sessionId !== job.sessionId)
       return giveUp("cancelled: the session was restarted or cleared before the reap");
-    const c = check(ctx, sess, job.wt, false, job.choice);
+    const c = check(ctx, sess, job.wt, job.choice);
     if (c.stop !== undefined) return giveUp(`refused at the last check: ${c.stop}`);
-    if (c.br !== job.br || (c.unmerged && c.tip !== job.tip))
-      return giveUp("refused at the last check: its branch changed since the reap was asked for");
+    if (c.br !== job.br || c.detachedAt !== job.detachedAt || (c.unmerged && c.tip !== job.tip))
+      return giveUp(
+        "refused at the last check: its branch or commit changed since the reap was asked for"
+      );
     if (turn() !== "ended") return giveUp(cancelled);
 
     if (c.unmerged)
@@ -270,7 +321,7 @@ export function selfReaper(file: string, fresh: (io: Io) => Ctx, clock: Clock): 
     said = "";
     // `force` answers the busy check only: the session reads busy because the command half is a
     // background command of its own, and the transcript has just said its turn is over.
-    reapWorktrees(ctx, [{ sess, wt: job.wt }], { force: true, dry: false, branch: job.choice });
+    reapWorktree(ctx, { sess, wt: job.wt }, { force: true, dry: false, branch: job.choice });
     if (hasSession(ctx.exec, sess)) return giveUp(`reap refused: ${said.trim()}`);
     const left = [
       fs.existsSync(path.join(job.wt, ".git")) && "its worktree",

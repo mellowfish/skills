@@ -86,7 +86,8 @@ The tool keeps its own guards underneath: the `ps-` and `wts-` prefixes as the a
 - **A `resume` sweep skips a worktree with no conversation on any account**, since sessions make worktrees for their own use and a blank session in each is noise.
   A transcript with no prompt and no reply is not a conversation, or one blank launch would bring the worktree back at every reboot.
   The cost is that a session started and never prompted does not come back by itself; naming it starts it.
-- **`reap` never takes `--all`**: a sweep would remove every clean worktree, an open PR's included, and each worktree's work wants judging first.
+- **`reap` takes one worktree per call, and never `--all`**: a sweep would remove every clean worktree, an open PR's included, and each worktree's work wants judging first.
+  `--delete-branch` is also a person's answer about one branch, which a list of names would stretch over the rest.
   It never touches residue whose `.git` link is gone, since git run there answers for the main checkout and would read the removal as done.
 - **The brief `start` copies in is the only untracked file `reap` ignores.** Counting it kept every worktree started the way the skill says to.
   A lockfile left by `--install` still counts as work, so a repo that commits none needs it deleted first; [cleanup.md](references/cleanup.md) says how to tell.

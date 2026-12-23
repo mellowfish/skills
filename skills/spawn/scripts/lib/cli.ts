@@ -29,7 +29,7 @@ import {
   startTargets,
   stopTargets,
 } from "./primary.ts";
-import { type BranchChoice, reapTargets, reapWorktrees, refuseReapAll } from "./reap.ts";
+import { type BranchChoice, reapTarget, reapWorktree, refuseReapAll } from "./reap.ts";
 import { Registry } from "./registry.ts";
 import { VERBS as PASS, type Planned, info, pause } from "./report.ts";
 import { addRoot, readRoots, removeRoot } from "./roots.ts";
@@ -347,10 +347,15 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
         );
       if (!f.self && !list(f.label).length && !list(f.path).length)
         throw new SessionsError(
-          "reap: name at least one --label (a session or worktree, without the wts- prefix) or --path (see `sessions list`), or pass --self from inside one"
+          "reap: name one --label (a session or worktree, without the wts- prefix) or --path (see `sessions list`), or pass --self from inside one"
         );
       if (list(f.label).length && list(f.path).length)
-        throw new SessionsError("reap: --label and --path together — name each worktree one way");
+        throw new SessionsError("reap: --label and --path together — name the worktree one way");
+      // Each worktree is judged on its own, and a branch flag is a person's answer about one.
+      if (list(f.label).length + list(f.path).length > 1)
+        throw new SessionsError(
+          "reap: takes one worktree at a time — judge each, then reap it in its own command"
+        );
     }
     const exec = deps.exec ?? realExec;
     const cfg = deps.cfg ?? loadConfig();
@@ -531,12 +536,15 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
             pid: deps.pid ?? String(process.pid),
             clock: clockOf(deps),
           });
-        const targets = reapTargets(
+        const [wtPath] = list(f.path);
+        const repos = list(f.dir);
+        const target = reapTarget(
           ctx,
-          { labels: list(f.label), repos: list(f.dir), paths: list(f.path) },
+          wtPath !== undefined ? { path: wtPath, repos } : { label: list(f.label)[0]!, repos },
           cwd
         );
-        return reapWorktrees(ctx, targets, { force: f.force === true, dry, branch }) ? 0 : 1;
+        if (!target) return 0;
+        return reapWorktree(ctx, target, { force: f.force === true, dry, branch }) ? 0 : 1;
       }
       case "rename": {
         if (words.length !== 2)
