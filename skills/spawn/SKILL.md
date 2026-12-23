@@ -144,6 +144,12 @@ It skips a worktree nothing was ever said in, such as one another session made f
 
 When `list` shows a worktree as `(detached …)`, or `resume` skips one for it, read [`references/reattach.md`](references/reattach.md) before touching it: a cleared Desktop pane leaves one that way, and `--reattach` brings it back.
 
+**`restart --all` and `resume --all` return once the sessions are up, and leave a watcher running for about four minutes.**
+Sessions are sometimes archived by nobody, minutes after a relaunch; the watcher relaunches each one once and raises a notification if it had to ([fact 15](references/environment-facts.md)).
+`list` shows the watch under the table, and how it ended for a day after.
+Tell the person not to archive a session while it runs, since the watcher would bring it back.
+A session running the command is `busy`, so it is skipped itself; say so, since it stays on its old build.
+
 **`restart` is how a CLI update reaches a session** — a running one keeps the build it launched with, and `list` marks it with `*` in `VER`.
 `--continue` resumes the *newest* transcript, so after an accidental fresh start it lands on the empty one; pass `-- --resume <id>` to name the real conversation (the largest recent `.jsonl` under `~/.claude/projects/<slugified-cwd>`).
 A worktree session whose directory is gone is refused even with `--force`: recreate the worktree on its branch, locked, then `restart` — transcripts are keyed by the path, so the conversation comes back; whatever was uncommitted does not.

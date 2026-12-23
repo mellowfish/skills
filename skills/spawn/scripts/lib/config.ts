@@ -37,12 +37,19 @@ export interface Config {
    * seconds, and tmux drops the session with it.
    */
   settleMs: number;
+  /**
+   * How long the sessions a bulk restart or resume launched are watched for a late archive
+   * (`watch.ts`). The latest seen came 172 seconds after its launch.
+   */
+  watchMs: number;
+  /** The last such watch: what it is watching, and how it ended. */
+  watchFile: string;
 }
 
-/** `SESSIONS_SETTLE_MS`, or 5s; 0 skips the wait (the check still runs). */
-function settleMs(raw: string | undefined): number {
+/** A wait in milliseconds from the environment, or its default; 0 skips the wait. */
+function waitMs(raw: string | undefined, fallback: number): number {
   const n = raw === undefined || raw.trim() === "" ? NaN : Number(raw);
-  return Number.isFinite(n) && n >= 0 ? n : 5000;
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 
 /** The launcher beside `sessions.ts`, one folder up from here. */
@@ -64,7 +71,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, home = os.homed
     rosterFile,
     selfReapDir: path.join(state, "self-reap"),
     selfReapLog: path.join(state, "self-reap.log"),
-    settleMs: settleMs(env.SESSIONS_SETTLE_MS),
+    watchFile: path.join(state, "watch.json"),
+    settleMs: waitMs(env.SESSIONS_SETTLE_MS, 5000),
+    watchMs: waitMs(env.SESSIONS_WATCH_MS, 240_000),
   };
 }
 

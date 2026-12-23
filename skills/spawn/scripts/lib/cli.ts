@@ -37,6 +37,7 @@ import { rosterSync } from "./roster.ts";
 import { type Clock, REAPER_VERB, reapSelf, selfReaper } from "./self-reap.ts";
 import { setup } from "./setup.ts";
 import { USAGE } from "./usage.ts";
+import { WATCHER_VERB, reportWatch, watcher } from "./watch.ts";
 import {
   planRestartWorktrees,
   planResume,
@@ -165,7 +166,7 @@ export interface Deps {
   nodeVersion?: string;
   /** The process `reap --self` finds its session from, when not this one. */
   pid?: string;
-  /** Blocks for a while, for the waits of `reap --self`. */
+  /** Blocks for a while, for the waits of `reap --self` and of the watcher. */
   sleep?: (ms: number) => void;
 }
 
@@ -317,6 +318,11 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
       const cfg = deps.cfg ?? loadConfig();
       return selfReaper(rest[0] ?? "", (own) => context(own, exec, cfg), clockOf(deps));
     }
+    if (verb === WATCHER_VERB) {
+      const exec = deps.exec ?? realExec;
+      const cfg = deps.cfg ?? loadConfig();
+      return watcher(rest[0] ?? "", cfg.watchFile, (own) => context(own, exec, cfg), clockOf(deps));
+    }
     if (!VERBS.includes(verb))
       throw new SessionsError(`unknown verb '${verb}' — it takes: ${VERBS.join(", ")}`);
     if ((verb === "restart" || verb === "resume") && own.includes("--continue"))
@@ -378,7 +384,10 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
         const o = { available: f.available === true, kind, disconnected: f.disconnected === true };
         const rows = listAll(ctx, o);
         if (f.json) io.out(`${JSON.stringify(rows, null, 2)}\n`);
-        else printTable(ctx, rows, o);
+        else {
+          printTable(ctx, rows, o);
+          reportWatch(ctx, clockOf(deps));
+        }
         return 0;
       }
       case "start": {
@@ -499,7 +508,12 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
             info(ctx, "no linked worktrees in the repos on the roster or under a root");
           else plans.push(...planResume(ctx, cands, { ...wtOpts, sweep: true }));
         }
-        return runVerb(ctx, PASS.resume, plans, { dry, ordered: true, kind: sel.kind });
+        return runVerb(ctx, PASS.resume, plans, {
+          dry,
+          ordered: true,
+          kind: sel.kind,
+          watch: clockOf(deps),
+        });
       }
       case "stop": {
         const sel = selection(verb, f);
@@ -584,6 +598,7 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
           kind: sel.kind,
           // Said once, so nobody re-runs anything.
           note: ctx.cfg.harness.restartNote,
+          watch: sel.all ? clockOf(deps) : undefined,
         });
       }
     }

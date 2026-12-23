@@ -240,7 +240,13 @@ and wts- are the authorization boundary: a worktree verb never acts on a ps- ses
 primary verb on a wts- one.
 
 After a restart Claude Desktop may show the session as archived for a couple of minutes, then picks
-the replacement up on its own — nothing to clean up.
+the replacement up on its own. Sometimes one stays archived: it reconnects, and an archive nobody
+asked for cuts it off minutes later. So \`restart --all\` and \`resume --all\` leave a watcher behind, in
+a tmux session of its own (sessions-watcher-…), and return. For SESSIONS_WATCH_MS (default 240000; 0
+for no watch) it relaunches once each session that gets archived and is not busy, and watches those
+as long again. It raises a notification if it relaunched anything or something is not connected at
+the end, and \`list\` shows how it is going, then how it ended, for a day. A session archived on
+purpose meanwhile is relaunched too. A restart or resume of named sessions leaves no watcher.
 
 Accounts: with no account map there is one account and sessions inherit CLAUDE_CONFIG_DIR. With a
 map — ~/.config/sessions/accounts, one \`name<TAB>config-folder\` line per account — a session
@@ -265,5 +271,6 @@ Exit status: 0 on success; 1 on a refusal, when a stop/restart skipped a session
 Environment:
   SESSIONS_CLAUDE       claude binary             (default: ~/.local/bin/claude)
   SESSIONS_ROSTER       primary roster            (default: ~/.local/state/sessions/roster.jsonl)
+  SESSIONS_WATCH_MS     watch after --all         (default: 240000)
   SESSIONS_RECORDS      claude's session records  (default: <each account's folder>/sessions)
 `;

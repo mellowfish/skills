@@ -72,6 +72,15 @@ A fact may have moved on a later build; when one seems wrong, check it against t
     A background command takes seconds to start, and a short turn is over by then, so anything it looks for in its own turn has to be read from the tool call that launched it, not from the transcript's end at that moment.
     Killing the session's tmux session took a command still running with it.
     Checked on 2.1.357 on 2026-12-23; `reap --self` rests on all of it.
+15. **A relaunched session can be archived by nobody, minutes after it reconnects, and stays that way until it is launched again.**
+    A relaunch with `--continue` reconnects under the same bridge session id.
+    Usually the app shows it archived only until it reconnects, but twice a batch reconnected and was then closed with code 4090, all within seconds of each other: nine sessions on 2.1.355 on 2026-12-22, 99 to 105 seconds after connecting, and seven on 2.1.357 on 2026-12-23, 6 to 17 seconds after.
+    Counted from launch, the latest came at about 172 seconds.
+    Desktop's log held no archive action at the second one, so the archive looks to come from the server, perhaps a late one for the process that was replaced; that cause is a guess.
+    Launching many at once does not explain it: eight bursts of 19 to 26 reconnects between 2026-12-07 and 2026-12-22 had none.
+    Launching the cut-off sessions again brought them back on the same ids, and they stayed connected.
+    Until it is cut off, such a session reads `active` like any other, and nothing in its transcript was found to tell it apart.
+    The watch after `restart --all` and `resume --all` is built on these numbers.
 
 A related trap when inspecting leftovers by hand: because the worktree lives *inside* the main repo, git run in a leftover directory whose `.git` link is gone answers for the main checkout, so `git status` there reports the main repo's files.
 A leftover directory tells you nothing about the branch it held — read `git worktree list`.

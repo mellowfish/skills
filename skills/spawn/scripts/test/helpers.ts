@@ -29,8 +29,9 @@ export function conversation(configDir: string, dir: string, entrypoint = "cli")
 }
 
 export function cfgFor(home: string, env: NodeJS.ProcessEnv = {}): Config {
-  // No real wait in tests: the survival check still runs, against the fake tmux.
-  return loadConfig({ SESSIONS_SETTLE_MS: "0", ...env }, home);
+  // No real wait in tests: the survival check still runs, against the fake tmux. The watch after a
+  // bulk pass is off unless a test turns it on.
+  return loadConfig({ SESSIONS_SETTLE_MS: "0", SESSIONS_WATCH_MS: "0", ...env }, home);
 }
 
 export interface Call {

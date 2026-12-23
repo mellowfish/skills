@@ -18,8 +18,8 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { envWords } from "./accounts.ts";
 import { PRIMARY_PREFIX, SessionsError, WORKTREE_PREFIX, sanitize } from "./config.ts";
+import { detach } from "./detach.ts";
 import { branchAt } from "./folders.ts";
 import type { Ctx, Io } from "./primary.ts";
 import {
@@ -209,25 +209,7 @@ export function reapSelf(
   const file = jobFile(ctx, sess);
   fs.mkdirSync(cfg.selfReapDir, { recursive: true });
   writeFileAtomic(file, `${JSON.stringify(job)}\n`);
-  // The tmux server's environment is whatever first started it, so what the checks above relied on
-  // goes along: a PATH that finds git, gh and node, where this tool's files are, and the account.
-  const { unset, set } = cfg.harness.accountEnv(cfg.harness.defaultAccountDir());
-  const own = Object.entries(cfg.env).flatMap(([k, v]) =>
-    v && (k === "PATH" || k.startsWith("SESSIONS_")) ? [[k, v]] : []
-  );
-  const words = envWords({ unset, set: { ...set, ...Object.fromEntries(own) } });
-  const r = exec.run("tmux", [
-    "new-session",
-    "-d",
-    "-s",
-    reaper,
-    "-c",
-    c.main,
-    ...words,
-    cfg.launcher,
-    REAPER_VERB,
-    file,
-  ]);
+  const r = detach(ctx, reaper, c.main, [REAPER_VERB, file]);
   if (r.code !== 0) {
     fs.rmSync(file, { force: true });
     const why = `the reaper did not start: ${tmuxWhy(r)}`;
