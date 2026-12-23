@@ -11,6 +11,7 @@
  *  - every `SKILL.md`'s frontmatter `name` matches its folder name
  *  - every `agents` path names an existing file whose frontmatter `name` matches its file name
  *  - every agent file in a skill's `agents/` folder is listed by at least one plugin
+ *  - no frontmatter value in either is cut short or broken by YAML reading a ` #` or `: ` in it
  *  - every path a hook command spells with `${CLAUDE_PLUGIN_ROOT}` exists
  *
  * Exits 0 if clean, 1 if any problem is found.
@@ -42,6 +43,22 @@ export function frontmatterName(text: string): string | undefined {
   const line = /^name:\s*(.+?)\s*$/m.exec(block[1]);
   return line?.[1]?.replace(/^["']|["']$/g, "");
 }
+
+/**
+ * The frontmatter keys whose unquoted one-line value YAML would not read whole: ` #` starts a
+ * comment, silently dropping the rest of the line, and `: ` makes the line invalid.
+ */
+export function brokenValues(text: string): string[] {
+  const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
+  return [...block.matchAll(/^([\w-]+):[ \t]+(?!["'|>])(.*)$/gm)]
+    .filter(([, , value]) => /\s#|:\s/.test(value ?? ""))
+    .map(([, key]) => key ?? "");
+}
+
+const brokenValueProblems = (rel: string, text: string) =>
+  brokenValues(text).map(
+    (key) => `'${rel}' has ' #' or ': ' in its unquoted '${key}', which YAML does not read whole`
+  );
 
 export function checkMarketplace(root: string): string[] {
   const problems: string[] = [];
@@ -76,7 +93,9 @@ export function checkMarketplace(root: string): string[] {
       problems.push(`'${rel}' has no SKILL.md`);
       continue;
     }
-    const name = frontmatterName(fs.readFileSync(skillFile, "utf8"));
+    const text = fs.readFileSync(skillFile, "utf8");
+    problems.push(...brokenValueProblems(path.join(rel, "SKILL.md"), text));
+    const name = frontmatterName(text);
     if (name !== folder) {
       problems.push(`'${rel}/SKILL.md' has name '${name ?? "(none)"}', expected '${folder}'`);
     }
@@ -98,7 +117,9 @@ export function checkMarketplace(root: string): string[] {
         problems.push(`plugin '${plugin.name}' lists agent '${entry}', which does not exist`);
         continue;
       }
-      const name = frontmatterName(fs.readFileSync(file, "utf8"));
+      const text = fs.readFileSync(file, "utf8");
+      problems.push(...brokenValueProblems(rel, text));
+      const name = frontmatterName(text);
       const expected = path.basename(rel, ".md");
       if (name !== expected) {
         problems.push(`'${rel}' has name '${name ?? "(none)"}', expected '${expected}'`);

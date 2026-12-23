@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { checkMarketplace, frontmatterName, hookCommands } from "./check-marketplace";
+import { brokenValues, checkMarketplace, frontmatterName, hookCommands } from "./check-marketplace";
 
 const roots: string[] = [];
 
@@ -42,7 +42,33 @@ describe("frontmatterName", () => {
   });
 });
 
+describe("brokenValues", () => {
+  const of = (line: string) => brokenValues(`---\nname: a\n${line}\n---\n\nBody: x # y\n`);
+
+  it("flags an unquoted value holding a comment or a mapping", () => {
+    expect(of('description: Use for "review PR #123" and more')).toEqual(["description"]);
+    expect(of("description: Two kinds: this and that")).toEqual(["description"]);
+  });
+
+  it("passes quoted and block values, and a # or : that YAML leaves alone", () => {
+    expect(of('description: "PR #123: fine"')).toEqual([]);
+    expect(of("description: >-\n  PR #123: fine")).toEqual([]);
+    expect(of("description: C# and sessions:spawn")).toEqual([]);
+  });
+});
+
 describe("checkMarketplace", () => {
+  it("flags a SKILL.md whose description YAML would cut short", () => {
+    const root = repo({ a: "a" }, ["./skills/a"]);
+    fs.writeFileSync(
+      path.join(root, "skills", "a", "SKILL.md"),
+      "---\nname: a\ndescription: Reviews PR #1 and more\n---\n"
+    );
+    expect(checkMarketplace(root)).toEqual([
+      "'skills/a/SKILL.md' has ' #' or ': ' in its unquoted 'description', which YAML does not read whole",
+    ]);
+  });
+
   it("passes when the marketplace and skills/ agree", () => {
     expect(checkMarketplace(repo({ a: "a" }, ["./skills/a"]))).toEqual([]);
   });

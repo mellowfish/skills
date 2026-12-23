@@ -1,6 +1,7 @@
 ---
 name: branch-review
-description: Code-review the current branch with subagents into a numbered findings file (`-code-review.md`) in the repo's planning folder, then burn those findings down wave by wave, in batches of up to four, in later sessions. Use when the user asks to "review this branch", "do a code review", "review the work on this branch", "review and drop findings in planning", or to "work through / burn down the review findings" / "next finding" — including on a teammate's PR ("review PR #123", "review <teammate>'s PR") and for a follow-up round on that PR ("check the latest commits and comments", "are our issues resolved"). Distinct from the built-in `/code-review`, which prints inline — this one produces the findings file the user keeps beside the plan and then works down.
+description: >-
+  Code-review the current branch with subagents into a numbered findings file (`-code-review.md`) in the repo's planning folder, then burn those findings down wave by wave, in batches of up to four, in later sessions. Use when the user asks to "review this branch", "do a code review", "review the work on this branch", "review and drop findings in planning", or to "work through / burn down the review findings" / "next finding" — including on a teammate's PR ("review PR #123", "review <teammate>'s PR") and for a follow-up round on that PR ("check the latest commits and comments", "are our issues resolved"). Distinct from the built-in `/code-review`, which prints inline — this one produces the findings file the user keeps beside the plan and then works down.
 ---
 
 # Branch review → planning-folder findings file
