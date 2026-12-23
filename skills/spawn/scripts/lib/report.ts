@@ -96,7 +96,7 @@ export function launched(ctx: Ctx, l: Launch) {
 }
 
 /** Block for `ms` without a shell: the verbs are synchronous throughout. */
-function pause(ms: number) {
+export function pause(ms: number) {
   if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 

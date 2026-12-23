@@ -18,6 +18,9 @@
  *    (`inHead`), a freshly fetched `origin/<default>` does (`onDefault`), or `mergedPrVerdict`
  *    shows a merged PR already holds its work. A pushed copy is not enough — it may since have
  *    been deleted or rewritten — so a pushed, unmerged branch stays. A `-review` branch always stays.
+ *    --delete-branch is a person's word that an unmerged one may go; --keep-branch keeps any.
+ *
+ * A session reaping itself (`--self`) comes through here too, from outside itself: `self-reap.ts`.
  *
  * --force overrides the first guard only. Nothing here ever passes --force to git.
  */
@@ -180,13 +183,13 @@ function onDefault(ctx: Ctx, main: string, br: string, dry: boolean): string | u
 }
 
 /** A branch reap has no business deleting, with the reason; undefined when it may try. */
-function branchKept(br: string): string | undefined {
+export function branchKept(br: string): string | undefined {
   if (br.endsWith("-review")) return "review branches stay local";
   return undefined;
 }
 
 /** `branchAt` answers `HEAD` for a detached worktree and `?` for an unreadable one. */
-const noBranch = (br: string) => !br || br === "?" || br === "HEAD";
+export const noBranch = (br: string) => !br || br === "?" || br === "HEAD";
 
 /** A kept worktree keeps its branch checked out, so the branch is never tried; say so. */
 function keptWith(ctx: Ctx, br: string, dry: boolean) {
@@ -194,40 +197,72 @@ function keptWith(ctx: Ctx, br: string, dry: boolean) {
     sub(ctx, `${dry ? "would keep" : "KEPT"} branch ${br} (checked out in the kept worktree)`);
 }
 
-/** Delete the branch a removed worktree left behind, as far as its guards allow. */
-function deleteBranch(ctx: Ctx, main: string, br: string, dry: boolean) {
-  const { exec } = ctx;
-  const kept = branchKept(br);
-  if (kept) return sub(ctx, `${dry ? "would keep" : "KEPT"} branch ${br} (${kept})`);
-  if (dry) {
-    if (inHead(exec, main, br))
-      return sub(ctx, `would delete branch ${br} (merged into the main checkout's HEAD)`);
-    const holder = onDefault(ctx, main, br, dry);
-    if (holder) return sub(ctx, `would delete branch ${br} (${holder} holds every commit)`);
-    const why = mergedPrVerdict(ctx, main, br, { dry });
-    return sub(
-      ctx,
-      why
-        ? `would keep branch ${br} (${why})`
-        : `would delete branch ${br} (PR merged; checked against origin as last fetched)`
-    );
-  }
-  if (inHead(exec, main, br)) {
-    if (git(exec, main, ["branch", "-D", br]).code === 0)
-      return sub(ctx, `deleted branch ${br} (merged into the main checkout's HEAD)`);
-    return sub(ctx, `KEPT branch ${br} (merged into the main checkout's HEAD, but -D failed)`);
-  }
+/** What a person chose for an unmerged branch; without a choice reap keeps it. */
+export type BranchChoice = "delete" | "keep";
+
+/** Whether a branch's work is already elsewhere, and what says so or why not. */
+export type BranchVerdict = { merged: true; by: string } | { merged: false; why: string };
+
+/** The one judgement of whether a branch is merged. A dry run fetches nothing first. */
+export function branchVerdict(ctx: Ctx, main: string, br: string, dry: boolean): BranchVerdict {
+  if (inHead(ctx.exec, main, br))
+    return { merged: true, by: "merged into the main checkout's HEAD" };
   const holder = onDefault(ctx, main, br, dry);
-  if (holder) {
-    if (git(exec, main, ["branch", "-D", br]).code === 0)
-      return sub(ctx, `deleted branch ${br} (${holder} holds every commit)`);
-    return sub(ctx, `KEPT branch ${br} (${holder} holds it, but -D failed)`);
-  }
+  if (holder) return { merged: true, by: `${holder} holds every commit` };
   const why = mergedPrVerdict(ctx, main, br, { dry });
-  if (why) return sub(ctx, `KEPT branch ${br} (${why})`);
+  if (why) return { merged: false, why };
+  return {
+    merged: true,
+    by: dry ? "PR merged; checked against origin as last fetched" : "PR merged",
+  };
+}
+
+/** The commit a local branch is on, or "". */
+export const branchTip = (exec: Exec, main: string, br: string) =>
+  output(exec, "git", ["rev-parse", "--verify", "-q", `refs/heads/${br}`], { cwd: main })?.trim() ??
+  "";
+
+/**
+ * Where an unmerged branch exists, for whoever decides whether to delete the local one. Origin is
+ * asked directly, which writes nothing, so a dry run may; offline it is judged as last fetched.
+ */
+export function branchWhereabouts(ctx: Ctx, main: string, br: string): string {
+  const { exec } = ctx;
+  const r = exec.run("git", ["ls-remote", "--heads", "origin", `refs/heads/${br}`], {
+    cwd: main,
+    env: { ...ctx.cfg.env, GIT_TERMINAL_PROMPT: "0" },
+  });
+  if (r.code !== 0) {
+    const ref = `refs/remotes/origin/${br}`;
+    const seen = git(exec, main, ["show-ref", "--verify", "--quiet", ref]).code === 0;
+    return `it exists locally${seen ? " and on origin" : ", not on origin"}, as last fetched`;
+  }
+  const remote = r.stdout.trim().split(/\s+/)[0] ?? "";
+  if (!remote) return "it exists only locally, not on origin";
+  return remote === branchTip(exec, main, br)
+    ? "it exists locally and on origin, at the same commit"
+    : "it exists locally and on origin, at different commits";
+}
+
+/** Delete the branch a removed worktree left behind, as far as its guards and the choice allow. */
+function deleteBranch(ctx: Ctx, main: string, br: string, dry: boolean, choice?: BranchChoice) {
+  const { exec } = ctx;
+  const keep = (why: string) => sub(ctx, `${dry ? "would keep" : "KEPT"} branch ${br} (${why})`);
+  const kept = branchKept(br);
+  if (kept) return keep(kept);
+  if (choice === "keep") return keep("--keep-branch");
+  const v = branchVerdict(ctx, main, br, dry);
+  if (!v.merged && choice !== "delete") {
+    keep(v.why);
+    if (dry) sub(ctx, `${branchWhereabouts(ctx, main, br)}; --delete-branch deletes the local one`);
+    return;
+  }
+  // The commit is named because nothing else will once an unmerged branch is gone.
+  const by = v.merged ? v.by : `--delete-branch: ${v.why}; was ${branchTip(exec, main, br)}`;
+  if (dry) return sub(ctx, `would delete branch ${br} (${by})`);
   if (git(exec, main, ["branch", "-D", br]).code === 0)
-    return sub(ctx, `deleted branch ${br} (PR merged)`);
-  sub(ctx, `KEPT branch ${br} (PR merged, but -D failed)`);
+    return sub(ctx, `deleted branch ${br} (${by})`);
+  sub(ctx, `KEPT branch ${br} (${by}, but -D failed)`);
 }
 
 /**
@@ -239,7 +274,7 @@ function deleteBranch(ctx: Ctx, main: string, br: string, dry: boolean) {
  * in; `undefined` when git cannot say. Every untracked file is listed one by one, so a brief alone
  * in an untracked folder is not hidden behind the folder's name.
  */
-function workBesidesBrief(ctx: Ctx, wt: string): string[] | undefined {
+export function workBesidesBrief(ctx: Ctx, wt: string): string[] | undefined {
   const status = output(ctx.exec, "git", ["status", "--porcelain", "--untracked-files=all"], {
     cwd: wt,
   });
@@ -252,10 +287,17 @@ function workBesidesBrief(ctx: Ctx, wt: string): string[] | undefined {
 }
 
 /** What keeps a worktree, naming the first few paths so a person can judge them. */
-const workKept = (paths: string[]) =>
+export const workKept = (paths: string[]) =>
   `uncommitted or untracked work: ${paths.slice(0, 3).join(", ")}${paths.length > 3 ? `, ${paths.length - 3} more` : ""}`;
 
-function removeWorktree(ctx: Ctx, sess: string, wt: string, br: string, dry: boolean) {
+function removeWorktree(
+  ctx: Ctx,
+  sess: string,
+  wt: string,
+  br: string,
+  dry: boolean,
+  choice?: BranchChoice
+) {
   const { exec } = ctx;
   if (!wt || !fs.existsSync(wt)) {
     sub(ctx, `worktree already gone${wt ? ` at ${wt}` : ""} — nothing else touched`);
@@ -289,7 +331,7 @@ function removeWorktree(ctx: Ctx, sess: string, wt: string, br: string, dry: boo
     }
     sub(ctx, `would remove worktree ${wt}`);
     if (noBranch(br)) return sub(ctx, "detached — no branch to delete");
-    return deleteBranch(ctx, main, br, dry);
+    return deleteBranch(ctx, main, br, dry, choice);
   }
 
   // The brief is the tool's own copy, not work: with nothing else uncommitted it goes first, so
@@ -315,7 +357,7 @@ function removeWorktree(ctx: Ctx, sess: string, wt: string, br: string, dry: boo
   if (!worktreesOf(exec, main).length && rosterKeepsOnlyWorktrees(ctx.cfg.rosterFile, main))
     rosterForget(ctx.cfg.rosterFile, main);
   if (noBranch(br)) return sub(ctx, "detached — no branch to delete");
-  deleteBranch(ctx, main, br, dry);
+  deleteBranch(ctx, main, br, dry, choice);
 }
 
 /**
@@ -398,7 +440,7 @@ export function reapTargets(
  * that is not ours to end; one of ours started for another checkout that entered this one would be
  * stranded by removing the directory from under it.
  */
-function occupiedBySomeoneElse(ctx: Ctx, wt: string, except?: string): boolean {
+export function occupiedBySomeoneElse(ctx: Ctx, wt: string, except?: string): boolean {
   const { exec, cfg, reg } = ctx;
   const occ = occupantAt(exec, reg, wt, cfg.harness, panes(exec), except);
   if (!occ) return false;
@@ -427,7 +469,7 @@ function occupiedBySomeoneElse(ctx: Ctx, wt: string, except?: string): boolean {
 export function reapWorktrees(
   ctx: Ctx,
   targets: ReapTarget[],
-  o: { force: boolean; dry: boolean }
+  o: { force: boolean; dry: boolean; branch?: BranchChoice }
 ) {
   const { exec, cfg } = ctx;
   let ok = true;
@@ -451,7 +493,7 @@ export function reapWorktrees(
         killWorktreeSession(ctx, t.sess);
         info(ctx, `reaped ${t.sess} (was pid ${pid || "-"}, ${st})`);
       }
-      removeWorktree(ctx, t.sess, wt, br, o.dry);
+      removeWorktree(ctx, t.sess, wt, br, o.dry, o.branch);
       continue;
     }
     const wt = t.wt!;
@@ -462,7 +504,7 @@ export function reapWorktrees(
     const br = branchAt(exec, wt);
     const label = labelForWorktree(exec, cfg.harness, wt, noBranch(br) ? "" : br);
     info(ctx, `${o.dry ? "would reap" : "reaping"} worktree ${label || wt} (no session running)`);
-    removeWorktree(ctx, wtSessFor(label || "unnamed"), wt, br, o.dry);
+    removeWorktree(ctx, wtSessFor(label || "unnamed"), wt, br, o.dry, o.branch);
   }
   return ok;
 }

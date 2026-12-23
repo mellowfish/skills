@@ -90,6 +90,12 @@ The tool keeps its own guards underneath: the `ps-` and `wts-` prefixes as the a
   It never touches residue whose `.git` link is gone, since git run there answers for the main checkout and would read the removal as done.
 - **The brief `start` copies in is the only untracked file `reap` ignores.** Counting it kept every worktree started the way the skill says to.
   A lockfile left by `--install` still counts as work, so a repo that commits none needs it deleted first; [cleanup.md](references/cleanup.md) says how to tell.
+- **`reap --self` is two processes**, laid out at the top of [`self-reap.ts`](scripts/lib/self-reap.ts): `reap` kills before it judges, so a session running it on itself would die with nobody told what was kept.
+  The command half checks first and stays as a background command, because its exit is the only way to say something in a session without typing into its pane, which could answer an open dialog.
+- **It reads the end of the turn from the transcript, not from `idle`**: that waiting command keeps the session `busy` ([fact 14](references/environment-facts.md)).
+- **Any new turn cancels a self-reap**, rather than reaping at the next idle, since whoever sent the message is still using the session; a slash command counts.
+- **An unmerged branch is a question, not a refusal.** Most such requests mean "abandon this", so sending someone to their own terminal for a git command is silly, and keeping the branch without a word is a quiet failure; the flag carries the answer.
+- **Only an unusual self-reap is logged**, since reaping merged work is routine; a deleted unmerged branch's line holds its last commit.
 - **The `worktree-created` hook is the person's own script**, run once per worktree, before the first launch there, with no timeout; a failure only warns.
   `resume` and `restart` run it too in a worktree that has not had it, such as a hand-made one; a mark in the worktree's git dir keeps it to once, so it never overwrites an `.env` a session has edited.
   A fresh worktree lacks everything git ignores, and what fills it is each person's own.

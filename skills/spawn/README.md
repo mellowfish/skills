@@ -56,6 +56,7 @@ Ask in plain words:
 - "Kick off the token cleanup in a worktree", after you and the agent have written a brief.
 - "Restore my sessions" after a reboot, or "restart everything" after a Claude Code update.
 - "Clean up the archived sessions", or "what's safe to reap?"
+- "The PR merged, reap yourself", said to a worktree session that has finished
 
 Or run `sessions` yourself; `sessions help` documents every verb and flag.
 

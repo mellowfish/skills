@@ -49,7 +49,9 @@ Match each candidate to one, and say which and why before touching anything:
   This is the case where removing the worktree would lose real work, and git's refusal is a backstop, not the plan.
 - **Pushed, no PR, and the person is done with it** — `reap`.
   The session and worktree go; the branch is `KEPT` as unmerged, since a pushed copy may since have been deleted or rewritten.
-  When `origin/<branch>` holds its tip, say so, and deleting the local branch by hand is the person's call.
+  `reap -n` says whether it is on origin at the same commit; pass that on and ask once whether the local branch should go too, then add `--delete-branch` on a yes.
+- **Abandoned, commits and all** — `reap --delete-branch`, once the person has said yes to losing them.
+  The output names the branch's last commit, which brings it back while git still has it.
 - **Uncommitted or untracked work** — `stop`, keep the worktree, and surface what is sitting there.
   The brief `start` copied in does not count.
   The usual leftovers that do are a lockfile that `--install` wrote in a repo that commits none, and what the person's `worktree-created` hook laid down where the repo does not ignore it, such as an `.env`.
