@@ -40,6 +40,19 @@ ESLint enforces the rules marked *(lint)*.
 - **A control character in a string is written as its escape**, `"\0"` and never the raw byte, which makes git treat the whole file as binary and show no diff.
   A file-writing tool can turn the escape into the byte, so check with `file <path>` after writing one: it should say text, not data.
 
+## Failures
+
+`Result` is neverthrow's: `bin/` imports the package, and each skill with scripts has its own `result.ts`, for the reason in `stack.md`.
+
+- **Return a `Result`** for a refusal the person can act on, or an outcome the caller branches on.
+  A union written by hand, such as `{ ok: true } | { ok: false; reason }`, is a `Result` that isn't one.
+- **Throw** for what nobody handles, such as a missing binary or an unreadable disk.
+- **An error is a typed object with a `reason` code**, never a string, so no caller reads a message to learn what happened.
+- **Chain with `andThen`** when each step needs only the last one's value, and use `safeTry` when a step needs several earlier ones.
+- **A returned `Result` is never ignored** *(lint)*, whether by a bare call, `void`, or a callback whose caller ignores what it returns.
+  One kept in a variable and never checked passes, if the variable is read at all.
+- **`result.ts` gains only what neverthrow has**, under neverthrow's name, and all three copies change together.
+
 ## Files a script saves
 
 Installed copies already have these files on disk, and an old process can still be running when an update lands.

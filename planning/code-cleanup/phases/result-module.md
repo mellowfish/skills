@@ -4,17 +4,17 @@
 
 ## Deliverables
 
-- [ ] `result.ts`: `ok`, `err`, `Ok`, `Err`, `Result`, `fromThrowable`, `safeTry`, and the synchronous methods the code uses.
+- [x] `result.ts`: `ok`, `err`, `Ok`, `Err`, `Result`, `fromThrowable`, `safeTry`, and the synchronous methods the code uses.
   Start from `map`, `mapErr`, `andThen`, `orElse`, `match`, `isOk`, `isErr`, `unwrapOr` and `Result.combine`.
-- [ ] A one-line header comment, with the detail in `.ai/stack.md` for us and each skill's `MAINTAINING.md` for others: this is neverthrow's interface, which version, what is left out, and the rule in decision 0002.
+- [x] A one-line header comment, with the detail in `.ai/stack.md` for us and each skill's `MAINTAINING.md` for others: this is neverthrow's interface, which version, what is left out, and the rule in decision 0002.
   It carries neverthrow's MIT notice if any of its source or types are copied.
-- [ ] neverthrow as a dev dependency, used by `bin/` directly and by the tests:
+- [x] neverthrow as a dev dependency, used by `bin/` directly and by the tests:
   - one behaviour suite run against both modules;
   - a type test that our signatures match its own.
-- [ ] One copy each in `branch-review`, `planning` and `spawn`, with a test that they are identical.
-- [ ] A lint rule against ignoring a returned `Result`.
+- [x] One copy each in `branch-review`, `planning` and `spawn`, with a test that they are identical.
+- [x] A lint rule against ignoring a returned `Result`.
   A dropped `Err` is silent where a throw was not, and in `reap` that could delete work after a failed check.
-- [ ] `.ai/conventions.md` says when to return a `Result` and when to throw, and `.ai/stack.md` records why the module is ours.
+- [x] `.ai/conventions.md` says when to return a `Result` and when to throw, and `.ai/stack.md` records why the module is ours.
 
 ## When to use which
 
