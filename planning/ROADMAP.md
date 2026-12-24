@@ -8,12 +8,11 @@ A shipped entry moves to Done with a `(shipped YYYY-MM-DD)` stamp and gets trimm
 
 ## In progress
 
-Nothing yet.
+- **[Code cleanup](code-cleanup/README.md)**: full-word names, one-parameter signatures, a neverthrow-shaped `Result`, and data checked once where it comes in.
 
 ## Up next
 
-- **Code cleanup pass**: go through the repo's existing code for bad patterns that got past review, and fix them.
-  Which patterns, and whether any earns a lint rule or an entry in `.ai/conventions.md`, is settled when the work starts.
+Nothing yet.
 
 ## Later
 

@@ -1,0 +1,78 @@
+# Code cleanup
+
+- **Status:** Planning
+
+## Summary
+
+The repo's TypeScript has picked up habits that got past review: names cut down to a letter or two, checks repeated far from where the data came in, and long functions whose failure paths are hard to follow.
+This work fixes them in `bin/` and in the scripts of `branch-review`, `planning` and `spawn`, and leaves behind lint rules and conventions that stop them coming back.
+
+Behaviour stays the same throughout.
+The tests keep their assertions; only names and call shapes in them change, apart from new tests for new code.
+
+It lands as two pull requests: names and parameters first, which is mechanical and quick to review, then the logic.
+
+## What we know
+
+Counts are from the start of the work and exclude tests.
+
+- **Names:** 3,418 are declared, and about 600 are a single letter.
+  The commonest abbreviations are `ctx` (88), `cfg` (66), `sess` (41), `wt` (27) and `br` (18).
+
+- **Parameters:** functions taking more than one, callbacks passed inline not counted: `spawn` 212 of 328, `branch-review` 30 of 70, `planning` 4 of 22, `bin/` 6 of 29.
+
+- **The longest functions** are `run` in `spawn`'s `cli.ts` (310 lines), `startWorktree` in its `worktree.ts` (301) and `plan` in `branch-review`'s `prepare.ts` (251).
+
+- **Failure has several shapes:** thrown `SessionsError`, `Refusal` and `WorkItemError`, the `{ ok, error }` union in `accounts.ts`, `{ stop }` in `self-reap.ts`, and functions such as `mergedPrVerdict` where `undefined` means yes and a string is the reason for no.
+
+- **Most `try` blocks guard a real boundary**, a file or JSON, and stay in some form.
+  The unneeded checks come from what those boundaries let through:
+  - `loadAgents` in `claude-code.ts` casts parsed JSON to `Agent`, so later code re-checks fields the type already promises.
+  - `""` often stands for "missing", so each caller checks again.
+  - `primary.ts` and `list.ts` recover an account name by running a regex over an error message.
+  - `hook.ts` can write to the path `""` and rely on the `catch`.
+  - `isDir`, `isFile` and `sub` are each defined more than once in `spawn`.
+
+- **The scripts are synchronous throughout**, so nothing needs an async result type.
+
+- **An installed skill has no `node_modules`, and a folder can be copied on its own**, so a skill can import neither a package nor another skill's file; see [`stack.md`](../../.ai/stack.md).
+
+- **Files the scripts write, and whether their keys need renaming:**
+
+  | File                                 | Abbreviated keys          | Read by                                               |
+  | ------------------------------------ | ------------------------- | ----------------------------------------------------- |
+  | `watch.json`                         | `sess`                    | the watcher, `list`, and the next bulk pass           |
+  | `self-reap/<session>.json`           | `sess`, `wt`, `br`, `tip` | the command and the reaper, two processes             |
+  | `roster.jsonl`, `names.jsonl`        | none                      | every verb; other local tooling may read the roster   |
+  | `list --json` (printed, never saved) | none                      | agents following `references/cleanup.md`              |
+  | a review run's `manifest.md`         | none                      | the later stages, and the review agents by field name |
+
+- **The roster gets no version field**, since none of its keys change; a missing version reads as version 1 if one is ever added.
+
+- **Comments:** `spawn` has 197 longer than a line, about a fifth of its lines, and many record how Claude Code, tmux or git was seen to behave.
+
+- **23 TypeScript files have kebab-case names.**
+  Three are run by path from outside the code: `branch-review.ts` and `work-items.ts` from skill text, `write-fence.ts` from the marketplace's hook.
+
+- **Two versions can meet in one file**, since an update can land while a watcher or a reaper is still running the old code.
+
+## Phases
+
+- [ ] **Phase 1: Conventions and lint rules** — next; [spec](phases/conventions-and-lint.md).
+- [ ] **Phase 2: File names, names and parameters** — [spec](phases/names-and-parameters.md); ends the first pull request.
+- [ ] **Phase 3: The result module** — [spec](phases/result-module.md).
+- [ ] **Phase 4: `branch-review` and `planning` logic** — the smaller trial; [spec](phases/logic.md).
+- [ ] **Phase 5: `spawn` logic** — [spec](phases/logic.md); ends the second pull request.
+
+## Open questions
+
+No open questions remain.
+
+## Decisions
+
+- [0001 — One positional parameter, or one object](decisions/0001-one-positional-parameter.md) — read when writing or converting any function signature.
+- [0002 — Our own result module, with neverthrow's exact interface](decisions/0002-neverthrow-interface.md) — read before touching `result.ts` or returning a failure.
+- [0003 — Renamed keys are migrated, and changed files get a version](decisions/0003-migrate-saved-files.md) — read before changing a key in any file a script writes.
+- [0004 — The author's TypeScript conventions apply here](decisions/0004-typescript-conventions.md) — read when writing `.ai/conventions.md`, naming a file, or adding an error reason or a fixed set of values.
+- [0005 — Naming and decomposition before comments](decisions/0005-naming-before-comments.md) — read before writing, keeping or cutting a comment.
+- [0006 — The work-items script is not offered for copying](decisions/0006-no-copying-work-items.md) — read when converting `work-items.ts`, or when someone asks to run it in CI.
