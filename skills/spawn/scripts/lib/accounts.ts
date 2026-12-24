@@ -11,7 +11,7 @@
  *
  * The map is the tool's; what an account changes in a process's environment is the harness's.
  */
-import fs from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { type Config, SessionsError } from "./config.ts";
 import { type Exec, output } from "./exec.ts";
 import type { Harness } from "./harness/index.ts";
@@ -27,21 +27,21 @@ export interface Accounts {
   list: Account[];
 }
 
-export function loadAccounts(cfg: Config): Accounts {
-  const file = cfg.accountsFile;
-  if (!fs.existsSync(file)) {
+export function loadAccounts(config: Config): Accounts {
+  const file = config.accountsFile;
+  if (!existsSync(file)) {
     return {
       implicit: true,
       file,
-      list: [{ name: "default", dir: cfg.harness.defaultAccountDir() }],
+      list: [{ name: "default", dir: config.harness.defaultAccountDir() }],
     };
   }
   const list: Account[] = [];
-  const lines = fs.readFileSync(file, "utf8").split("\n");
+  const lines = readFileSync(file, "utf8").split("\n");
   // A trailing newline leaves one empty element that is not a line of the file.
   if (lines.at(-1) === "") lines.pop();
-  lines.forEach((raw, idx) => {
-    const at = `${file}:${idx + 1}`;
+  lines.forEach((raw, index) => {
+    const at = `${file}:${index + 1}`;
     const line = raw.replace(/\r$/, "");
     if (/^\s*(#|$)/.test(line)) return;
     const tab = line.indexOf("\t");
@@ -50,11 +50,11 @@ export function loadAccounts(cfg: Config): Accounts {
     let dir = line.slice(tab + 1);
     if (!/^[A-Za-z0-9_-]+$/.test(name))
       throw new SessionsError(`${at}: bad account name '${name}'`);
-    if (dir === "~" || dir.startsWith("~/")) dir = cfg.home + dir.slice(1);
+    if (dir === "~" || dir.startsWith("~/")) dir = config.home + dir.slice(1);
     if (dir.endsWith("/")) dir = dir.slice(0, -1);
     if (!dir.startsWith("/"))
       throw new SessionsError(`${at}: folder for '${name}' must be absolute or ~/…`);
-    if (list.some((a) => a.name === name))
+    if (list.some((account) => account.name === name))
       throw new SessionsError(`${at}: account '${name}' is listed twice`);
     list.push({ name, dir });
   });
@@ -64,8 +64,14 @@ export function loadAccounts(cfg: Config): Accounts {
 }
 
 /** The folder for an account name, or undefined for a name the map lacks. */
-export function accountDir(accts: Accounts, name: string): string | undefined {
-  return accts.list.find((a) => a.name === name)?.dir;
+export function accountDir({
+  accounts,
+  name,
+}: {
+  accounts: Accounts;
+  name: string;
+}): string | undefined {
+  return accounts.list.find((account) => account.name === name)?.dir;
 }
 
 /** What putting a process on an account changes in its environment. */
@@ -78,22 +84,32 @@ export interface AccountEnv {
  * The environment change that puts a process on an account: nothing for the implicit account,
  * which inherits, and otherwise whatever the harness says selects that folder.
  */
-export function accountEnv(
-  accts: Accounts,
-  name: string,
-  harness: Pick<Harness, "accountEnv">
-): AccountEnv {
-  if (accts.implicit) return { unset: [], set: {} };
-  const dir = accountDir(accts, name);
+export function accountEnv({
+  accounts,
+  name,
+  harness,
+}: {
+  accounts: Accounts;
+  name: string;
+  harness: Pick<Harness, "accountEnv">;
+}): AccountEnv {
+  if (accounts.implicit) return { unset: [], set: {} };
+  const dir = accountDir({ accounts, name });
   if (dir === undefined) throw new SessionsError(`unknown account '${name}'`);
   return harness.accountEnv(dir);
 }
 
 /** A child environment with the account's change applied, for `Exec`. */
-export function applyEnv(base: NodeJS.ProcessEnv, ae: AccountEnv): NodeJS.ProcessEnv {
+export function applyEnv({
+  base,
+  change,
+}: {
+  base: NodeJS.ProcessEnv;
+  change: AccountEnv;
+}): NodeJS.ProcessEnv {
   const env = { ...base };
-  for (const k of ae.unset) delete env[k];
-  return Object.assign(env, ae.set);
+  for (const name of change.unset) delete env[name];
+  return Object.assign(env, change.set);
 }
 
 /**
@@ -104,12 +120,12 @@ export function applyEnv(base: NodeJS.ProcessEnv, ae: AccountEnv): NodeJS.Proces
  * a work account's folder once ended up under a personal repo's session. `env` execs, so the pane
  * pid is still the harness's.
  */
-export function envWords(ae: AccountEnv): string[] {
-  if (ae.unset.length === 0 && Object.keys(ae.set).length === 0) return [];
+export function envWords(change: AccountEnv): string[] {
+  if (change.unset.length === 0 && Object.keys(change.set).length === 0) return [];
   return [
     "env",
-    ...ae.unset.flatMap((k) => ["-u", k]),
-    ...Object.entries(ae.set).map(([k, v]) => `${k}=${v}`),
+    ...change.unset.flatMap((name) => ["-u", name]),
+    ...Object.entries(change.set).map(([name, value]) => `${name}=${value}`),
   ];
 }
 
@@ -123,35 +139,46 @@ export type AccountChoice =
  * A name the map lacks is an error. It never falls through to the next source instead: a typo
  * silently launching on the other subscription is the one failure the map exists to rule out.
  */
-export function resolveAccount(
-  accts: Accounts,
-  exec: Exec,
-  o: { explicit?: string; remembered?: string; rememberedFrom?: string; dir: string }
-): AccountChoice {
+export function resolveAccount({
+  accounts,
+  exec,
+  ...options
+}: {
+  accounts: Accounts;
+  exec: Exec;
+  explicit?: string;
+  remembered?: string;
+  rememberedFrom?: string;
+  dir: string;
+}): AccountChoice {
   // Nothing can be remembered with one account, and an entry left behind from when there was a
   // map must not make a map-less run fail.
-  const remembered = accts.implicit ? "" : (o.remembered ?? "");
+  const remembered = accounts.implicit ? "" : (options.remembered ?? "");
   let account: string;
   let from: string;
   const fromGit = () =>
-    output(exec, "git", ["-C", o.dir, "config", "--get", "sessions.account"])?.trim() ?? "";
+    output({
+      exec,
+      command: "git",
+      args: ["-C", options.dir, "config", "--get", "sessions.account"],
+    })?.trim() ?? "";
   let git: string;
-  if (o.explicit) {
-    account = o.explicit;
+  if (options.explicit) {
+    account = options.explicit;
     from = "--account";
   } else if (remembered) {
     account = remembered;
-    from = o.rememberedFrom ?? "the remembered account";
+    from = options.rememberedFrom ?? "the remembered account";
   } else if ((git = fromGit())) {
     account = git;
     from = "git config sessions.account";
   } else {
-    account = accts.list[0]!.name;
-    from = accts.implicit ? "no account map" : `first line of ${accts.file}`;
+    account = accounts.list[0]!.name;
+    from = accounts.implicit ? "no account map" : `first line of ${accounts.file}`;
   }
-  if (accountDir(accts, account) !== undefined) return { ok: true, account, from };
-  const error = accts.implicit
-    ? `unknown account '${account}' (from ${from}) — there is no ${accts.file}, so the only account is 'default'`
-    : `unknown account '${account}' (from ${from}) — ${accts.file} has: ${accts.list.map((a) => a.name).join(" ")}`;
+  if (accountDir({ accounts, name: account }) !== undefined) return { ok: true, account, from };
+  const error = accounts.implicit
+    ? `unknown account '${account}' (from ${from}) — there is no ${accounts.file}, so the only account is 'default'`
+    : `unknown account '${account}' (from ${from}) — ${accounts.file} has: ${accounts.list.map((account) => account.name).join(" ")}`;
   return { ok: false, error };
 }

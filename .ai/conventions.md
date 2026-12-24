@@ -6,8 +6,7 @@ The default agent behaviour still applies — this file only captures what is *s
 This file grows as calls get made.
 An empty section is honest; an invented one is not.
 
-ESLint enforces the rules marked *(lint)*, except in the folders listed as `NOT_YET_CONVERTED` in `eslint.config.js`.
-Write new code there to these rules anyway.
+ESLint enforces the rules marked *(lint)*.
 
 ## Names
 

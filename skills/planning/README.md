@@ -15,7 +15,7 @@ Ask your agent to plan a piece of work, fold a shipped phase, settle an open que
 - **Open questions are worked one at a time**: options, a recommendation and the tradeoffs, then the person decides.
 - **Closing out is a sequence**, because deleting the folder is the one moment knowledge is lost for good: commit what is pending, harvest the decisions and the log, place what the code does not already show, repoint every link to the folder, stamp the work done, then delete it.
 - **Parent work**, such as an epic split into children, gets a routing table rather than a work log; see [`PARENT-WORK.md`](PARENT-WORK.md).
-- **Work spread over several repos** can be laid out as work items with dependencies instead of phases, with the dependency graph and the ready lists generated from a table by [`scripts/work-items.ts`](scripts/work-items.ts); see [`WORK-ITEMS.md`](WORK-ITEMS.md).
+- **Work spread over several repos** can be laid out as work items with dependencies instead of phases, with the dependency graph and the ready lists generated from a table by [`scripts/workItems.ts`](scripts/workItems.ts); see [`WORK-ITEMS.md`](WORK-ITEMS.md).
 - **An optional roadmap**, `planning/ROADMAP.md`, is a durable parking lot for work not yet started, offered when a repo has no tracker.
 - **Migrating an older flat planning file** into a folder is covered in [`MIGRATING.md`](MIGRATING.md).
 

@@ -48,7 +48,7 @@ A reviewer holding general shell access is read-only only by its own compliance,
 Everything a reviewer used a shell for is now script work — `prepare` and `assemble` write the diffs, `fetch` reads sibling repos at the authoritative ref.
 
 The agents hold `Write` instead, fenced to the run directory and, per agent, the one repo file it owns.
-The fence is one plugin-wide [`PreToolUse` hook](https://code.claude.com/docs/en/hooks), [`scripts/write-fence.ts`](scripts/write-fence.ts), because a plugin's agents ignore `hooks` frontmatter.
+The fence is one plugin-wide [`PreToolUse` hook](https://code.claude.com/docs/en/hooks), [`scripts/writeFence.ts`](scripts/writeFence.ts), because a plugin's agents ignore `hooks` frontmatter.
 It reads `agent_type` from the hook input, checks paths only for the four review agents, and lets every other caller through, the main session included.
 It catches every error and exits 2, since an uncaught Node error exits 1, which Claude Code treats as non-blocking.
 It was confirmed firing from a GitHub marketplace install on Claude Code 2.1.348, refusing a reviewer's write outside its run directory while the main session wrote freely.

@@ -113,6 +113,7 @@ The format is fixed — the `fetch` script parses it:
 # Cross-repo requests
 
 ## billing-api
+
 - checkout: ~/code/billing-api
 - ref: origin/main
 - why: the plan names main as the deployed contract; the checkout sits on a feature branch
@@ -135,6 +136,7 @@ When the spawn prompt says `Light review: one area.`, write exactly one area hol
 # Areas
 
 ## api
+
 Steer: this area holds the migration, so the stored shape is the thing to scrutinise.
 
 - src/api/routes.ts

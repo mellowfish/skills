@@ -35,6 +35,7 @@ If a group's settled batch was split for size, take its parts in order before mo
 1. **Each finding goes through this loop on its own**: in wave order when a wave is in progress, otherwise most-severe-first (the user may reorder either way).
    Presentation is batched (see above); the decisions and edits are not, so each finding still gets its own label and its own answer.
    When the user answers only part of a batch, edit the answered findings and ask again about the rest — the ones left open are usually the ones that need more discussion, and a finding whose answer would change another's options is already presented on its own.
+
 2. **Re-check the premise, then restate it plainly** — what's wrong and the failure mode — so the decision has context without re-reading the whole file.
    Before presenting, re-read what the finding cites as it stands now — the code, and above all any doc in another repo, which moves while the findings file waits between sittings — and the answers already given in this sitting, since one can make a later finding moot.
    If the defect is already gone, present it as a one-line close with its own label in the current block, not a fork.
@@ -42,6 +43,7 @@ If a group's settled batch was split for size, take its parts in order before mo
    **Plain means observable**: who does what, what they see, and what goes wrong, in the words of the product rather than the review.
    Spell out anything the user would have to look up — the term the findings file coined, a reviewer's shorthand (`kick`, `the !`, `floor raising`), a symbol with no context — and give each finding its own restatement, never one summary melded across several.
    About fourteen sessions stalled on a restatement the user could not parse ("I have no idea what you mean for 1/B… 4/D again"), and each cost a round trip to re-explain.
+
 3. **Where the finding's `Decision` line reads `None needed`, don't manufacture options.** Restate the fix in a line or two and ask for a straight yes — for a settled wave, every one of them in the same block.
    That is the whole saving the fast lane buys — it removes the round of options-and-tradeoffs, not the confirmation, and it does not make the item any less rejectable.
    Two things still hold: the proportionality tests apply exactly as they do to anything else (a settled fix can still fail one, and then the answer is "this isn't a finding"), and **if restating it turns up a fork, the label was wrong** — say so and work it as a fork from there.
@@ -59,6 +61,7 @@ If a group's settled batch was split for size, take its parts in order before mo
    Users asked for both by hand ("can we just remove that fallback?"; "some basic comparison of existing standards in the repo").
    **Never write an option that enumerates a set the code already owns** — a count of packages, a list of callers, a hand-copied category list.
    Point at the source, or name the rule that selects them, so the next addition cannot make the text stale.
+
 4. **The user decides: fix (and which approach), defer, or reject.** Only after they decide do you do the work.
    **A finding with a `Lint rule` line gets one more label**, for adding the rule beside the fix — in a settled wave too, where it is the only extra label the finding carries.
    Accepting it also picks how the Where line's existing violations are handled; the three ways are in [`SKILL.md`](SKILL.md) → "The Lint rule line".
@@ -68,9 +71,11 @@ If a group's settled batch was split for size, take its parts in order before mo
    **Check the calibration before offering a rejection on one of those tests.** The findings file's lead names the calibration the review ran under, and a calibration may carve an explicit exception to a test and win over it — an identity repo exempting user-scoping predicates from the plausible-edit test is the standard case.
    A finding the calibration deliberately allowed did not fail a test, and rejecting it here undoes at burn-down exactly what the calibration was written to protect.
    Where the reviewer said it was applying an exception, that is the signal: treat the test as satisfied, not failed.
+
 5. **Keep the fix proportional to the finding.** Implement the smallest change that addresses the stated defect.
    If the fix starts growing guards for infrastructure failures the finding never claimed — a `try`/`catch` around a read, a result check the error handler makes redundant, a test that injects a fault to reach a branch — **stop and re-present**, because the finding has outgrown itself and that is how the over-engineering this skill guards against gets in.
    A finding about a wrong ordering rule is fixed by correcting the ordering, not by hardening everything the function touches.
+
 6. **Record the decision in the doc** (see status handling below), then surface the next finding.
 
 **Label every option, so the answer is short enough to type on a phone.** Burn-down sittings are often driven from a phone, and an unlabeled option list forces the user to retype a summary phrase per decision just to say which one they want.
@@ -170,9 +175,11 @@ A home is durable when a reader who does not know it exists will still find it:
 
   **Reach for a doc that already exists before reaching for the tracker.** Most deferrals belong in one, and writing "file a ticket" as the home converts "this needs somewhere to live" into "go open the tracker" — a heavier ask, usually not the one that was meant, and the reason a deferral then sits homeless.
   Say the thread needs a **home**, not a filing, and name the doc.
+
 - **Not good enough:** a doc comment on the symbol in question, or a paragraph in another piece of work's plan.
   Both are *correct* placements and both have failed in practice — the reader has to already suspect the finding exists to look there, which is exactly what they don't know.
   **For a hand-off this is the same failure in a sharper form: a mention is not ownership.** A paragraph describing the issue in another plan is exactly this "not good enough" shape, even though it names the right repo — the gate needs the receiving plan to own it as work, not just refer to it.
+
 - **Never:** a chat message, or the assumption that the next phase's session will have read this file.
 
 **Doing the migration is not the same as it working.** On the work that produced this rule, all three of one review's deferrals were migrated thoughtfully, to defensible homes, and all three still went unread through four subsequent phases.

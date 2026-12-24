@@ -7,8 +7,19 @@
  * pieces — roots, the account map, the `worktree-created` hook. An optional piece that is absent is
  * never "missing"; one that is present but broken is.
  */
-import fs from "node:fs";
-import path from "node:path";
+import {
+  type Stats,
+  accessSync,
+  constants,
+  lstatSync,
+  mkdirSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { loadAccounts } from "./accounts.ts";
 import { type Config, SessionsError } from "./config.ts";
 import type { Exec } from "./exec.ts";
@@ -23,9 +34,11 @@ const NODE_FLOORS: [number, number][] = [
 ];
 
 export function nodeOk(version: string): boolean {
-  const [maj = 0, min = 0] = version.split(".").map(Number);
-  if (maj >= 24) return true;
-  return NODE_FLOORS.some(([m, n]) => maj === m && min >= n);
+  const [major = 0, minor = 0] = version.split(".").map(Number);
+  if (major >= 24) return true;
+  return NODE_FLOORS.some(
+    ([floorMajor, floorMinor]) => major === floorMajor && minor >= floorMinor
+  );
 }
 
 type State = "ok" | "missing" | "optional";
@@ -37,29 +50,29 @@ interface Check {
   fix?: string;
 }
 
-export interface SetupIo {
-  out(s: string): void;
+export interface SetupOutput {
+  out(text: string): void;
 }
 
-const realpath = (p: string) => {
+const realpath = (path: string) => {
   try {
-    return fs.realpathSync(p);
+    return realpathSync(path);
   } catch {
     return undefined;
   }
 };
 
-function pathDirs(cfg: Config): string[] {
-  return (cfg.env.PATH ?? "").split(":").filter(Boolean);
+function pathDirs(config: Config): string[] {
+  return (config.env.PATH ?? "").split(":").filter(Boolean);
 }
 
 /** The first `sessions` a shell would run, or undefined. */
-function onPath(cfg: Config): string | undefined {
-  for (const d of pathDirs(cfg)) {
-    const f = path.join(d, "sessions");
+function onPath(config: Config): string | undefined {
+  for (const dir of pathDirs(config)) {
+    const file = join(dir, "sessions");
     try {
-      fs.accessSync(f, fs.constants.X_OK);
-      if (fs.statSync(f).isFile()) return f;
+      accessSync(file, constants.X_OK);
+      if (statSync(file).isFile()) return file;
     } catch {
       // Not here; keep looking.
     }
@@ -68,28 +81,39 @@ function onPath(cfg: Config): string | undefined {
 }
 
 /** The launcher a link should point at: the harness's stable copy of this one, when it has one. */
-export function linkTarget(cfg: Config): string {
-  return cfg.harness.stablePath?.(cfg.launcher) ?? cfg.launcher;
+export function linkTarget(config: Config): string {
+  return config.harness.stablePath?.(config.launcher) ?? config.launcher;
 }
 
-/** Whether `f` runs this install's launcher, through whichever path it was linked by. */
-function isOurs(cfg: Config, f: string): boolean {
-  const real = realpath(f);
-  return real !== undefined && [cfg.launcher, linkTarget(cfg)].some((p) => realpath(p) === real);
+/** Whether `file` runs this install's launcher, through whichever path it was linked by. */
+function isOurs({ config, file }: { config: Config; file: string }): boolean {
+  const real = realpath(file);
+  return (
+    real !== undefined &&
+    [config.launcher, linkTarget(config)].some((path) => realpath(path) === real)
+  );
 }
 
 /**
  * Where to suggest linking: beside a `sessions` already on PATH, which the link replaces, else a
  * usual per-user bin folder already on PATH, else the first of those.
  */
-function suggestedLinkDir(cfg: Config, found?: string): string {
-  if (found) return tilde(cfg, path.dirname(found));
-  const usual = [path.join(cfg.home, ".local", "bin"), path.join(cfg.home, "bin")];
-  const dirs = pathDirs(cfg);
-  return tilde(cfg, usual.find((d) => dirs.includes(d)) ?? usual[0]!);
+function suggestedLinkDir({ config, found }: { config: Config; found?: string }): string {
+  if (found) return tilde({ config, path: dirname(found) });
+  const usual = [join(config.home, ".local", "bin"), join(config.home, "bin")];
+  const dirs = pathDirs(config);
+  return tilde({ config, path: usual.find((dir) => dirs.includes(dir)) ?? usual[0]! });
 }
 
-function checks(exec: Exec, cfg: Config, nodeVersion: string): Check[] {
+function checks({
+  exec,
+  config,
+  nodeVersion,
+}: {
+  exec: Exec;
+  config: Config;
+  nodeVersion: string;
+}): Check[] {
   const out: Check[] = [];
   out.push(
     nodeOk(nodeVersion)
@@ -100,36 +124,39 @@ function checks(exec: Exec, cfg: Config, nodeVersion: string): Check[] {
           fix: "install Node 22.18 or later",
         }
   );
-  const tmux = exec.run("tmux", ["-V"]);
+  const tmux = exec.run({ command: "tmux", args: ["-V"] });
   out.push(
     tmux.code === 0
       ? { state: "ok", what: tmux.stdout.trim() || "tmux" }
       : { state: "missing", what: "tmux", fix: "brew install tmux" }
   );
-  const why = cfg.harness.notRunnable();
+  const why = config.harness.notRunnable();
   out.push(
     why
       ? { state: "missing", what: why }
-      : { state: "ok", what: `${cfg.harness.name} at ${tilde(cfg, cfg.harness.bin)}` }
+      : {
+          state: "ok",
+          what: `${config.harness.name} at ${tilde({ config, path: config.harness.bin })}`,
+        }
   );
 
-  const found = onPath(cfg);
-  const link = `sessions setup --link ${suggestedLinkDir(cfg, found)}`;
+  const found = onPath(config);
+  const link = `sessions setup --link ${suggestedLinkDir({ config, found })}`;
   if (!found)
     out.push({
       state: "missing",
       what: "the sessions command on PATH",
       fix: `${link} (a folder on PATH)`,
     });
-  else if (!isOurs(cfg, found))
+  else if (!isOurs({ config, file: found }))
     out.push({
       state: "missing",
-      what: `the sessions command on PATH is ${tilde(cfg, found)}, which runs ${tilde(cfg, realpath(found) ?? found)}, not this skill's ${tilde(cfg, linkTarget(cfg))}`,
+      what: `the sessions command on PATH is ${tilde({ config, path: found })}, which runs ${tilde({ config, path: realpath(found) ?? found })}, not this skill's ${tilde({ config, path: linkTarget(config) })}`,
       fix: `remove it, then ${link}`,
     });
-  else out.push({ state: "ok", what: `sessions on PATH at ${tilde(cfg, found)}` });
+  else out.push({ state: "ok", what: `sessions on PATH at ${tilde({ config, path: found })}` });
 
-  const roots = readRoots(cfg);
+  const roots = readRoots(config);
   out.push(
     roots.length
       ? {
@@ -137,8 +164,8 @@ function checks(exec: Exec, cfg: Config, nodeVersion: string): Check[] {
           // Depth and label too, so a `roots add` after setup shows here as done.
           what: `roots: ${roots
             .map(
-              (r) =>
-                `${r.name} (${[tilde(cfg, r.path), ...(r.depth !== 1 ? [`depth ${r.depth}`] : []), ...(r.label ? [`label ${r.label}`] : [])].join(", ")})`
+              (root) =>
+                `${root.name} (${[tilde({ config, path: root.path }), ...(root.depth !== 1 ? [`depth ${root.depth}`] : []), ...(root.label ? [`label ${root.label}`] : [])].join(", ")})`
             )
             .join(", ")}`,
         }
@@ -149,28 +176,31 @@ function checks(exec: Exec, cfg: Config, nodeVersion: string): Check[] {
         }
   );
 
-  const map = tilde(cfg, cfg.accountsFile);
+  const map = tilde({ config, path: config.accountsFile });
   try {
-    const accts = loadAccounts(cfg);
+    const accounts = loadAccounts(config);
     out.push(
-      accts.implicit
+      accounts.implicit
         ? {
             state: "optional",
             what: `account map: none (${map}) — sessions run on whichever login the environment selects`,
           }
-        : { state: "ok", what: `accounts: ${accts.list.map((a) => a.name).join(", ")} (${map})` }
+        : {
+            state: "ok",
+            what: `accounts: ${accounts.list.map((account) => account.name).join(", ")} (${map})`,
+          }
     );
-  } catch (e) {
-    if (!(e instanceof SessionsError)) throw e;
-    out.push({ state: "missing", what: `account map: ${e.message}` });
+  } catch (error) {
+    if (!(error instanceof SessionsError)) throw error;
+    out.push({ state: "missing", what: `account map: ${error.message}` });
   }
 
-  const hook = tilde(cfg, cfg.worktreeCreatedHook);
-  const hs = hookState(cfg.worktreeCreatedHook);
+  const hook = tilde({ config, path: config.worktreeCreatedHook });
+  const hookStatus = hookState(config.worktreeCreatedHook);
   out.push(
-    hs === "ready"
+    hookStatus === "ready"
       ? { state: "ok", what: `worktree-created hook: ${hook}` }
-      : hs === "absent"
+      : hookStatus === "absent"
         ? { state: "optional", what: `worktree-created hook: none (${hook})` }
         : {
             state: "missing",
@@ -182,81 +212,123 @@ function checks(exec: Exec, cfg: Config, nodeVersion: string): Check[] {
 }
 
 /** `--link <dir>`: put a `sessions` symlink in `dir`, or say it is there already. */
-function link(io: SetupIo, cfg: Config, typed: string, cwd: string, dry: boolean) {
-  const dir = expandPath(cfg, typed, cwd);
-  const dest = path.join(dir, "sessions");
-  const target = linkTarget(cfg);
-  if (!dry) fs.mkdirSync(dir, { recursive: true });
-  let stat: fs.Stats | undefined;
+function link({
+  io,
+  config,
+  typed,
+  cwd,
+  dry,
+}: {
+  io: SetupOutput;
+  config: Config;
+  typed: string;
+  cwd: string;
+  dry: boolean;
+}) {
+  const dir = expandPath({ config, path: typed, cwd });
+  const destination = join(dir, "sessions");
+  const target = linkTarget(config);
+  if (!dry) mkdirSync(dir, { recursive: true });
+  let stat: Stats | undefined;
   try {
-    stat = fs.lstatSync(dest);
+    stat = lstatSync(destination);
   } catch {
     stat = undefined;
   }
-  if (stat && isOurs(cfg, dest) && fs.readlinkSync(dest) === target) {
-    io.out(`=> ${tilde(cfg, dest)} already links to ${tilde(cfg, target)}\n`);
-  } else if (stat?.isSymbolicLink() && (isOurs(cfg, dest) || realpath(dest) === undefined)) {
+  if (stat && isOurs({ config, file: destination }) && readlinkSync(destination) === target) {
+    io.out(
+      `=> ${tilde({ config, path: destination })} already links to ${tilde({ config, path: target })}\n`
+    );
+  } else if (
+    stat?.isSymbolicLink() &&
+    (isOurs({ config, file: destination }) || realpath(destination) === undefined)
+  ) {
     // Ours by another path, or dangling: repointing it loses nothing.
-    const was = fs.readlinkSync(dest);
+    const was = readlinkSync(destination);
     if (!dry) {
-      fs.unlinkSync(dest); // not rmSync, which leaves a dangling link in place on some Node 24 builds
-      fs.symlinkSync(target, dest);
+      unlinkSync(destination); // not rmSync, which leaves a dangling link in place on some Node 24 builds
+      symlinkSync(target, destination);
     }
     io.out(
-      `=> ${dry ? "would repoint" : "repointed"} ${tilde(cfg, dest)} from ${tilde(cfg, was)} to ${tilde(cfg, target)}\n`
+      `=> ${dry ? "would repoint" : "repointed"} ${tilde({ config, path: destination })} from ${tilde({ config, path: was })} to ${tilde({ config, path: target })}\n`
     );
   } else if (stat) {
     throw new SessionsError(
-      `setup --link: ${tilde(cfg, dest)} is already there and is not this skill's launcher — remove it, or link into another folder`
+      `setup --link: ${tilde({ config, path: destination })} is already there and is not this skill's launcher — remove it, or link into another folder`
     );
   } else {
-    if (!dry) fs.symlinkSync(target, dest);
-    io.out(`=> ${dry ? "would link" : "linked"} ${tilde(cfg, dest)} -> ${tilde(cfg, target)}\n`);
-  }
-  if (!pathDirs(cfg).includes(dir))
+    if (!dry) symlinkSync(target, destination);
     io.out(
-      `=> ${tilde(cfg, dir)} is not on PATH — add it in your shell's startup file, or a shell will not find sessions\n`
+      `=> ${dry ? "would link" : "linked"} ${tilde({ config, path: destination })} -> ${tilde({ config, path: target })}\n`
+    );
+  }
+  if (!pathDirs(config).includes(dir))
+    io.out(
+      `=> ${tilde({ config, path: dir })} is not on PATH — add it in your shell's startup file, or a shell will not find sessions\n`
     );
 }
 
 /** `--root <name>=<path>`, repeatable. */
-function roots(io: SetupIo, cfg: Config, specs: string[], cwd: string, dry: boolean) {
+function roots({
+  io,
+  config,
+  specs,
+  cwd,
+  dry,
+}: {
+  io: SetupOutput;
+  config: Config;
+  specs: string[];
+  cwd: string;
+  dry: boolean;
+}) {
   for (const spec of specs) {
-    const eq = spec.indexOf("=");
-    if (eq <= 0)
+    const equalsAt = spec.indexOf("=");
+    if (equalsAt <= 0)
       throw new SessionsError(
         `setup --root: takes <name>=<path>, not '${spec}' — such as --root code=~/code`
       );
-    const { root, replaced } = addRoot(cfg, {
-      name: spec.slice(0, eq),
-      path: spec.slice(eq + 1),
+    const { root, replaced } = addRoot({
+      config,
+      name: spec.slice(0, equalsAt),
+      path: spec.slice(equalsAt + 1),
       cwd,
       dry,
     });
     const did = dry ? (replaced ? "would replace" : "would add") : replaced ? "replaced" : "added";
-    io.out(`=> ${did} root ${root.name}: ${tilde(cfg, root.path)}\n`);
+    io.out(`=> ${did} root ${root.name}: ${tilde({ config, path: root.path })}\n`);
   }
 }
 
 /** Do what the flags ask, then report. Exit 1 while anything is missing. */
-export function setup(
-  io: SetupIo,
-  exec: Exec,
-  cfg: Config,
-  o: { roots: string[]; link?: string; cwd: string; nodeVersion?: string; dry?: boolean }
-): number {
+export function setup({
+  io,
+  exec,
+  config,
+  ...options
+}: {
+  io: SetupOutput;
+  exec: Exec;
+  config: Config;
+  roots: string[];
+  link?: string;
+  cwd: string;
+  nodeVersion?: string;
+  dry?: boolean;
+}): number {
   // Each root is reported as it is added, so one refused after another leaves nothing unsaid, and
   // a rerun replaces rather than duplicates.
   // A dry run checks and reports each change it would make, and the report below shows the machine
   // as it stands, before any of them.
-  const dry = o.dry === true;
-  roots(io, cfg, o.roots, o.cwd, dry);
-  if (o.link !== undefined) link(io, cfg, o.link, o.cwd, dry);
+  const dry = options.dry === true;
+  roots({ io, config, specs: options.roots, cwd: options.cwd, dry });
+  if (options.link !== undefined) link({ io, config, typed: options.link, cwd: options.cwd, dry });
 
-  const all = checks(exec, cfg, o.nodeVersion ?? process.versions.node);
-  const w = Math.max(...all.map((c) => c.state.length));
-  for (const c of all) io.out(`${c.state.padEnd(w)}  ${c.what}${c.fix ? ` — ${c.fix}` : ""}\n`);
-  const missing = all.filter((c) => c.state === "missing").length;
+  const all = checks({ exec, config, nodeVersion: options.nodeVersion ?? process.versions.node });
+  const width = Math.max(...all.map((check) => check.state.length));
+  for (const check of all)
+    io.out(`${check.state.padEnd(width)}  ${check.what}${check.fix ? ` — ${check.fix}` : ""}\n`);
+  const missing = all.filter((check) => check.state === "missing").length;
   io.out(
     missing
       ? `=> ${missing} missing — fix ${missing === 1 ? "it" : "them"}, then run sessions setup again\n`

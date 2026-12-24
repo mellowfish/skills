@@ -4,13 +4,13 @@
  * The verbs that use it are in `worktree.ts`; what the harness needs before a launch is the
  * harness's (`prepareWorktree`).
  */
-import fs from "node:fs";
-import path from "node:path";
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import { type Accounts, accountEnv, envWords } from "./accounts.ts";
 import { type Config } from "./config.ts";
 import { type Exec, output } from "./exec.ts";
 import type { Harness } from "./harness/index.ts";
-import type { Ctx } from "./primary.ts";
+import type { Context } from "./primary.ts";
 
 /**
  * The account a worktree's session runs on, so a `resume --all` after a reboot brings each one back
@@ -22,8 +22,8 @@ import type { Ctx } from "./primary.ts";
  * it, and a session running `git add -A` would commit it. The git dir is never tracked, and git
  * removes it with the worktree.
  */
-export const ACCT_GITPATH = "sessions-account";
-export const ACCT_SRC = "the worktree's remembered account";
+export const ACCOUNT_GIT_PATH = "sessions-account";
+export const ACCOUNT_SOURCE = "the worktree's remembered account";
 
 /**
  * The cap guards a free-typed label from turning into a sentence; no consumer imposes it — git and
@@ -40,25 +40,25 @@ export const LABEL_MAX = 80;
  * backs up to the last `-` rather than cutting mid-word, so an over-long label degrades to a
  * shorter whole name instead of a torn one.
  */
-export function sanitizeLabel(s: string, max = LABEL_MAX): string {
-  let t = s
+export function sanitizeLabel({ text, max = LABEL_MAX }: { text: string; max?: number }): string {
+  let label = text
     .replace(/\s+/g, "-")
     .replace(/[^A-Za-z0-9_-]+/g, "-")
     .replace(/-+/g, "-")
     .replace(/^-+|-+$/g, "");
-  if (max > 0 && t.length > max) t = t.slice(0, max).replace(/-[^-]*$/, "");
-  return t.replace(/-+$/, "");
+  if (max > 0 && label.length > max) label = label.slice(0, max).replace(/-[^-]*$/, "");
+  return label.replace(/-+$/, "");
 }
 
 /** The timestamp a label falls back to, `YYYYMMDD-HHMMSS` in local time. */
-export function timestampLabel(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+export function timestampLabel(date: Date): string {
+  const twoDigits = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}${twoDigits(date.getMonth() + 1)}${twoDigits(date.getDate())}-${twoDigits(date.getHours())}${twoDigits(date.getMinutes())}${twoDigits(date.getSeconds())}`;
 }
 
 // ── git worktrees ───────────────────────────────────────────────────────────
 
-export interface Wt {
+export interface Worktree {
   path: string;
   /** Empty when the worktree is detached. */
   branch: string;
@@ -66,11 +66,11 @@ export interface Wt {
 }
 
 /** A path with symlinks resolved when it exists, as typed otherwise — for comparing, not showing. */
-export function norm(p: string): string {
+export function resolvedPath(path: string): string {
   try {
-    return fs.realpathSync(p);
+    return realpathSync(path);
   } catch {
-    return path.resolve(p);
+    return resolve(path);
   }
 }
 
@@ -79,25 +79,29 @@ export function norm(p: string): string {
  * session's business, and every guarantee a worktree verb makes rests on it only ever touching
  * linked worktrees and `wts-` sessions. Git always lists the main worktree first.
  */
-export function worktreesOf(exec: Exec, repo: string): Wt[] {
-  const out = output(exec, "git", ["worktree", "list", "--porcelain"], { cwd: repo }) ?? "";
-  const all: Wt[] = [];
-  let cur: Wt | undefined;
+export function worktreesOf({ exec, repo }: { exec: Exec; repo: string }): Worktree[] {
+  const out =
+    output({ exec, command: "git", args: ["worktree", "list", "--porcelain"], cwd: repo }) ?? "";
+  const all: Worktree[] = [];
+  let current: Worktree | undefined;
   for (const line of out.split("\n")) {
     if (line.startsWith("worktree ")) {
-      cur = { path: line.slice(9), branch: "", head: "" };
-      all.push(cur);
-    } else if (cur && line.startsWith("HEAD ")) cur.head = line.slice(5);
-    else if (cur && line.startsWith("branch "))
-      cur.branch = line.slice(7).replace(/^refs\/heads\//, "");
+      current = { path: line.slice(9), branch: "", head: "" };
+      all.push(current);
+    } else if (current && line.startsWith("HEAD ")) current.head = line.slice(5);
+    else if (current && line.startsWith("branch "))
+      current.branch = line.slice(7).replace(/^refs\/heads\//, "");
   }
-  const main = norm(repo);
-  return all.slice(1).filter((w) => norm(w.path) !== main);
+  const main = resolvedPath(repo);
+  return all.slice(1).filter((worktree) => resolvedPath(worktree.path) !== main);
 }
 
 /** The main checkout a worktree (or any directory inside a repo) belongs to. */
-export function repoOfWorktree(exec: Exec, dir: string): string | undefined {
-  const common = output(exec, "git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
+export function repoOfWorktree({ exec, dir }: { exec: Exec; dir: string }): string | undefined {
+  const common = output({
+    exec,
+    command: "git",
+    args: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
     cwd: dir,
   })?.trim();
   if (!common) return undefined;
@@ -105,20 +109,28 @@ export function repoOfWorktree(exec: Exec, dir: string): string | undefined {
 }
 
 /** A branch already pointing at this worktree's HEAD — the shape a cleared Desktop pane leaves. */
-export function branchPointingAt(exec: Exec, dir: string): string {
+export function branchPointingAt({ exec, dir }: { exec: Exec; dir: string }): string {
   const out =
-    output(
+    output({
       exec,
-      "git",
-      ["for-each-ref", "--format=%(refname:short)", "--points-at", "HEAD", "refs/heads"],
-      { cwd: dir }
-    ) ?? "";
+      command: "git",
+      args: ["for-each-ref", "--format=%(refname:short)", "--points-at", "HEAD", "refs/heads"],
+      cwd: dir,
+    }) ?? "";
   return out.split("\n")[0] ?? "";
 }
 
 /** `git config --get`: the value, or undefined when unset (set-to-empty is the empty string). */
-export function gitConfig(exec: Exec, dir: string, key: string): string | undefined {
-  const out = output(exec, "git", ["config", "--get", key], { cwd: dir });
+export function gitConfig({
+  exec,
+  dir,
+  key,
+}: {
+  exec: Exec;
+  dir: string;
+  key: string;
+}): string | undefined {
+  const out = output({ exec, command: "git", args: ["config", "--get", key], cwd: dir });
   return out === undefined ? undefined : out.replace(/\n$/, "");
 }
 
@@ -130,17 +142,22 @@ export function gitConfig(exec: Exec, dir: string, key: string): string | undefi
  * a person chose on purpose; if it was renamed to its ticket mid-work, that ticket id is the right
  * name. The directory is a last resort, for a worktree with no branch at all.
  */
-export function labelForWorktree(
-  exec: Exec,
-  harness: Harness,
-  dir: string,
-  branch: string
-): string {
-  if (!branch) return sanitizeLabel(path.basename(dir));
-  const pre = gitConfig(exec, dir, "sessions.branchPrefix");
-  if (pre) branch = branch.startsWith(pre) ? branch.slice(pre.length) : branch;
+export function labelForWorktree({
+  exec,
+  harness,
+  dir,
+  branch,
+}: {
+  exec: Exec;
+  harness: Harness;
+  dir: string;
+  branch: string;
+}): string {
+  if (!branch) return sanitizeLabel({ text: basename(dir) });
+  const prefix = gitConfig({ exec, dir, key: "sessions.branchPrefix" });
+  if (prefix) branch = branch.startsWith(prefix) ? branch.slice(prefix.length) : branch;
   const own = harness.branchPrefix;
-  return sanitizeLabel(own && branch.startsWith(own) ? branch.slice(own.length) : branch);
+  return sanitizeLabel({ text: own && branch.startsWith(own) ? branch.slice(own.length) : branch });
 }
 
 /**
@@ -152,22 +169,37 @@ export function labelForWorktree(
  * run unattended; falling back to the local branch beats refusing to start. A dry run fetches
  * nothing — it names the ref it would use.
  */
-export function resolveBase(ctx: Ctx, repo: string, o: { noFetch: boolean; dry: boolean }): string {
-  const { exec, cfg, io } = ctx;
+export function resolveBase({
+  context,
+  repo,
+  noFetch,
+  dry,
+}: {
+  context: Context;
+  repo: string;
+  noFetch: boolean;
+  dry: boolean;
+}): string {
+  const { exec, config, io } = context;
   const remote =
-    output(exec, "git", ["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"], {
+    output({
+      exec,
+      command: "git",
+      args: ["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"],
       cwd: repo,
     })?.trim() ?? "";
-  const def = remote.replace(/^origin\//, "") || "main";
-  if (o.noFetch) return def;
-  if (o.dry) return `origin/${def}`;
-  const r = exec.run("git", ["fetch", "--quiet", "origin", def], {
+  const defaultBranch = remote.replace(/^origin\//, "") || "main";
+  if (noFetch) return defaultBranch;
+  if (dry) return `origin/${defaultBranch}`;
+  const result = exec.run({
+    command: "git",
+    args: ["fetch", "--quiet", "origin", defaultBranch],
     cwd: repo,
-    env: { ...cfg.env, GIT_TERMINAL_PROMPT: "0" },
+    env: { ...config.env, GIT_TERMINAL_PROMPT: "0" },
   });
-  if (r.code === 0) return `origin/${def}`;
-  io.err(`sessions: fetch failed; basing on local ${def}\n`);
-  return def;
+  if (result.code === 0) return `origin/${defaultBranch}`;
+  io.err(`sessions: fetch failed; basing on local ${defaultBranch}\n`);
+  return defaultBranch;
 }
 
 /**
@@ -177,17 +209,22 @@ export function resolveBase(ctx: Ctx, repo: string, o: { noFetch: boolean; dry: 
  * sessions.stripPrefix acme-`), since such a prefix is the least informative part of a label. A
  * name that is only the prefix stays whole. None is stripped unless one is set.
  */
-export function repoShortName(exec: Exec, repo: string): string {
-  const short = gitConfig(exec, repo, "sessions.shortName");
+export function repoShortName({ exec, repo }: { exec: Exec; repo: string }): string {
+  const short = gitConfig({ exec, dir: repo, key: "sessions.shortName" });
   if (short) return short;
-  const name = path.basename(repo);
+  const name = basename(repo);
   const prefixes = (
-    output(exec, "git", ["config", "--get-all", "sessions.stripPrefix"], { cwd: repo }) ?? ""
+    output({
+      exec,
+      command: "git",
+      args: ["config", "--get-all", "sessions.stripPrefix"],
+      cwd: repo,
+    }) ?? ""
   )
     .split("\n")
     .filter(Boolean);
-  for (const p of prefixes)
-    if (name.startsWith(p) && name.length > p.length) return name.slice(p.length);
+  for (const prefix of prefixes)
+    if (name.startsWith(prefix) && name.length > prefix.length) return name.slice(prefix.length);
   return name;
 }
 
@@ -200,13 +237,31 @@ export function repoShortName(exec: Exec, repo: string): string {
  * removal's whole no-force discipline rests on — so unlock explicitly, keeping the two guards
  * independent. Tolerates "not locked".
  */
-export function unlockWorktree(exec: Exec, main: string, wt: string) {
-  exec.run("git", ["worktree", "unlock", wt], { cwd: main });
+export function unlockWorktree({
+  exec,
+  main,
+  worktree,
+}: {
+  exec: Exec;
+  main: string;
+  worktree: string;
+}) {
+  exec.run({ command: "git", args: ["worktree", "unlock", worktree], cwd: main });
 }
 
 /** Put the lock back on a worktree an unlock-then-remove did not actually remove. */
-export function lockWorktree(exec: Exec, main: string, wt: string, reason: string) {
-  exec.run("git", ["worktree", "lock", "--reason", reason, wt], { cwd: main });
+export function lockWorktree({
+  exec,
+  main,
+  worktree,
+  reason,
+}: {
+  exec: Exec;
+  main: string;
+  worktree: string;
+  reason: string;
+}) {
+  exec.run({ command: "git", args: ["worktree", "lock", "--reason", reason, worktree], cwd: main });
 }
 
 /**
@@ -216,14 +271,14 @@ export function lockWorktree(exec: Exec, main: string, wt: string, reason: strin
  * (under the harness's worktree root), and only once the `.git` link is gone (proof git no longer
  * owns it).
  */
-export function pruneResidue(ctx: Ctx, d: string) {
-  if (!fs.existsSync(d) || fs.existsSync(path.join(d, ".git"))) return;
-  if (!d.includes(`/${ctx.cfg.harness.worktreeRoot}/`)) {
-    ctx.io.out(`     leftover dir ${d} (unexpected shape, left alone)\n`);
+export function pruneResidue({ context, dir }: { context: Context; dir: string }) {
+  if (!existsSync(dir) || existsSync(join(dir, ".git"))) return;
+  if (!dir.includes(`/${context.config.harness.worktreeRoot}/`)) {
+    context.io.out(`     leftover dir ${dir} (unexpected shape, left alone)\n`);
     return;
   }
-  fs.rmSync(d, { recursive: true, force: true });
-  ctx.io.out(`     cleared leftover ${d}\n`);
+  rmSync(dir, { recursive: true, force: true });
+  context.io.out(`     cleared leftover ${dir}\n`);
 }
 
 /**
@@ -234,29 +289,42 @@ export function pruneResidue(ctx: Ctx, d: string) {
  * old, so the only thing it can hold is what was just put there, and the branch has no commits of
  * its own. A removal of real work keeps its no-force discipline.
  */
-export function rollbackStart(ctx: Ctx, repo: string, wt: string, branch: string) {
-  const { exec } = ctx;
+export function rollbackStart({
+  context,
+  repo,
+  worktree,
+  branch,
+}: {
+  context: Context;
+  repo: string;
+  worktree: string;
+  branch: string;
+}) {
+  const { exec } = context;
   // The worktree was created --lock, and a lock outranks --force, so without this the rollback
   // silently leaves behind the exact debris it exists to clear.
-  unlockWorktree(exec, repo, wt);
-  exec.run("git", ["worktree", "remove", "--force", wt], { cwd: repo });
-  pruneResidue(ctx, wt);
-  if (branch) exec.run("git", ["branch", "-D", branch], { cwd: repo });
+  unlockWorktree({ exec, main: repo, worktree });
+  exec.run({ command: "git", args: ["worktree", "remove", "--force", worktree], cwd: repo });
+  pruneResidue({ context, dir: worktree });
+  if (branch) exec.run({ command: "git", args: ["branch", "-D", branch], cwd: repo });
 }
 
 // ── accounts, per worktree ──────────────────────────────────────────────────
 
-const acctFile = (exec: Exec, wt: string) =>
-  output(exec, "git", ["rev-parse", "--path-format=absolute", "--git-path", ACCT_GITPATH], {
-    cwd: wt,
+const accountFile = ({ exec, worktree }: { exec: Exec; worktree: string }) =>
+  output({
+    exec,
+    command: "git",
+    args: ["rev-parse", "--path-format=absolute", "--git-path", ACCOUNT_GIT_PATH],
+    cwd: worktree,
   })?.trim();
 
 /** The account remembered in a worktree, or "". */
-export function worktreeAccount(exec: Exec, wt: string): string {
-  const f = acctFile(exec, wt);
-  if (!f) return "";
+export function worktreeAccount({ exec, worktree }: { exec: Exec; worktree: string }): string {
+  const file = accountFile({ exec, worktree });
+  if (!file) return "";
   try {
-    return (fs.readFileSync(f, "utf8").split("\n")[0] ?? "").replace(/\s+/g, "");
+    return (readFileSync(file, "utf8").split("\n")[0] ?? "").replace(/\s+/g, "");
   } catch {
     return "";
   }
@@ -266,29 +334,45 @@ export function worktreeAccount(exec: Exec, wt: string): string {
  * Tolerates failure: a session that is up but whose account could not be written down comes back
  * on the repo default after a reboot, which beats failing a launch that already succeeded.
  */
-export function rememberAccount(ctx: Ctx, wt: string, account: string) {
-  if (ctx.accts.implicit) return;
-  const f = acctFile(ctx.exec, wt);
+export function rememberAccount({
+  context,
+  worktree,
+  account,
+}: {
+  context: Context;
+  worktree: string;
+  account: string;
+}) {
+  if (context.accounts.implicit) return;
+  const file = accountFile({ exec: context.exec, worktree });
   try {
-    if (!f) throw new Error("no git dir");
-    fs.writeFileSync(f, `${account}\n`);
+    if (!file) throw new Error("no git dir");
+    writeFileSync(file, `${account}\n`);
   } catch {
-    ctx.io.err(`sessions: could not record account ${account} for ${wt}\n`);
+    context.io.err(`sessions: could not record account ${account} for ${worktree}\n`);
   }
 }
 
 // ── launch ──────────────────────────────────────────────────────────────────
 
 /** The argv for a worktree launch: the account's `env` words, absent with no map, then the harness's line. */
-export function wtLaunch(
-  cfg: Config,
-  accts: Accounts,
-  account: string,
-  name: string,
-  o: { cont: boolean; extra: string[]; prompt?: string }
-): string[] {
+export function worktreeLaunch({
+  config,
+  accounts,
+  account,
+  name,
+  ...options
+}: {
+  config: Config;
+  accounts: Accounts;
+  account: string;
+  name: string;
+  continueConversation: boolean;
+  extra: string[];
+  prompt?: string;
+}): string[] {
   return [
-    ...envWords(accountEnv(accts, account, cfg.harness)),
-    ...cfg.harness.launchArgv({ name, ...o }),
+    ...envWords(accountEnv({ accounts, name: account, harness: config.harness })),
+    ...config.harness.launchArgv({ name, ...options }),
   ];
 }

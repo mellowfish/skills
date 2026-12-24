@@ -12,6 +12,30 @@ Choices made while building, open to revisiting at review.
 - **The author's fuller conventions were read after the first draft**, and what applies here was added.
   Left out: rules for HTTP, databases, logging and frontends, which this code has none of.
 
+## File names, names and parameters
+
+- **Renames went through the TypeScript language service**, with every identifier checked to resolve to the same declaration before and after.
+
+- **`seam.test.ts` names `harness/claudeCode` without the extension**, so a search for `claude-code.ts` missed it and the test would have passed whatever it found; it now has the new name.
+
+- **An options bag after other parameters is flattened into them.**
+  Where the function passes the bag on whole, or a field shares a name with a local, it is gathered again as `...options`.
+
+- **One signature is exempt**: the comparator `byDepthThenName` in `planning.ts` disables the parameter rule on its line.
+
+- **Kept as they are**: `io`, `oid`, `gh`, and `Ms` as a suffix, such as `settleMs`.
+
+- **The saved files' modules are `watchFile.ts` and `selfReapJob.ts`**, and the checks both use are in `shape.ts`.
+
+- **The reaper's `notReaped` is added to the job file as it stands**, without migrating the rest, so an older command waiting on it still reads its own shape.
+
+- **A job file that is gone or half-readable no longer crashes the waiting command**: gone means reaped, and one it cannot read counts as no answer yet.
+
+- **The reaper takes its session's name from the job's file name**, so it can say which session a job it cannot read was for.
+
+- **Checked by hand:** the renamed fence hook, loaded from the marketplace entry in a real session, recorded a probe and stopped a `code-reviewer` writing outside its run.
+  Help, `list` and `list --json` printed the same as before the renames, and no message changed.
+
 ## The result module
 
 - **`bin/` imports neverthrow itself**, not a copy of our module.

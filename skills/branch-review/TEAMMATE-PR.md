@@ -126,6 +126,7 @@ If the user edits it, or asks for a combination of two drafts, show the merged t
   Pasting the GitHub body as-is breaks it under a formatter that splits sentences onto lines: the continuations drop to column zero, out of the quote and the list item, and a blank line around the quote makes the list loose, so every bullet gets spaced apart.
   One review took a hand re-indent of about 30 quotes.
   Any other multi-sentence list line, such as a round note on a Status line, indents its continuation sentences two spaces.
+
 - **Dropped:** `- **Status:** Dropped`, with a **Resolution:** line saying why.
   This is burn-down's Reject, and the reasoning matters for the same reason: a second pass must not re-file it.
 

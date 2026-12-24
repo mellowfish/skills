@@ -16,13 +16,13 @@
  *
  * Exits 0 if clean, 1 if any problem is found.
  *
- * Usage:  tsx bin/check-marketplace.ts [repo-root]    (default: .)
+ * Usage:  tsx bin/checkMarketplace.ts [repo-root]    (default: .)
  */
-import fs from "node:fs";
-import path from "node:path";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { basename, join, normalize } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const MARKETPLACE = path.join(".claude-plugin", "marketplace.json");
+const MARKETPLACE = join(".claude-plugin", "marketplace.json");
 const SKILLS_DIR = "skills";
 
 interface PluginEntry {
@@ -55,49 +55,51 @@ export function brokenValues(text: string): string[] {
     .map(([, key]) => key ?? "");
 }
 
-const brokenValueProblems = (rel: string, text: string) =>
+const brokenValueProblems = ({ relativePath, text }: { relativePath: string; text: string }) =>
   brokenValues(text).map(
-    (key) => `'${rel}' has ' #' or ': ' in its unquoted '${key}', which YAML does not read whole`
+    (key) =>
+      `'${relativePath}' has ' #' or ': ' in its unquoted '${key}', which YAML does not read whole`
   );
 
 export function checkMarketplace(root: string): string[] {
   const problems: string[] = [];
-  const manifest = JSON.parse(fs.readFileSync(path.join(root, MARKETPLACE), "utf8")) as Marketplace;
+  const manifest = JSON.parse(readFileSync(join(root, MARKETPLACE), "utf8")) as Marketplace;
 
   const listed = new Set<string>();
   for (const plugin of manifest.plugins) {
     for (const entry of plugin.skills ?? []) {
-      const rel = path.normalize(entry);
-      listed.add(rel);
-      if (!fs.existsSync(path.join(root, rel, "SKILL.md"))) {
+      const relativePath = normalize(entry);
+      listed.add(relativePath);
+      if (!existsSync(join(root, relativePath, "SKILL.md"))) {
         problems.push(`plugin '${plugin.name}' lists '${entry}', which has no SKILL.md`);
       }
     }
   }
 
-  const skillsRoot = path.join(root, SKILLS_DIR);
-  const folders = fs.existsSync(skillsRoot)
-    ? fs
-        .readdirSync(skillsRoot, { withFileTypes: true })
-        .filter((d) => d.isDirectory())
-        .map((d) => d.name)
+  const skillsRoot = join(root, SKILLS_DIR);
+  const folders = existsSync(skillsRoot)
+    ? readdirSync(skillsRoot, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
     : [];
 
   for (const folder of folders) {
-    const rel = path.join(SKILLS_DIR, folder);
-    if (!listed.has(rel)) {
-      problems.push(`'${rel}' is not listed by any plugin in ${MARKETPLACE}`);
+    const relativePath = join(SKILLS_DIR, folder);
+    if (!listed.has(relativePath)) {
+      problems.push(`'${relativePath}' is not listed by any plugin in ${MARKETPLACE}`);
     }
-    const skillFile = path.join(root, rel, "SKILL.md");
-    if (!fs.existsSync(skillFile)) {
-      problems.push(`'${rel}' has no SKILL.md`);
+    const skillFile = join(root, relativePath, "SKILL.md");
+    if (!existsSync(skillFile)) {
+      problems.push(`'${relativePath}' has no SKILL.md`);
       continue;
     }
-    const text = fs.readFileSync(skillFile, "utf8");
-    problems.push(...brokenValueProblems(path.join(rel, "SKILL.md"), text));
+    const text = readFileSync(skillFile, "utf8");
+    problems.push(...brokenValueProblems({ relativePath: join(relativePath, "SKILL.md"), text }));
     const name = frontmatterName(text);
     if (name !== folder) {
-      problems.push(`'${rel}/SKILL.md' has name '${name ?? "(none)"}', expected '${folder}'`);
+      problems.push(
+        `'${relativePath}/SKILL.md' has name '${name ?? "(none)"}', expected '${folder}'`
+      );
     }
   }
 
@@ -106,42 +108,48 @@ export function checkMarketplace(root: string): string[] {
   const listedAgents = new Map<string, string>();
   for (const plugin of manifest.plugins) {
     for (const entry of plugin.agents ?? []) {
-      const rel = path.normalize(entry);
-      const first = listedAgents.get(rel);
+      const relativePath = normalize(entry);
+      const first = listedAgents.get(relativePath);
       if (first !== undefined && first !== plugin.name) {
-        problems.push(`'${rel}' is listed as an agent by both '${first}' and '${plugin.name}'`);
+        problems.push(
+          `'${relativePath}' is listed as an agent by both '${first}' and '${plugin.name}'`
+        );
       }
-      listedAgents.set(rel, first ?? plugin.name);
-      const file = path.join(root, rel);
-      if (!fs.existsSync(file)) {
+      listedAgents.set(relativePath, first ?? plugin.name);
+      const file = join(root, relativePath);
+      if (!existsSync(file)) {
         problems.push(`plugin '${plugin.name}' lists agent '${entry}', which does not exist`);
         continue;
       }
-      const text = fs.readFileSync(file, "utf8");
-      problems.push(...brokenValueProblems(rel, text));
+      const text = readFileSync(file, "utf8");
+      problems.push(...brokenValueProblems({ relativePath, text }));
       const name = frontmatterName(text);
-      const expected = path.basename(rel, ".md");
+      const expected = basename(relativePath, ".md");
       if (name !== expected) {
-        problems.push(`'${rel}' has name '${name ?? "(none)"}', expected '${expected}'`);
+        problems.push(`'${relativePath}' has name '${name ?? "(none)"}', expected '${expected}'`);
       }
     }
     for (const command of hookCommands(plugin.hooks)) {
-      for (const m of command.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^\s"']+)/g)) {
-        const rel = m[1] ?? "";
-        if (!fs.existsSync(path.join(root, rel))) {
-          problems.push(`plugin '${plugin.name}' has a hook naming '${rel}', which does not exist`);
+      for (const match of command.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^\s"']+)/g)) {
+        const relativePath = match[1] ?? "";
+        if (!existsSync(join(root, relativePath))) {
+          problems.push(
+            `plugin '${plugin.name}' has a hook naming '${relativePath}', which does not exist`
+          );
         }
       }
     }
   }
 
   for (const folder of folders) {
-    const agentsDir = path.join(skillsRoot, folder, "agents");
-    if (!fs.existsSync(agentsDir)) continue;
-    for (const file of fs.readdirSync(agentsDir).filter((f) => f.endsWith(".md"))) {
-      const rel = path.join(SKILLS_DIR, folder, "agents", file);
-      if (!listedAgents.has(rel)) {
-        problems.push(`'${rel}' is not listed as an agent by any plugin in ${MARKETPLACE}`);
+    const agentsDir = join(skillsRoot, folder, "agents");
+    if (!existsSync(agentsDir)) continue;
+    for (const file of readdirSync(agentsDir).filter((name) => name.endsWith(".md"))) {
+      const relativePath = join(SKILLS_DIR, folder, "agents", file);
+      if (!listedAgents.has(relativePath)) {
+        problems.push(
+          `'${relativePath}' is not listed as an agent by any plugin in ${MARKETPLACE}`
+        );
       }
     }
   }
@@ -153,15 +161,15 @@ export function checkMarketplace(root: string): string[] {
 export function hookCommands(hooks: unknown): string[] {
   if (Array.isArray(hooks)) return hooks.flatMap(hookCommands);
   if (typeof hooks !== "object" || hooks === null) return [];
-  return Object.entries(hooks).flatMap(([k, v]) =>
-    k === "command" && typeof v === "string" ? [v] : hookCommands(v)
+  return Object.entries(hooks).flatMap(([key, value]) =>
+    key === "command" && typeof value === "string" ? [value] : hookCommands(value)
   );
 }
 
 function main(): void {
   const root = process.argv[2] ?? ".";
   const problems = checkMarketplace(root);
-  for (const p of problems) console.error(p);
+  for (const problem of problems) console.error(problem);
   if (problems.length) {
     console.error(`\n${problems.length} marketplace problem(s)`);
     process.exit(1);

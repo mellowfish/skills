@@ -1,10 +1,10 @@
-import fs from "node:fs";
-import path from "node:path";
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { type Deps, run } from "../lib/cli.ts";
 import type { Config } from "../lib/config.ts";
 import {
   type Call,
-  cfgFor,
+  configFor,
   fakeExec,
   conversation as helperConversation,
   rosterText,
@@ -15,13 +15,22 @@ import {
 /** The brief `start --brief` copies in: an untracked file to git, like any other. */
 const BRIEF = ".claude/session-brief.md";
 
-export interface Sess {
+export interface TmuxSession {
   pid: string;
   dir: string;
   argv: string[];
 }
 
-export interface GitWt {
+export interface WorktreeOptions {
+  branch?: string | null;
+  dir?: string;
+  locked?: string;
+  residue?: boolean;
+  dirty?: boolean;
+  conversation?: boolean;
+}
+
+export interface GitWorktree {
   path: string;
   branch: string;
   head: string;
@@ -51,7 +60,7 @@ export interface GitRepo {
   landed: Set<string>;
   /** Each pushed branch's upstream, which reap must never take as proof the branch is merged. */
   upstream: Map<string, string>;
-  wts: GitWt[];
+  worktrees: GitWorktree[];
   config: Record<string, string>;
 }
 
@@ -67,19 +76,21 @@ export interface PrInfo {
  * worktrees are real directories under a temp home, so everything the code reads from disk is real;
  * only the commands that would touch a real session, branch or remote are faked.
  */
-export function machine(o: { accounts?: string; roster?: string } = {}) {
+export function makeMachine(options: { accounts?: string; roster?: string } = {}) {
   const home = tempHome();
-  const root = path.join(home, "code");
-  fs.mkdirSync(root, { recursive: true });
-  const claude = write(path.join(home, "bin", "claude"), "#!/bin/sh\n");
-  fs.chmodSync(claude, 0o755);
-  if (o.accounts) write(path.join(home, ".config", "sessions", "accounts"), o.accounts);
-  const cfg: Config = cfgFor(home, { SESSIONS_CLAUDE: claude });
+  const root = join(home, "code");
+  mkdirSync(root, { recursive: true });
+  const claude = write({ file: join(home, "bin", "claude"), body: "#!/bin/sh\n" });
+  chmodSync(claude, 0o755);
+  if (options.accounts)
+    write({ file: join(home, ".config", "sessions", "accounts"), body: options.accounts });
+  const config: Config = configFor({ home, env: { SESSIONS_CLAUDE: claude } });
   // One root, `code`, as most setups would have.
-  write(cfg.rootsFile, `code\t${root}\n`);
-  if (o.roster) write(cfg.rosterFile, rosterText(root, o.roster));
+  write({ file: config.rootsFile, body: `code\t${root}\n` });
+  if (options.roster)
+    write({ file: config.rosterFile, body: rosterText({ root, spec: options.roster }) });
 
-  const tmux = new Map<string, Sess>();
+  const tmux = new Map<string, TmuxSession>();
   const agents: Record<string, unknown>[] = [];
   const repos = new Map<string, GitRepo>();
   const prs = new Map<string, PrInfo>();
@@ -119,136 +130,140 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
   const repoOf = (dir: string) =>
     repos.has(dir)
       ? dir
-      : [...repos.entries()].find(([, r]) => r.wts.some((w) => w.path === dir))?.[0];
+      : [...repos.entries()].find(([, repo]) =>
+          repo.worktrees.some((worktree) => worktree.path === dir)
+        )?.[0];
 
-  const exec = fakeExec(({ cmd, args: raw, opts }: Call) => {
-    if (cmd === claude && raw[0] === "agents") return JSON.stringify(agents);
-    if (cmd === "ps") {
+  const exec = fakeExec(({ command, args: raw, options }: Call) => {
+    if (command === claude && raw[0] === "agents") return JSON.stringify(agents);
+    if (command === "ps") {
       const pid = raw[raw.indexOf("-p") + 1];
       if (raw.includes("ppid=")) {
-        const pp = parents.get(pid!);
-        return pp ? `${pp}\n` : undefined;
+        const parent = parents.get(pid!);
+        return parent ? `${parent}\n` : undefined;
       }
-      return [...tmux.values()].some((s) => s.pid === pid)
+      return [...tmux.values()].some((tmuxSession) => tmuxSession.pid === pid)
         ? `${claude} --remote-control x\n`
         : undefined;
     }
-    if (cmd === "gh") {
+    if (command === "gh") {
       if (raw[0] === "pr" && raw[1] === "view") {
-        const p = prs.get(raw[2]!);
-        return p ? JSON.stringify(p) : { code: 1, stdout: "", stderr: "not found" };
+        const pullRequest = prs.get(raw[2]!);
+        return pullRequest
+          ? JSON.stringify(pullRequest)
+          : { code: 1, stdout: "", stderr: "not found" };
       }
       if (raw[0] === "pr" && raw[1] === "list") {
         if (fail.gh === "missing") return { code: 127, stdout: "", stderr: "spawn gh ENOENT" };
         if (fail.gh === "error") return undefined;
-        const oids = mergedPrs.get(raw[raw.indexOf("--head") + 1]!) ?? [];
-        return oids.map((o) => `${o}\n`).join("");
+        const mergedOids = mergedPrs.get(raw[raw.indexOf("--head") + 1]!) ?? [];
+        return mergedOids.map((oid) => `${oid}\n`).join("");
       }
       return undefined;
     }
-    if (cmd === "sh")
+    if (command === "sh")
       return fail.install
         ? { code: 1, stdout: "resolving\nfetched 3\n", stderr: "ERR_WORKSPACE\n" }
         : "";
-    if (cmd.endsWith("worktree-created"))
+    if (command.endsWith("worktree-created"))
       return fail.hook ? { code: 3, stdout: "copying config\nno .env template\n", stderr: "" } : "";
-    if (cmd === "git") {
+    if (command === "git") {
       let args = raw;
-      let cwd = opts?.cwd ?? "";
+      let cwd = options?.cwd ?? "";
       if (args[0] === "-C") {
         cwd = args[1]!;
         args = args.slice(2);
       }
       const main = repoOf(cwd);
       const repo = main ? repos.get(main) : undefined;
-      const here = repo?.wts.find((w) => w.path === cwd);
-      const [a, b] = args;
-      if (a === "worktree" && b === "list") {
+      const here = repo?.worktrees.find((worktree) => worktree.path === cwd);
+      const [first, second] = args;
+      if (first === "worktree" && second === "list") {
         if (!repo || !main) return undefined;
         const blocks = [`worktree ${main}\nHEAD ${sha()}\nbranch refs/heads/main\n`];
-        for (const w of repo.wts)
+        for (const worktree of repo.worktrees)
           blocks.push(
-            `worktree ${w.path}\nHEAD ${w.head}\n${w.branch ? `branch refs/heads/${w.branch}` : "detached"}\n`
+            `worktree ${worktree.path}\nHEAD ${worktree.head}\n${worktree.branch ? `branch refs/heads/${worktree.branch}` : "detached"}\n`
           );
         return blocks.join("\n") + "\n";
       }
-      if (a === "worktree" && b === "add") {
-        const wtPath = args.at(-2)!;
-        const bi = args.indexOf("-b");
+      if (first === "worktree" && second === "add") {
+        const worktreePath = args.at(-2)!;
+        const branchFlagAt = args.indexOf("-b");
         const reason = args[args.indexOf("--reason") + 1];
         if (!repo) return undefined;
-        const gitdir = path.join(home, "gitdirs", path.basename(wtPath));
-        fs.mkdirSync(gitdir, { recursive: true });
-        fs.mkdirSync(wtPath, { recursive: true });
-        fs.writeFileSync(path.join(wtPath, ".git"), `gitdir: ${gitdir}\n`);
+        const gitdir = join(home, "gitdirs", basename(worktreePath));
+        mkdirSync(gitdir, { recursive: true });
+        mkdirSync(worktreePath, { recursive: true });
+        writeFileSync(join(worktreePath, ".git"), `gitdir: ${gitdir}\n`);
         // With -b a new branch; without, the existing branch named last is checked out.
-        const br = bi >= 0 ? args[bi + 1]! : args.at(-1)!;
-        const head = (bi < 0 && repo.tips.get(br!)) || sha();
-        repo.branches.add(br!);
-        repo.tips.set(br!, head);
-        repo.wts.push({ path: wtPath, branch: br, head, locked: reason, gitdir });
+        const branch = branchFlagAt >= 0 ? args[branchFlagAt + 1]! : args.at(-1)!;
+        const head = (branchFlagAt < 0 && repo.tips.get(branch!)) || sha();
+        repo.branches.add(branch!);
+        repo.tips.set(branch!, head);
+        repo.worktrees.push({ path: worktreePath, branch, head, locked: reason, gitdir });
         return "";
       }
-      if (a === "worktree" && b === "remove") {
-        const p = args.at(-1)!;
-        const w = repo?.wts.find((x) => x.path === p);
-        if (!repo || !w) return undefined;
-        if (w.locked)
+      if (first === "worktree" && second === "remove") {
+        const path = args.at(-1)!;
+        const worktree = repo?.worktrees.find((other) => other.path === path);
+        if (!repo || !worktree) return undefined;
+        if (worktree.locked)
           return { code: 128, stdout: "", stderr: "cannot remove a locked working tree" };
-        if ((w.dirty || fs.existsSync(path.join(p, BRIEF))) && !args.includes("--force"))
+        if ((worktree.dirty || existsSync(join(path, BRIEF))) && !args.includes("--force"))
           return { code: 128, stdout: "", stderr: "contains modified or untracked files" };
-        repo.wts = repo.wts.filter((x) => x !== w);
-        fs.rmSync(path.join(p, ".git"), { force: true });
+        repo.worktrees = repo.worktrees.filter((other) => other !== worktree);
+        rmSync(join(path, ".git"), { force: true });
         return "";
       }
-      if (a === "worktree" && (b === "unlock" || b === "lock")) {
-        const w = repo?.wts.find((x) => x.path === args.at(-1));
-        if (!w) return undefined;
-        w.locked = b === "lock" ? args[args.indexOf("--reason") + 1] : undefined;
+      if (first === "worktree" && (second === "unlock" || second === "lock")) {
+        const worktree = repo?.worktrees.find((other) => other.path === args.at(-1));
+        if (!worktree) return undefined;
+        worktree.locked = second === "lock" ? args[args.indexOf("--reason") + 1] : undefined;
         return "";
       }
-      if (a === "branch" && b === "-D") {
+      if (first === "branch" && second === "-D") {
         if (!repo?.branches.delete(args[2]!)) return undefined;
         return "";
       }
-      if (a === "branch" && b === "-d") {
+      if (first === "branch" && second === "-d") {
         if (!repo?.merged.has(args[2]!)) return { code: 1, stdout: "", stderr: "not fully merged" };
         repo.branches.delete(args[2]!);
         return "";
       }
-      if (a === "status") {
+      if (first === "status") {
         if (!here) return undefined;
-        const brief = fs.existsSync(path.join(here.path, BRIEF)) ? `?? ${BRIEF}\n` : "";
+        const brief = existsSync(join(here.path, BRIEF)) ? `?? ${BRIEF}\n` : "";
         return `${here.dirty ? " M file\n" : ""}${brief}`;
       }
-      if (a === "merge-base") {
-        const br = args.find((x) => x.startsWith("refs/heads/"))?.slice(11) ?? "";
+      if (first === "merge-base") {
+        const branch = args.find((other) => other.startsWith("refs/heads/"))?.slice(11) ?? "";
         if (args[1] === "--is-ancestor")
-          return (args.at(-1) === "origin/main" ? repo?.onOrigin : repo?.merged)?.has(br)
+          return (args.at(-1) === "origin/main" ? repo?.onOrigin : repo?.merged)?.has(branch)
             ? ""
             : undefined;
-        return fail.mergeBase || !repo?.branches.has(br) ? undefined : "base000\n";
+        return fail.mergeBase || !repo?.branches.has(branch) ? undefined : "base000\n";
       }
-      if (a === "diff") {
-        const br = args.find((x) => x.startsWith("refs/heads/"))?.slice(11) ?? "";
+      if (first === "diff") {
+        const branch = args.find((other) => other.startsWith("refs/heads/"))?.slice(11) ?? "";
         if (args[1] === "--name-only")
-          return (repo?.changed.get(br) ?? []).map((f) => `${f}\n`).join("");
-        if (args[1] === "--quiet") return repo?.landed.has(br) ? "" : undefined;
+          return (repo?.changed.get(branch) ?? []).map((file) => `${file}\n`).join("");
+        if (args[1] === "--quiet") return repo?.landed.has(branch) ? "" : undefined;
       }
-      if (a === "config") {
+      if (first === "config") {
         if (args[1] === "--get" || args[1] === "--get-all") {
-          const v = repo?.config[args[2]!];
-          return v === undefined ? undefined : `${v}\n`;
+          const value = repo?.config[args[2]!];
+          return value === undefined ? undefined : `${value}\n`;
         }
         if (fail.pushRemote) return { code: 1, stdout: "", stderr: "" };
         if (repo) repo.config[args[1]!] = args[2]!;
         return "";
       }
-      if (a === "rev-parse") {
+      if (first === "rev-parse") {
         if (args.includes("--verify")) {
           if (args.at(-1) === "HEAD") return here ? `${here.head}\n` : undefined;
-          const br = args.at(-1)!.replace("refs/heads/", "");
-          return repo?.branches.has(br) ? `${repo.tips.get(br) ?? sha()}\n` : undefined;
+          const branch = args.at(-1)!.replace("refs/heads/", "");
+          return repo?.branches.has(branch) ? `${repo.tips.get(branch) ?? sha()}\n` : undefined;
         }
         if (args.at(-1)!.endsWith("@{upstream}")) {
           const up = repo?.upstream.get(args.at(-1)!.replace(/@\{upstream\}$/, ""));
@@ -256,42 +271,45 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
         }
         if (args.includes("--git-common-dir")) return main ? `${main}/.git\n` : undefined;
         if (args.includes("--git-path"))
-          return here ? path.join(here.gitdir, args.at(-1)!) + "\n" : undefined;
+          return here ? join(here.gitdir, args.at(-1)!) + "\n" : undefined;
         if (args.includes("--abbrev-ref"))
           return main ? `${here ? here.branch || "HEAD" : "main"}\n` : undefined;
       }
-      if (a === "for-each-ref") {
-        const at = (args.some((x) => x.startsWith("--contains")) ? heldBy : pointsAt).get(cwd);
+      if (first === "for-each-ref") {
+        const at = (args.some((other) => other.startsWith("--contains")) ? heldBy : pointsAt).get(
+          cwd
+        );
         return at ? `${at}\n` : "";
       }
-      if (a === "check-ref-format") return /[\s~^:?*[\\]|\.\./.test(args.at(-1)!) ? undefined : "";
-      if (a === "symbolic-ref")
+      if (first === "check-ref-format")
+        return /[\s~^:?*[\\]|\.\./.test(args.at(-1)!) ? undefined : "";
+      if (first === "symbolic-ref")
         return args.at(-1) === "HEAD" ? `${repo?.head ?? "main"}\n` : "origin/main\n";
-      if (a === "ls-remote") {
+      if (first === "ls-remote") {
         if (fail.fetch) return { code: 128, stdout: "", stderr: "could not read from remote" };
         const oid = repo?.remoteTips.get(args.at(-1)!.replace("refs/heads/", ""));
         return oid ? `${oid}\t${args.at(-1)}\n` : "";
       }
-      if (a === "fetch") {
+      if (first === "fetch") {
         on.fetch?.();
         return fail.fetch ? undefined : "";
       }
-      if (a === "show-ref") {
+      if (first === "show-ref") {
         const ref = args.at(-1)!;
         if (ref.startsWith("refs/remotes/origin/"))
           return repo?.remotes?.has(ref.slice("refs/remotes/origin/".length)) ? "" : undefined;
         return repo?.branches.has(ref.replace("refs/heads/", "")) ? "" : undefined;
       }
-      if (a === "rev-list" && args[1] === "--count") return `${revCounts.get(args[2]!) ?? 0}\n`;
-      if (a === "cat-file") return "";
-      if (a === "checkout") {
+      if (first === "rev-list" && args[1] === "--count") return `${revCounts.get(args[2]!) ?? 0}\n`;
+      if (first === "cat-file") return "";
+      if (first === "checkout") {
         if (fail.checkout || !here) return undefined;
         here.branch = args.at(-1)!;
         return "";
       }
       return undefined;
     }
-    if (cmd !== "tmux") return undefined;
+    if (command !== "tmux") return undefined;
     const target = (raw[raw.indexOf("-t") + 1] ?? "").replace(/^=/, "");
     switch (raw[0]) {
       case "-V":
@@ -299,7 +317,11 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
       case "list-sessions":
         return [...tmux.keys()].join("\n") + "\n";
       case "list-panes":
-        return [...tmux.entries()].map(([n, s]) => `${s.dir}\t${s.pid}\t${n}`).join("\n") + "\n";
+        return (
+          [...tmux.entries()]
+            .map(([name, tmuxSession]) => `${tmuxSession.dir}\t${tmuxSession.pid}\t${name}`)
+            .join("\n") + "\n"
+        );
       case "has-session":
         return tmux.has(target) ? "" : undefined;
       case "kill-session":
@@ -314,12 +336,13 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
         return "";
       }
       case "display-message": {
-        const s = tmux.get(target);
-        if (!s) return undefined;
-        const f = raw.at(-1);
-        if (f === "#{pane_pid}") return `${s.pid}\n`;
-        if (f === "#{session_path}" || f === "#{pane_current_path}") return `${s.dir}\n`;
-        if (f === "#{pane_current_command}") return "2.1.300\n";
+        const tmuxSession = tmux.get(target);
+        if (!tmuxSession) return undefined;
+        const format = raw.at(-1);
+        if (format === "#{pane_pid}") return `${tmuxSession.pid}\n`;
+        if (format === "#{session_path}" || format === "#{pane_current_path}")
+          return `${tmuxSession.dir}\n`;
+        if (format === "#{pane_current_command}") return "2.1.300\n";
         return "";
       }
       case "capture-pane":
@@ -329,9 +352,9 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
   });
 
   /** A main checkout under the code root. */
-  const repo = (name: string, config: Record<string, string> = {}) => {
-    const dir = path.join(root, name);
-    fs.mkdirSync(path.join(dir, ".git"), { recursive: true });
+  const repo = ({ name, config = {} }: { name: string; config?: Record<string, string> }) => {
+    const dir = join(root, name);
+    mkdirSync(join(dir, ".git"), { recursive: true });
     repos.set(dir, {
       branches: new Set(["main"]),
       tips: new Map(),
@@ -341,7 +364,7 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
       changed: new Map(),
       landed: new Set(),
       upstream: new Map(),
-      wts: [],
+      worktrees: [],
       config,
     });
     return dir;
@@ -351,84 +374,108 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
    * A linked worktree that already exists, as a reboot leaves one. `dir` defaults to the folder
    * `start` uses; a hand-made one passes its own. It has had a conversation unless told otherwise.
    */
-  const worktree = (
-    repoName: string,
-    label: string,
-    w: {
-      branch?: string | null;
-      dir?: string;
-      locked?: string;
-      residue?: boolean;
-      dirty?: boolean;
-      conversation?: boolean;
-    } = {}
-  ) => {
-    const main = path.join(root, repoName);
-    const dir = w.dir ?? path.join(main, ".claude", "worktrees", label);
-    const gitdir = path.join(home, "gitdirs", path.basename(dir));
-    fs.mkdirSync(gitdir, { recursive: true });
-    fs.mkdirSync(dir, { recursive: true });
-    if (!w.residue) fs.writeFileSync(path.join(dir, ".git"), `gitdir: ${gitdir}\n`);
-    const branch = w.branch === null ? "" : (w.branch ?? `claude/${label}`);
-    const r = repos.get(main)!;
+  const worktree = ({
+    repoName,
+    label,
+    ...options
+  }: { repoName: string; label: string } & WorktreeOptions) => {
+    const main = join(root, repoName);
+    const dir = options.dir ?? join(main, ".claude", "worktrees", label);
+    const gitdir = join(home, "gitdirs", basename(dir));
+    mkdirSync(gitdir, { recursive: true });
+    mkdirSync(dir, { recursive: true });
+    if (!options.residue) writeFileSync(join(dir, ".git"), `gitdir: ${gitdir}\n`);
+    const branch = options.branch === null ? "" : (options.branch ?? `claude/${label}`);
+    const repo = repos.get(main)!;
     const head = sha();
     if (branch) {
-      r.branches.add(branch);
-      r.tips.set(branch, head);
+      repo.branches.add(branch);
+      repo.tips.set(branch, head);
     }
-    r.wts.push({ path: dir, branch, head, locked: w.locked, gitdir, dirty: w.dirty });
-    if (w.conversation !== false) conversation(dir);
+    repo.worktrees.push({
+      path: dir,
+      branch,
+      head,
+      locked: options.locked,
+      gitdir,
+      dirty: options.dirty,
+    });
+    if (options.conversation !== false) conversation({ dir });
     return dir;
   };
 
   /** A live session, registered with claude unless told otherwise. */
-  const live = (name: string, dir: string, a: Record<string, unknown> = {}) => {
+  const live = ({
+    name,
+    dir,
+    agent = {},
+  }: {
+    name: string;
+    dir: string;
+    agent?: Record<string, unknown>;
+  }) => {
     const pid = String(nextPid++);
     tmux.set(name, { pid, dir, argv: ["claude"] });
-    if (a.registered !== false)
-      agents.push({ pid: Number(pid), cwd: dir, status: "idle", name, ...a });
+    if (agent.registered !== false)
+      agents.push({ pid: Number(pid), cwd: dir, status: "idle", name, ...agent });
     return pid;
   };
 
   /** A transcript for `dir` on the default account, so `--continue` there finds a conversation. */
-  const conversation = (dir: string, entrypoint?: string) =>
-    helperConversation(cfg.env.CLAUDE_CONFIG_DIR || path.join(home, ".claude"), dir, entrypoint);
+  const conversation = ({ dir, entrypoint }: { dir: string; entrypoint?: string }) =>
+    helperConversation({
+      configDir: config.env.CLAUDE_CONFIG_DIR || join(home, ".claude"),
+      dir,
+      entrypoint,
+    });
 
   const io = {
     stdout: "",
     stderr: "",
-    out: (s: string) => void (io.stdout += s),
-    err: (s: string) => void (io.stderr += s),
+    out: (text: string) => void (io.stdout += text),
+    err: (text: string) => void (io.stderr += text),
   };
   const clock = { now: new Date(2026, 10, 20, 9, 5, 7) };
-  const sessions = (argv: string[], cwd = root, deps: Deps = {}) => {
+  const sessions = ({
+    argv,
+    cwd = root,
+    deps = {},
+  }: {
+    argv: string[];
+    cwd?: string;
+    deps?: Deps;
+  }) => {
     io.stdout = "";
     io.stderr = "";
-    return run(argv, io, { exec, cfg, cwd, now: () => clock.now, ...deps });
+    return run({ argv, io, deps: { exec, config, cwd, now: () => clock.now, ...deps } });
   };
-  const calls = (cmd: string, verb?: string) =>
-    exec.calls.filter((c) => c.cmd === cmd && (!verb || c.args.includes(verb)));
+  const calls = ({ command, verb }: { command: string; verb?: string }) =>
+    exec.calls.filter((call) => call.command === command && (!verb || call.args.includes(verb)));
   const git = (...prefix: string[]) =>
-    exec.calls.filter((c) => c.cmd === "git" && prefix.every((p, i) => c.args[i] === p));
-  const launches = () => exec.calls.filter((c) => c.cmd === "tmux" && c.args[0] === "new-session");
-  const kills = () => exec.calls.filter((c) => c.cmd === "tmux" && c.args[0] === "kill-session");
+    exec.calls.filter(
+      (call) => call.command === "git" && prefix.every((part, index) => call.args[index] === part)
+    );
+  const launches = () =>
+    exec.calls.filter((call) => call.command === "tmux" && call.args[0] === "new-session");
+  const kills = () =>
+    exec.calls.filter((call) => call.command === "tmux" && call.args[0] === "kill-session");
   /** The git subcommands run so far that write — everything but the read-only ones. */
   const gitWrites = () =>
     exec.calls
-      .filter((c) => c.cmd === "git")
-      .map((c) => (c.args[0] === "-C" ? c.args.slice(2) : c.args))
-      .filter((a) => {
-        const v = a.join(" ");
+      .filter((call) => call.command === "git")
+      .map((call) => (call.args[0] === "-C" ? call.args.slice(2) : call.args))
+      .filter((args) => {
+        const line = args.join(" ");
         return !/^(worktree list|rev-parse|for-each-ref|config --get|symbolic-ref|check-ref-format|show-ref|cat-file|status|merge-base|diff|ls-remote)/.test(
-          v
+          line
         );
       })
-      .map((a) => a.join(" "));
+      .map((args) => args.join(" "));
   return {
     home,
     root,
     claude,
-    cfg,
+    config,
     tmux,
     agents,
     repos,
@@ -456,4 +503,4 @@ export function machine(o: { accounts?: string; roster?: string } = {}) {
   };
 }
 
-export type Machine = ReturnType<typeof machine>;
+export type Machine = ReturnType<typeof makeMachine>;

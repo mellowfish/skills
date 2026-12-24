@@ -24,7 +24,7 @@ Keeping it that way is the point of the pipeline: the review's expensive half �
 5  orchestrator   commit, report
 ```
 
-Every script runs as `node <skill-dir>/scripts/branch-review.ts <subcommand>`, from inside the reviewed repo, where `<skill-dir>` is this skill's folder.
+Every script runs as `node <skill-dir>/scripts/branchReview.ts <subcommand>`, from inside the reviewed repo, where `<skill-dir>` is this skill's folder.
 **The session itself must be running in the reviewed repo** (or its worktree), not just pointing its scripts there: the write fence resolves the repo root from the session's working directory, so a session started elsewhere has every agent's writes refused.
 When it isn't, hand the review to a session started there rather than running it from here.
 It must also stay there, never `cd`-ing out; see [`SKILL.md`](SKILL.md) → "What both phases share".
@@ -76,7 +76,7 @@ On a branch that was already pushed, the rebase means its next push is a force-p
 ## 2. Prepare the run
 
 ```bash
-node <skill-dir>/scripts/branch-review.ts prepare [--base <ref>] [--output <repo-relative path>] [--pr <n>]
+node <skill-dir>/scripts/branchReview.ts prepare [--base <ref>] [--output <repo-relative path>] [--pr <n>]
 ```
 
 It prints `run: <run>` and one summary line: mode, branch, the base and head short shas with the ref the base came from, the file count, how the planning doc was found, the findings-file path, whether a calibration is filed, and how many earlier passes it collected.
@@ -103,12 +103,15 @@ Write it outside the tracked tree, such as in the session's scratch directory; a
 # Brief
 
 ## Settled
+
 - The logging difference is handled on the counterpart PR; no comment here.
 
 ## Counterpart
+
 - other-client PR #123 at head abc1234, checkout ~/code/other-client: compare the two and file each divergence against the side that is wrong.
 
 ## Leads
+
 1. Retrying a webhook batch redelivers only the last event: each per-event call replaces the single pending retry.
 ```
 
@@ -127,7 +130,7 @@ A hook that never fires blocks nothing and says nothing, so prove it fires befor
 
 1. Write `<run>/fence-probe.md` with the Write tool, any content.
    The hook sees the write and leaves `fence-armed` beside it.
-2. Run `node <skill-dir>/scripts/branch-review.ts check-fence <run>`.
+2. Run `node <skill-dir>/scripts/branchReview.ts check-fence <run>`.
    It prints `fence armed` and logs the stage; `assemble` refuses to run without it.
 
 **A refusal saying the hook did not fire stops the review.** The `review` plugin is not enabled in this session, or its hook is not loading, so the agents would write unfenced, and some would not exist under their `review:` names.
@@ -138,7 +141,7 @@ Spawn none, and tell the user what the refusal said; never write `fence-armed` y
 **After every stage, log it** — the log is what lets a failed run resume ([below](#resuming-a-run)):
 
 ```bash
-node <skill-dir>/scripts/branch-review.ts log <run> <stage> done|failed <the agent's return line, or the script's>
+node <skill-dir>/scripts/branchReview.ts log <run> <stage> done|failed <the agent's return line, or the script's>
 ```
 
 Stage names are `context`, `fetch`, `assemble`, `review:<area>`, `merge`, `sweep:<batch>`, `fold`; a fanned-out stage logs one line per agent.
@@ -149,11 +152,11 @@ Spawn every agent with the exact one-line prompt below and nothing else.
 
 1. **Context.** Spawn `review:review-context`: `Run directory: <run>` (plus `Light review: one area.` when it is one).
    It writes doomed surfaces, settled decisions, the cross-repo requests and the area grouping, and — when no calibration is filed — derives one into the repo's `.ai/review-calibration.md`.
-2. **Fetch.** `branch-review.ts fetch <run>` reads the requested sibling-repo facts at the ref the agent named, so no reviewer reads a sibling checkout sitting on whatever branch it happens to be on.
+2. **Fetch.** `branchReview.ts fetch <run>` reads the requested sibling-repo facts at the ref the agent named, so no reviewer reads a sibling checkout sitting on whatever branch it happens to be on.
    `nothing to fetch` exits zero and counts as done.
    A request it cannot read exits non-zero, and `assemble` then refuses rather than hand reviewers a fact block with a repo missing.
    Log `fetch` failed; when the error is in the request — a wrong checkout path, a ref that doesn't exist — re-run the context stage, which owns the request file.
-3. **Assemble.** `branch-review.ts assemble <run>` writes each area's diff and its reviewer prompt.
+3. **Assemble.** `branchReview.ts assemble <run>` writes each area's diff and its reviewer prompt.
    It refuses unless every changed file lands in exactly one area; a refusal means `areas.md` is wrong, so re-run the context stage rather than editing the file yourself.
 4. **Review.** Spawn one `review:code-reviewer` per area in the assemble line, **all in one message**: `Read <run>/prompts/<area>.md and follow it`.
 5. **Merge.** Once every review has returned `wrote`, spawn `review:review-merger`: `Run directory: <run>. Job: merge`.
@@ -174,7 +177,7 @@ Never do a failed stage's work yourself, and never write its file from what its 
 ### Resuming a run
 
 ```bash
-node <skill-dir>/scripts/branch-review.ts status <run>
+node <skill-dir>/scripts/branchReview.ts status <run>
 ```
 
 It prints `next:` with the stage, or the set of fanned-out agents, still to dispatch, and the reason for the last failed attempt at each.

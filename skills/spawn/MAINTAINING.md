@@ -27,7 +27,7 @@ Unlike `branch-review`, nothing here needs the plugin: the folder copied into a 
 
 ## The harness seam
 
-Everything specific to Claude Code sits in [`scripts/lib/harness/claude-code.ts`](scripts/lib/harness/claude-code.ts), behind the interface in [`scripts/lib/harness/index.ts`](scripts/lib/harness/index.ts): launch arguments, continue and resume, liveness and version from the process, the session registry, Remote Control state, transcripts and the cleared state, include approval and the trust warning, where worktrees go and how they are locked, an account's environment, and the folder marker.
+Everything specific to Claude Code sits in [`scripts/lib/harness/claudeCode.ts`](scripts/lib/harness/claudeCode.ts), behind the interface in [`scripts/lib/harness/index.ts`](scripts/lib/harness/index.ts): launch arguments, continue and resume, liveness and version from the process, the session registry, Remote Control state, transcripts and the cleared state, include approval and the trust warning, where worktrees go and how they are locked, an account's environment, and the folder marker.
 Only that harness ships, and there is no `--harness` flag or setting.
 
 - **Why a seam with one implementation:** a second harness is a plausible future, and drawing the line while the code was being reworked was cheap; a general abstraction built now would be a guess at its shape.
@@ -102,7 +102,7 @@ The tool keeps its own guards underneath: the `ps-` and `wts-` prefixes as the a
   It never touches residue whose `.git` link is gone, since git run there answers for the main checkout and would read the removal as done.
 - **The brief `start` copies in is the only untracked file `reap` ignores.** Counting it kept every worktree started the way the skill says to.
   A lockfile left by `--install` still counts as work, so a repo that commits none needs it deleted first; [cleanup.md](references/cleanup.md) says how to tell.
-- **`reap --self` is two processes**, laid out at the top of [`self-reap.ts`](scripts/lib/self-reap.ts): `reap` kills before it judges, so a session running it on itself would die with nobody told what was kept.
+- **`reap --self` is two processes**, laid out at the top of [`selfReap.ts`](scripts/lib/selfReap.ts): `reap` kills before it judges, so a session running it on itself would die with nobody told what was kept.
   The command half checks first and stays as a background command, because its exit is the only way to say something in a session without typing into its pane, which could answer an open dialog.
 - **It reads the end of the turn from the transcript, not from `idle`**: that waiting command keeps the session `busy` ([fact 14](references/environment-facts.md)).
 - **Any new turn cancels a self-reap**, rather than reaping at the next idle, since whoever sent the message is still using the session; a slash command counts.
@@ -118,6 +118,18 @@ The tool keeps its own guards underneath: the `ps-` and `wts-` prefixes as the a
   Running the repo's own Claude `SessionStart` hooks was rejected: they expect Claude's input and would tie a general need to one harness.
   If per-repo behaviour is ever needed, the extension is a local `git config sessions.worktreeCreated`, never a hook file committed in a repo, which would run code from any clone.
 - `--install` stays its own flag, since installing dependencies is common enough to want one, but it takes the repo's own command rather than running one package manager: what a repo calls its install step is the repo's to say, and the agent reads it from the repo's docs.
+
+### Files that two versions share
+
+An update can land while a watcher or a reaper is still running the old code, so `watch.json` and a self-reap job can be written by one version and read by another.
+
+- **Each has a module that alone knows its shapes**, [`watchFile.ts`](scripts/lib/watchFile.ts) and [`selfReapJob.ts`](scripts/lib/selfReapJob.ts): it checks what it reads, turns an older shape into the current one, and writes only the current one.
+  A file with no `version` is version 1.
+- **A newer version is never guessed at.**
+  A watch then counts as absent, and a job is refused with the reason.
+- **`watcher` and `notReaped` keep their names in every version**, since an old process looks for them to learn that it was replaced, or that its reap was refused.
+  The reaper adds `notReaped` to the file as it stands, and the waiting command looks at nothing else in it.
+- **If the roster ever needs a version, it goes on each line, never on a header line**: every released copy stops at a line with no `dir`.
 
 ### Setup and accounts
 

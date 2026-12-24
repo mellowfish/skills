@@ -14,7 +14,7 @@ import type { AccountEnv, Accounts } from "../accounts.ts";
 import type { Config } from "../config.ts";
 import type { Exec } from "../exec.ts";
 import type { Agent, Registry } from "../registry.ts";
-import { claudeCode } from "./claude-code.ts";
+import { claudeCode } from "./claudeCode.ts";
 
 /**
  * A session's remote-access state, as `list` shows it. `-` for nothing running, `?` for nothing
@@ -32,11 +32,11 @@ export type RemoteState =
   | "-";
 
 /** What pre-launch preparation needs: the run's machine, settings, accounts and output. */
-export interface PrepCtx {
+export interface PreparationContext {
   exec: Exec;
-  cfg: Config;
-  accts: Accounts;
-  io: { out(s: string): void; err(s: string): void };
+  config: Config;
+  accounts: Accounts;
+  io: { out(text: string): void; err(text: string): void };
 }
 
 /**
@@ -78,7 +78,7 @@ export interface Harness {
    * The lock reason a worktree is created under. Its shape is the harness's concern: it has to be
    * one the harness's own cleanup will never release.
    */
-  lockReason(sess: string): string;
+  lockReason(session: string): string;
 
   /** The config folder of the one implicit account, used when there is no account map. */
   defaultAccountDir(): string;
@@ -86,50 +86,60 @@ export interface Harness {
   accountEnv(dir: string): AccountEnv;
 
   /** Every session the harness knows, one query per account, each tagged with its account. */
-  agents(exec: Exec, accts: Accounts): Agent[];
+  agents(options: { exec: Exec; accounts: Accounts }): Agent[];
   /** Whether this pid's command line runs the harness. Liveness rests on it. */
-  runsIn(exec: Exec, pid: string): boolean;
+  runsIn(options: { exec: Exec; pid: string }): boolean;
 
   /**
    * The launch line after any account `env` words. `name` is what remote access and the
    * harness's own session list show. The prompt comes last, where no forwarded flag can take it.
    */
-  launchArgv(o: { name: string; cont: boolean; extra: string[]; prompt?: string }): string[];
+  launchArgv(options: {
+    name: string;
+    continueConversation: boolean;
+    extra: string[];
+    prompt?: string;
+  }): string[];
   /** `want` narrowed to whether a continue in `dir` on `account` has a conversation to pick up. */
-  canContinue(accts: Accounts, account: string, dir: string, want: boolean): boolean;
+  canContinue(options: {
+    accounts: Accounts;
+    account: string;
+    dir: string;
+    want: boolean;
+  }): boolean;
 
   /** Whether the session was cleared and has had no prompt since. */
-  cleared(accts: Accounts, reg: Registry, pid: string | undefined): boolean;
+  cleared(options: { accounts: Accounts; registry: Registry; pid: string | undefined }): boolean;
   /**
    * The point in the session's record of its conversation where it last ran a shell command that
    * `matches`, for `turnSince`; undefined when it ran none, or there is no record to read.
    */
-  turnMark(
-    accts: Accounts,
-    sessionId: string,
-    matches: (command: string) => boolean
-  ): number | undefined;
+  turnMark(options: {
+    accounts: Accounts;
+    sessionId: string;
+    matches: (command: string) => boolean;
+  }): number | undefined;
   /**
    * What the turn running at `mark` has done since. Read from the conversation rather than from the
    * session's status, which may go on reading busy after a turn while a background command runs.
    */
-  turnSince(accts: Accounts, sessionId: string, mark: number): TurnState;
+  turnSince(options: { accounts: Accounts; sessionId: string; mark: number }): TurnState;
   /** Remote-access state of a live pid; `tmuxSession` when it is a pane of ours. */
-  remote(
-    exec: Exec,
-    accts: Accounts,
-    reg: Registry,
-    pid: string | undefined,
-    tmuxSession?: string
-  ): RemoteState;
+  remote(options: {
+    exec: Exec;
+    accounts: Accounts;
+    registry: Registry;
+    pid: string | undefined;
+    tmuxSession?: string;
+  }): RemoteState;
   /** The build a live session runs: null with no pid, "" when unreadable. */
-  sessionVersion(
-    exec: Exec,
-    accts: Accounts,
-    reg: Registry,
-    pid: string | undefined,
-    tmuxSession?: string
-  ): string | null;
+  sessionVersion(options: {
+    exec: Exec;
+    accounts: Accounts;
+    registry: Registry;
+    pid: string | undefined;
+    tmuxSession?: string;
+  }): string | null;
   /** The build a launch would run now, or "-". */
   installedVersion(exec: Exec): string;
 
@@ -137,18 +147,29 @@ export interface Harness {
    * The display name last recorded for a primary session in `dir`, from the harness's own
    * records, or "". `prefix` is the tmux prefix that marks the tool's primary sessions.
    */
-  recordedName(accts: Accounts, dir: string, prefix: string): string;
+  recordedName(options: { accounts: Accounts; dir: string; prefix: string }): string;
 
   /** Before a worktree session launches, new or resumed. Best effort; never throws. */
-  prepareWorktree(ctx: PrepCtx, wt: string, account: string, sess: string): void;
+  prepareWorktree(options: {
+    context: PreparationContext;
+    worktree: string;
+    account: string;
+    session: string;
+  }): void;
   /**
    * Warn when a launch in `dir` would stop at a prompt nobody is there to answer, such as a trust
    * check. `hint` says what answering it once covers.
    */
-  warnUnattended(ctx: PrepCtx, dir: string, account: string, sess: string, hint?: string): void;
+  warnUnattended(options: {
+    context: PreparationContext;
+    dir: string;
+    account: string;
+    session: string;
+    hint?: string;
+  }): void;
 }
 
 /** The harness this run uses. There is one; nothing selects it. */
-export function loadHarness(env: NodeJS.ProcessEnv, home: string): Harness {
-  return claudeCode(env, home);
+export function loadHarness({ env, home }: { env: NodeJS.ProcessEnv; home: string }): Harness {
+  return claudeCode({ env, home });
 }

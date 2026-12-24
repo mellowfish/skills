@@ -1,18 +1,19 @@
-const pad = (n: number, w = 2) => String(n).padStart(w, "0");
+const pad = ({ value, width = 2 }: { value: number; width?: number }) =>
+  String(value).padStart(width, "0");
 
 /** Local-time `YYYYMMDD-HHMM`. */
-export function runStamp(d: Date): string {
-  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+export function runStamp(date: Date): string {
+  return `${date.getFullYear()}${pad({ value: date.getMonth() + 1 })}${pad({ value: date.getDate() })}-${pad({ value: date.getHours() })}${pad({ value: date.getMinutes() })}`;
 }
 
 /** Local-time `HH:MM`. */
-export function hhmm(d: Date): string {
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+export function clockTime(date: Date): string {
+  return `${pad({ value: date.getHours() })}:${pad({ value: date.getMinutes() })}`;
 }
 
 /** Lowercase, runs of non-alphanumerics to `-`, trimmed, capped. */
-export function slugify(s: string, cap = 50): string {
-  const slug = s
+export function slugify({ text, cap = 50 }: { text: string; cap?: number }): string {
+  const slug = text
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
@@ -23,17 +24,17 @@ export function slugify(s: string, cap = 50): string {
 
 /** `abc-42-add-search` → `ABC-42`. Only at the start or after a `/`. */
 export function ticketFromBranch(branch: string): string | null {
-  const m = /(?:^|\/)([A-Za-z]+-\d+)(?=[-/]|$)/.exec(branch);
-  return m?.[1] ? m[1].toUpperCase() : null;
+  const match = /(?:^|\/)([A-Za-z]+-\d+)(?=[-/]|$)/.exec(branch);
+  return match?.[1] ? match[1].toUpperCase() : null;
 }
 
-export function basename(p: string): string {
-  return p.slice(p.lastIndexOf("/") + 1);
+export function basename(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
 }
 
-export function dirname(p: string): string {
-  const i = p.lastIndexOf("/");
-  return i < 0 ? "" : p.slice(0, i);
+export function dirname(path: string): string {
+  const index = path.lastIndexOf("/");
+  return index < 0 ? "" : path.slice(0, index);
 }
 
 export function shortSha(sha: string): string {
@@ -43,7 +44,7 @@ export function shortSha(sha: string): string {
 /** A fence long enough that nothing inside the content can close it. */
 export function fenced(content: string): string {
   let longest = 2;
-  for (const m of content.matchAll(/`+/g)) longest = Math.max(longest, m[0].length);
+  for (const match of content.matchAll(/`+/g)) longest = Math.max(longest, match[0].length);
   const fence = "`".repeat(longest + 1);
   return `${fence}\n${content.replace(/\n$/, "")}\n${fence}`;
 }

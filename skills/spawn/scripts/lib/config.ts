@@ -2,8 +2,8 @@
  * Where things live, from the environment. Read once per run and passed down, so nothing below
  * reaches for `process.env` or the real home directory on its own and every test can redirect it.
  */
-import os from "node:os";
-import path from "node:path";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import { type Harness, loadHarness } from "./harness/index.ts";
 
 export class SessionsError extends Error {}
@@ -27,7 +27,7 @@ export interface Config {
    * a folder's session.
    */
   rosterFile: string;
-  /** Where a session reaping itself and the process doing it leave each other word (`self-reap.ts`). */
+  /** Where a session reaping itself and the process doing it leave each other word (`selfReap.ts`). */
   selfReapDir: string;
   /** A line for each self-reap that was anything but a clean one of merged work. */
   selfReapLog: string;
@@ -47,33 +47,36 @@ export interface Config {
 }
 
 /** A wait in milliseconds from the environment, or its default; 0 skips the wait. */
-function waitMs(raw: string | undefined, fallback: number): number {
-  const n = raw === undefined || raw.trim() === "" ? NaN : Number(raw);
-  return Number.isFinite(n) && n >= 0 ? n : fallback;
+function waitMs({ raw, fallback }: { raw: string | undefined; fallback: number }): number {
+  const milliseconds = raw === undefined || raw.trim() === "" ? NaN : Number(raw);
+  return Number.isFinite(milliseconds) && milliseconds >= 0 ? milliseconds : fallback;
 }
 
 /** The launcher beside `sessions.ts`, one folder up from here. */
-const LAUNCHER = path.join(import.meta.dirname, "..", "sessions");
+const LAUNCHER = join(import.meta.dirname, "..", "sessions");
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): Config {
-  const conf = path.join(home, ".config", "sessions");
+export function loadConfig({
+  env = process.env,
+  home = homedir(),
+}: { env?: NodeJS.ProcessEnv; home?: string } = {}): Config {
+  const configDir = join(home, ".config", "sessions");
   const rosterFile =
-    env.SESSIONS_ROSTER || path.join(home, ".local", "state", "sessions", "roster.jsonl");
-  const state = path.dirname(rosterFile);
+    env.SESSIONS_ROSTER || join(home, ".local", "state", "sessions", "roster.jsonl");
+  const state = dirname(rosterFile);
   return {
     home,
     env,
-    harness: loadHarness(env, home),
-    rootsFile: path.join(conf, "roots"),
-    accountsFile: path.join(conf, "accounts"),
-    worktreeCreatedHook: path.join(conf, "hooks", "worktree-created"),
+    harness: loadHarness({ env, home }),
+    rootsFile: join(configDir, "roots"),
+    accountsFile: join(configDir, "accounts"),
+    worktreeCreatedHook: join(configDir, "hooks", "worktree-created"),
     launcher: LAUNCHER,
     rosterFile,
-    selfReapDir: path.join(state, "self-reap"),
-    selfReapLog: path.join(state, "self-reap.log"),
-    watchFile: path.join(state, "watch.json"),
-    settleMs: waitMs(env.SESSIONS_SETTLE_MS, 5000),
-    watchMs: waitMs(env.SESSIONS_WATCH_MS, 240_000),
+    selfReapDir: join(state, "self-reap"),
+    selfReapLog: join(state, "self-reap.log"),
+    watchFile: join(state, "watch.json"),
+    settleMs: waitMs({ raw: env.SESSIONS_SETTLE_MS, fallback: 5000 }),
+    watchMs: waitMs({ raw: env.SESSIONS_WATCH_MS, fallback: 240_000 }),
   };
 }
 
@@ -89,6 +92,6 @@ export const WORKTREE_PREFIX = "wts";
 export const OUR_PREFIXES = [PRIMARY_PREFIX, WORKTREE_PREFIX];
 
 /** tmux forbids `.` and `:` in session names, and a folder's name may hold either. */
-export function sanitize(s: string): string {
-  return s.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+export function sanitize(name: string): string {
+  return name.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
 }

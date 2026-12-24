@@ -31,7 +31,7 @@ export function splitBrief(text: string): Brief {
     if (line.startsWith("## ")) inLeads = LEADS_HEADING.test(line);
     (inLeads ? leads : context).push(line);
   }
-  const leadCount = leads.filter((l) => LIST_ITEM.test(l)).length;
+  const leadCount = leads.filter((line) => LIST_ITEM.test(line)).length;
   const leadBody = leads.slice(1).join("\n").trim();
   if (leadBody && leadCount === 0) {
     throw new Refusal(
@@ -39,7 +39,7 @@ export function splitBrief(text: string): Brief {
     );
   }
   const contextText = context.join("\n").trim();
-  const hasContext = contextText.split("\n").some((l) => l.trim() && !l.startsWith("#"));
+  const hasContext = contextText.split("\n").some((line) => line.trim() && !line.startsWith("#"));
   return {
     context: hasContext ? contextText + "\n" : null,
     leads: leadCount ? leads.join("\n").trim() + "\n" : null,

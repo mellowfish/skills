@@ -1,202 +1,245 @@
-import fs from "node:fs";
-import path from "node:path";
+import { appendFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { jsonl, write } from "./helpers.ts";
-import { machine } from "./machine.ts";
+import { makeMachine } from "./machine.ts";
 
 const WATCH = 240_000;
 
 /** Two primaries and a worktree, live, on a machine whose bulk passes watch what they launch. */
 function setup() {
-  const m = machine({ roster: "alpha\tAlpha\nbeta\tBeta\n" });
-  m.cfg.watchMs = WATCH;
-  const alpha = m.repo("alpha");
-  const beta = m.repo("beta");
-  const wt = m.worktree("alpha", "wa");
-  m.live("ps-alpha", alpha);
-  m.live("ps-beta", beta);
-  m.live("wts-wa", wt);
-  const start = m.clock.now.getTime();
-  const elapsed = () => m.clock.now.getTime() - start;
+  const machine = makeMachine({ roster: "alpha\tAlpha\nbeta\tBeta\n" });
+  machine.config.watchMs = WATCH;
+  const alpha = machine.repo({ name: "alpha" });
+  const beta = machine.repo({ name: "beta" });
+  const worktree = machine.worktree({ repoName: "alpha", label: "wa" });
+  machine.live({ name: "ps-alpha", dir: alpha });
+  machine.live({ name: "ps-beta", dir: beta });
+  machine.live({ name: "wts-wa", dir: worktree });
+  const start = machine.clock.now.getTime();
+  const elapsed = () => machine.clock.now.getTime() - start;
 
-  const transcript = (pid: string) => path.join(m.home, ".claude", "projects", "p", `${pid}.jsonl`);
-  const event = (sess: string, content: string, subtype: string) =>
-    fs.appendFileSync(
-      transcript(m.tmux.get(sess)!.pid),
-      jsonl({ type: "system", subtype, content, timestamp: m.clock.now.toISOString() })
+  const transcript = (pid: string) =>
+    join(machine.home, ".claude", "projects", "p", `${pid}.jsonl`);
+  const event = ({
+    session,
+    content,
+    subtype,
+  }: {
+    session: string;
+    content: string;
+    subtype: string;
+  }) =>
+    appendFileSync(
+      transcript(machine.tmux.get(session)!.pid),
+      jsonl({ type: "system", subtype, content, timestamp: machine.clock.now.toISOString() })
     );
   /** Register and connect every launched session that is not yet, as claude does. */
   const connect = () => {
-    for (const [name, s] of m.tmux) {
-      if (m.agents.some((a) => String(a.pid) === s.pid)) continue;
-      m.agents.push({
-        pid: Number(s.pid),
-        cwd: s.dir,
+    for (const [name, tmuxSession] of machine.tmux) {
+      if (machine.agents.some((agent) => String(agent.pid) === tmuxSession.pid)) continue;
+      machine.agents.push({
+        pid: Number(tmuxSession.pid),
+        cwd: tmuxSession.dir,
         name,
         status: "idle",
-        sessionId: s.pid,
-        startedAt: m.clock.now.getTime(),
+        sessionId: tmuxSession.pid,
+        startedAt: machine.clock.now.getTime(),
       });
-      write(transcript(s.pid), "");
-      event(name, "/remote-control is active · x", "bridge_status");
+      write({ file: transcript(tmuxSession.pid), body: "" });
+      event({ session: name, content: "/remote-control is active · x", subtype: "bridge_status" });
     }
   };
-  const archive = (sess: string) =>
-    event(sess, "Remote Control disconnected — archived (code 4090)", "informational");
-  const agent = (sess: string) =>
-    m.agents.find((a) => String(a.pid) === m.tmux.get(sess)!.pid) as Record<string, unknown>;
+  const archive = (session: string) =>
+    event({
+      session,
+      content: "Remote Control disconnected — archived (code 4090)",
+      subtype: "informational",
+    });
+  const agent = (session: string) =>
+    machine.agents.find((agent) => String(agent.pid) === machine.tmux.get(session)!.pid) as Record<
+      string,
+      unknown
+    >;
 
-  const watcher = () => [...m.tmux.keys()].find((n) => n.startsWith("sessions-watcher-"));
+  const watcher = () =>
+    [...machine.tmux.keys()].find((name) => name.startsWith("sessions-watcher-"));
   /** Run the newest watcher to its end; `during` is called after each wait, with how many came before. */
-  const runWatcher = async (during: (n: number) => void = () => {}) => {
+  const runWatcher = async (during: (poll: number) => void = () => {}) => {
     const name = watcher()!;
-    const argv = m.tmux.get(name)!.argv;
-    let n = 0;
-    const code = await m.sessions(argv.slice(argv.indexOf(m.cfg.launcher) + 1), undefined, {
-      sleep: (ms) => {
-        m.clock.now = new Date(m.clock.now.getTime() + ms);
-        connect();
-        during(n++);
+    const argv = machine.tmux.get(name)!.argv;
+    let polls = 0;
+    const code = await machine.sessions({
+      argv: argv.slice(argv.indexOf(machine.config.launcher) + 1),
+      deps: {
+        sleep: (milliseconds) => {
+          machine.clock.now = new Date(machine.clock.now.getTime() + milliseconds);
+          connect();
+          during(polls++);
+        },
       },
     });
-    m.tmux.delete(name);
+    machine.tmux.delete(name);
     return code;
   };
   /** A bulk verb, then its watcher; the verb's own output is kept in `said`. */
-  const go = async (argv: string[], during?: (n: number) => void) => {
-    expect(await m.sessions(argv)).toBe(0);
-    const said = m.io.stdout;
+  const go = async ({ argv, during }: { argv: string[]; during?: (poll: number) => void }) => {
+    expect(await machine.sessions({ argv })).toBe(0);
+    const said = machine.io.stdout;
     expect(elapsed()).toBe(0);
     const code = await runWatcher(during);
-    await m.sessions(["list"]);
-    return { said, code, list: m.io.stdout };
+    await machine.sessions({ argv: ["list"] });
+    return { said, code, list: machine.io.stdout };
   };
-  const launches = () => m.launches().filter((c) => /^(ps|wts)-/.test(c.args[3]!));
-  const launchesOf = (sess: string) => launches().filter((c) => c.args[3] === sess);
-  const notes = () => m.calls("osascript").map((c) => c.args.at(-2));
-  return { m, go, runWatcher, watcher, archive, agent, elapsed, launches, launchesOf, notes };
+  const launches = () => machine.launches().filter((call) => /^(ps|wts)-/.test(call.args[3]!));
+  const launchesOf = (session: string) => launches().filter((call) => call.args[3] === session);
+  const notes = () => machine.calls({ command: "osascript" }).map((call) => call.args.at(-2));
+  return { machine, go, runWatcher, watcher, archive, agent, elapsed, launches, launchesOf, notes };
 }
 
 describe("a bulk restart or resume has what it launched watched", () => {
   it("returns at once, and the watcher ends quietly when every session stays connected", async () => {
     const { go, elapsed, launches, notes } = setup();
-    const r = await go(["restart", "--all"]);
-    expect(r.said).toMatch(
+    const pass = await go({ argv: ["restart", "--all"] });
+    expect(pass.said).toMatch(
       /3 of 3 restarted\n=> watching for late archives in the background for 4 min/
     );
-    expect(r.code).toBe(0);
+    expect(pass.code).toBe(0);
     expect(launches()).toHaveLength(3);
     expect(elapsed()).toBe(WATCH);
-    expect(r.list).toMatch(/=> last watch for late archives, ended \d\d:\d\d: 3 of 3 connected\n$/);
+    expect(pass.list).toMatch(
+      /=> last watch for late archives, ended \d\d:\d\d: 3 of 3 connected\n$/
+    );
     expect(notes()).toEqual([]);
   });
 
   it("relaunches an archived session with the same command, watches it a full window more, and notifies", async () => {
     const { go, archive, elapsed, launches, launchesOf, notes } = setup();
     // The tenth look, 150 seconds in.
-    const r = await go(["restart", "--all"], (n) => n === 9 && archive("ps-beta"));
+    const pass = await go({
+      argv: ["restart", "--all"],
+      during: (poll) => poll === 9 && archive("ps-beta"),
+    });
     const [first, second] = launchesOf("ps-beta");
     expect(second!.args).toEqual(first!.args);
     expect(launches()).toHaveLength(4);
     expect(elapsed()).toBe(150_000 + WATCH);
-    expect(r.list).toContain("3 of 3 connected; relaunched ps-beta\n");
+    expect(pass.list).toContain("3 of 3 connected; relaunched ps-beta\n");
     expect(notes()).toEqual(["3 of 3 connected; relaunched ps-beta"]);
   });
 
   it("relaunches a worktree session the same way", async () => {
     const { go, archive, launchesOf } = setup();
-    await go(["restart", "--all"], (n) => n === 0 && archive("wts-wa"));
+    await go({ argv: ["restart", "--all"], during: (poll) => poll === 0 && archive("wts-wa") });
     expect(launchesOf("wts-wa")).toHaveLength(2);
   });
 
   it("relaunches once only, then reports the session", async () => {
     const { go, archive, launchesOf, notes } = setup();
-    const r = await go(["restart", "--all"], (n) => (n === 0 || n === 3) && archive("ps-beta"));
+    const pass = await go({
+      argv: ["restart", "--all"],
+      during: (poll) => (poll === 0 || poll === 3) && archive("ps-beta"),
+    });
     expect(launchesOf("ps-beta")).toHaveLength(2);
-    expect(r.code).toBe(1);
-    expect(r.list).toContain("2 of 3 connected; relaunched ps-beta\n");
-    expect(r.list).toContain("     ps-beta: archived when it ended\n");
+    expect(pass.code).toBe(1);
+    expect(pass.list).toContain("2 of 3 connected; relaunched ps-beta\n");
+    expect(pass.list).toContain("     ps-beta: archived when it ended\n");
     expect(notes()).toHaveLength(1);
   });
 
   it("leaves an archived session alone while it is busy, and relaunches it once it is not", async () => {
     const { go, archive, agent, launchesOf } = setup();
     let whileBusy = 0;
-    await go(["restart", "--all"], (n) => {
-      if (n === 0) {
-        archive("ps-beta");
-        agent("ps-beta").status = "busy";
-      }
-      if (n === 4) {
-        whileBusy = launchesOf("ps-beta").length;
-        agent("ps-beta").status = "idle";
-      }
+    await go({
+      argv: ["restart", "--all"],
+      during: (poll) => {
+        if (poll === 0) {
+          archive("ps-beta");
+          agent("ps-beta").status = "busy";
+        }
+        if (poll === 4) {
+          whileBusy = launchesOf("ps-beta").length;
+          agent("ps-beta").status = "idle";
+        }
+      },
     });
     expect(whileBusy).toBe(1);
     expect(launchesOf("ps-beta")).toHaveLength(2);
   });
 
   it("does not count a session stopped or reaped meanwhile", async () => {
-    const { m, go, launches, notes } = setup();
-    const r = await go(["restart", "--all"], (n) => n === 2 && m.tmux.delete("wts-wa"));
+    const { machine, go, launches, notes } = setup();
+    const pass = await go({
+      argv: ["restart", "--all"],
+      during: (poll) => poll === 2 && machine.tmux.delete("wts-wa"),
+    });
     expect(launches()).toHaveLength(3);
-    expect(r.list).toContain(": 2 of 2 connected\n");
+    expect(pass.list).toContain(": 2 of 2 connected\n");
     expect(notes()).toEqual([]);
   });
 
   it("reports a relaunch that fails, with its retry, and goes on watching the rest", async () => {
-    const { m, go, archive, notes } = setup();
-    const r = await go(["restart", "--all"], (n) => {
-      if (n !== 0) return;
-      archive("ps-beta");
-      m.fail.newSessionFor.add("ps-beta");
+    const { machine, go, archive, notes } = setup();
+    const pass = await go({
+      argv: ["restart", "--all"],
+      during: (poll) => {
+        if (poll !== 0) return;
+        archive("ps-beta");
+        machine.fail.newSessionFor.add("ps-beta");
+      },
     });
-    expect(r.list).toContain("2 of 2 connected; lost ps-beta\n");
-    expect(r.list).toContain("     ps-beta: duplicate session — sessions resume --dir beta\n");
+    expect(pass.list).toContain("2 of 2 connected; lost ps-beta\n");
+    expect(pass.list).toContain("     ps-beta: duplicate session — sessions resume --dir beta\n");
     expect(notes()).toHaveLength(1);
   });
 
   it("reports a relaunch that exits at once as lost, not relaunched", async () => {
-    const { m, go, archive } = setup();
-    const r = await go(["restart", "--all"], (n) => {
-      if (n !== 0) return;
-      archive("ps-beta");
-      m.fail.diesFor.add("ps-beta");
+    const { machine, go, archive } = setup();
+    const pass = await go({
+      argv: ["restart", "--all"],
+      during: (poll) => {
+        if (poll !== 0) return;
+        archive("ps-beta");
+        machine.fail.diesFor.add("ps-beta");
+      },
     });
-    expect(r.list).toContain("2 of 2 connected; lost ps-beta\n");
-    expect(r.list).toContain("     ps-beta: it exited at once — sessions resume --dir beta\n");
+    expect(pass.list).toContain("2 of 2 connected; lost ps-beta\n");
+    expect(pass.list).toContain("     ps-beta: it exited at once — sessions resume --dir beta\n");
   });
 
   it("covers resume --all, for the sessions it launched and no others", async () => {
-    const { m, go, archive, launches, launchesOf } = setup();
-    m.tmux.delete("ps-beta");
-    const r = await go(["resume", "--all"], (n) => n === 0 && archive("ps-beta"));
+    const { machine, go, archive, launches, launchesOf } = setup();
+    machine.tmux.delete("ps-beta");
+    const pass = await go({
+      argv: ["resume", "--all"],
+      during: (poll) => poll === 0 && archive("ps-beta"),
+    });
     expect(launchesOf("ps-beta")).toHaveLength(2);
     expect(launches()).toHaveLength(2);
-    expect(r.list).toContain("1 of 1 connected; relaunched ps-beta\n");
+    expect(pass.list).toContain("1 of 1 connected; relaunched ps-beta\n");
   });
 
   it("starts no watcher for a named restart, a dry run, or a pass that launched nothing", async () => {
-    const { m, watcher } = setup();
-    await m.sessions(["restart", "--all", "-n"]);
-    await m.sessions(["resume", "--all"]);
-    await m.sessions(["restart", "--dir", "alpha"]);
+    const { machine, watcher } = setup();
+    await machine.sessions({ argv: ["restart", "--all", "-n"] });
+    await machine.sessions({ argv: ["resume", "--all"] });
+    await machine.sessions({ argv: ["restart", "--dir", "alpha"] });
     expect(watcher()).toBeUndefined();
-    expect(m.io.stdout).not.toContain("watching");
+    expect(machine.io.stdout).not.toContain("watching");
   });
 });
 
 describe("the watch file", () => {
   it("lets a second pass take over: the first watcher acts on nothing, the second watches both", async () => {
-    const { m, runWatcher, watcher, archive, launchesOf } = setup();
-    await m.sessions(["restart", "--all", "--kind", "worktree"]);
+    const { machine, runWatcher, watcher, archive, launchesOf } = setup();
+    await machine.sessions({ argv: ["restart", "--all", "--kind", "worktree"] });
     const first = watcher()!;
-    const old = m.tmux.get(first)!;
+    const old = machine.tmux.get(first)!;
     let second = "";
-    await runWatcher((n) => {
-      if (n !== 0) return;
-      m.tmux.delete(first);
-      void m.sessions(["restart", "--all", "--kind", "primary"]);
+    await runWatcher((poll) => {
+      if (poll !== 0) return;
+      machine.tmux.delete(first);
+      void machine.sessions({ argv: ["restart", "--all", "--kind", "primary"] });
       second = watcher()!;
       archive("wts-wa");
     });
@@ -205,27 +248,121 @@ describe("the watch file", () => {
     expect(old.argv.at(-1)).toBe(first);
     await runWatcher();
     expect(launchesOf("wts-wa")).toHaveLength(2);
-    await m.sessions(["list"]);
-    expect(m.io.stdout).toContain("3 of 3 connected; relaunched wts-wa\n");
+    await machine.sessions({ argv: ["list"] });
+    expect(machine.io.stdout).toContain("3 of 3 connected; relaunched wts-wa\n");
   });
 
   it("shows a watch in progress, one that died, and drops it after a day", async () => {
-    const { m } = setup();
+    const { machine } = setup();
     const list = async (min: number) => {
-      m.clock.now = new Date(m.clock.now.getTime() + min * 60_000);
-      await m.sessions(["list"]);
-      return m.io.stdout;
+      machine.clock.now = new Date(machine.clock.now.getTime() + min * 60_000);
+      await machine.sessions({ argv: ["list"] });
+      return machine.io.stdout;
     };
-    await m.sessions(["restart", "--all"]);
+    await machine.sessions({ argv: ["restart", "--all"] });
     expect(await list(1)).toContain("=> watching 3 sessions for late archives, about 3 min left\n");
     expect(await list(10)).toContain("it stopped without finishing\n");
     expect(await list(25 * 60)).not.toContain("late archives");
   });
 
   it("does not fail the pass when the watcher cannot start", async () => {
-    const { m } = setup();
-    m.fail.newSessionFor.add(`sessions-watcher-${m.clock.now.getTime()}`);
-    expect(await m.sessions(["restart", "--all"])).toBe(0);
-    expect(m.io.stdout).toContain("=> no watch for late archives: duplicate session");
+    const { machine } = setup();
+    machine.fail.newSessionFor.add(`sessions-watcher-${machine.clock.now.getTime()}`);
+    expect(await machine.sessions({ argv: ["restart", "--all"] })).toBe(0);
+    expect(machine.io.stdout).toContain("=> no watch for late archives: duplicate session");
+  });
+});
+
+/* eslint-disable id-denylist -- the keys as version 1 saved them */
+describe("a watch file saved by another version", () => {
+  /** Version 1, which had no `version` and said `sess`. */
+  const savedV1 = ({ start, name }: { start: number; name: string }) => ({
+    watcher: "sessions-watcher-1",
+    startedAt: start,
+    until: start + WATCH,
+    launches: [
+      {
+        sess: name,
+        retry: "sessions resume --dir beta",
+        dir: "/code/beta",
+        argv: ["claude", "--continue"],
+      },
+    ],
+    relaunched: ["ps-alpha"],
+    lost: [],
+  });
+  const FINISHED = {
+    launches: [],
+    lost: [{ sess: "ps-gamma", why: "it exited at once", retry: "sessions resume --dir gamma" }],
+  };
+  const withSaved = (change: object = {}) => {
+    const scenario = setup();
+    const { machine } = scenario;
+    const start = machine.clock.now.getTime();
+    const save = (saved: object) =>
+      write({ file: machine.config.watchFile, body: `${JSON.stringify(saved)}\n` });
+    save({ ...savedV1({ start, name: "ps-beta" }), ...change });
+    const saved = () => JSON.parse(readFileSync(machine.config.watchFile, "utf8"));
+    const list = async () => {
+      await machine.sessions({ argv: ["list"] });
+      return machine.io.stdout;
+    };
+    return { ...scenario, start, save, saved, list };
+  };
+
+  it("shows a version 1 watch in progress", async () => {
+    const { list } = withSaved();
+    expect(await list()).toContain(
+      "=> watching 1 sessions for late archives, about 4 min left; relaunched ps-alpha\n"
+    );
+  });
+
+  it("shows a version 1 watch that finished", async () => {
+    const at = setup().machine.clock.now.getTime();
+    const { list } = withSaved({
+      ...FINISHED,
+      done: { at, connected: 1, total: 2, not: [{ sess: "ps-beta", remote: "archived" }] },
+    });
+    const said = await list();
+    expect(said).toContain("1 of 2 connected; relaunched ps-alpha; lost ps-gamma\n");
+    expect(said).toContain("     ps-gamma: it exited at once — sessions resume --dir gamma\n");
+    expect(said).toContain("     ps-beta: archived when it ended\n");
+  });
+
+  it("takes over the sessions of a version 1 watch, and saves version 2", async () => {
+    const { machine, saved } = withSaved();
+    await machine.sessions({ argv: ["restart", "--all", "--kind", "worktree"] });
+    expect(saved()).toMatchObject({
+      version: 2,
+      watcher: expect.stringMatching(/^sessions-watcher-/),
+      launches: [{ session: "wts-wa" }, { session: "ps-beta", dir: "/code/beta" }],
+    });
+    expect(JSON.stringify(saved())).not.toContain('"sess"');
+  });
+
+  it("counts a newer version, and a file that is no watch, as no watch", async () => {
+    const { machine, start, save, saved, list } = withSaved();
+    const newer = { ...savedV1({ start, name: "ps-beta" }), version: 3 };
+    for (const other of [newer, { ...newer, version: 2 }, { watcher: "x" }, []]) {
+      save(other);
+      expect(await list()).not.toContain("late archives");
+    }
+    save(newer);
+    await machine.sessions({ argv: ["restart", "--all", "--kind", "worktree"] });
+    expect(saved().launches).toHaveLength(1);
+  });
+
+  it("ends a watcher whose file a newer version has taken over", async () => {
+    const { machine, runWatcher, archive, launchesOf, save, saved } = withSaved();
+    await machine.sessions({ argv: ["restart", "--all"] });
+    const newer = { version: 3, watcher: "sessions-watcher-9" };
+    const code = await runWatcher((poll) => {
+      if (poll !== 0) return;
+      save(newer);
+      archive("ps-beta");
+    });
+    expect(code).toBe(0);
+    expect(launchesOf("ps-beta")).toHaveLength(1);
+    expect(saved()).toEqual(newer);
   });
 });

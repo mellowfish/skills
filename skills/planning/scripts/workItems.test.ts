@@ -1,6 +1,6 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   WorkItemError,
@@ -9,7 +9,7 @@ import {
   renderReady,
   renderRoots,
   renderWorkItems,
-} from "./work-items.ts";
+} from "./workItems.ts";
 
 const TABLE = `
 | Item | Repo | Builds on | Ships after | Status |
@@ -22,7 +22,7 @@ const TABLE = `
 | [svc-f](#svc-f) | svc-repo | [svc-b](#svc-b) | — | todo |
 `;
 
-const parse = (md: string) => parseWorkItems(md)!;
+const parse = (markdown: string) => parseWorkItems(markdown)!;
 
 describe("parseWorkItems", () => {
   it("returns null for a doc without the table", () => {
@@ -31,7 +31,7 @@ describe("parseWorkItems", () => {
 
   it("reads names, repos, statuses and prerequisites", () => {
     const items = parse(TABLE);
-    expect(items.map((i) => [i.name, i.repo, i.status])).toEqual([
+    expect(items.map((item) => [item.name, item.repo, item.status])).toEqual([
       ["lib-a", "lib-repo", "done"],
       ["svc-b", "svc-repo", "in flight"],
       ["svc-c", "svc-repo", "todo"],
@@ -47,9 +47,9 @@ describe("parseWorkItems", () => {
   });
 
   it("accepts the columns in any order", () => {
-    const md =
+    const markdown =
       "| Status | Item | Ships after | Repo | Builds on |\n| - | - | - | - | - |\n| done | [x](#x) | — | r | — |\n";
-    expect(parse(md)).toEqual([
+    expect(parse(markdown)).toEqual([
       {
         name: "x",
         anchor: "#x",
@@ -63,9 +63,9 @@ describe("parseWorkItems", () => {
   });
 
   it("reads an optional Title column and keeps each item's own anchor", () => {
-    const md =
+    const markdown =
       '| Item | Title | Repo | Builds on | Ships after | Status |\n| - | - | - | - | - | - |\n| [ABC-1](#abc-1-model) | The "model" | r | — | — | todo |\n';
-    const item = parse(md)[0]!;
+    const item = parse(markdown)[0]!;
     expect(item).toMatchObject({
       name: "ABC-1",
       anchor: "#abc-1-model",
@@ -196,30 +196,30 @@ describe("renderRoots", () => {
   const doc = `# Plan\n${TABLE}\n<!-- work-items:ready -->\n<!-- /work-items:ready -->\n`;
 
   function tree(): string {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "work-items-"));
-    fs.mkdirSync(path.join(root, "nested"));
-    fs.writeFileSync(path.join(root, "nested", "README.md"), doc);
-    fs.writeFileSync(path.join(root, "plain.md"), "# No markers\n");
+    const root = mkdtempSync(join(tmpdir(), "work-items-"));
+    mkdirSync(join(root, "nested"));
+    writeFileSync(join(root, "nested", "README.md"), doc);
+    writeFileSync(join(root, "plain.md"), "# No markers\n");
     return root;
   }
 
   it("reports a stale doc under --check without writing it", () => {
     const root = tree();
-    const file = path.join(root, "nested", "README.md");
-    expect(renderRoots([root], false)).toEqual({ stale: [file], errors: [] });
-    expect(fs.readFileSync(file, "utf8")).toBe(doc);
+    const file = join(root, "nested", "README.md");
+    expect(renderRoots({ roots: [root], write: false })).toEqual({ stale: [file], errors: [] });
+    expect(readFileSync(file, "utf8")).toBe(doc);
   });
 
   it("rewrites a stale doc, after which it is clean", () => {
     const root = tree();
-    renderRoots([root], true);
-    expect(renderRoots([root], false)).toEqual({ stale: [], errors: [] });
+    renderRoots({ roots: [root], write: true });
+    expect(renderRoots({ roots: [root], write: false })).toEqual({ stale: [], errors: [] });
   });
 
   it("collects a malformed table as an error rather than throwing", () => {
     const root = tree();
-    fs.writeFileSync(path.join(root, "bad.md"), doc.replace("| todo |", "| blocked |"));
-    expect(renderRoots([root], false).errors).toEqual([
+    writeFileSync(join(root, "bad.md"), doc.replace("| todo |", "| blocked |"));
+    expect(renderRoots({ roots: [root], write: false }).errors).toEqual([
       expect.stringMatching(/bad\.md: .*must start with todo/),
     ]);
   });

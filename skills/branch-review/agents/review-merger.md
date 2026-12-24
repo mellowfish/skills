@@ -141,24 +141,31 @@ Leave the stamp out — the orchestrator opens it after the fold.
 # Merge notes
 
 ## Cut
+
 - raw/api F3 — <title> — <the test or reason> — <one clause of evidence>
 
 ## Merged
+
 - findings 4 ← raw/api F1, raw/web F2 — <collapsed / deduped>
 
 ## Widened
+
 - finding 7 — +5 sites from <area or your own sweep>; demoted to fork
 
 ## Escalated
+
 - finding 2 — <what the after-live fix costs>
 
 ## Merger-filed
+
 - finding 9 — <title> — <what reading which code turned it up>
 
 ## Plan questions
+
 - <one line each, as carried to the lead>
 
 ## Leads
+
 - lead 1 — matched finding 4
 - lead 2 — filed as finding 9 — <what reading which code confirmed>
 - lead 3 — not filed — <the reason>
@@ -174,9 +181,11 @@ Every finding appears in exactly one batch:
 # Sweep plan
 
 ## 1
+
 - findings: 1, 4, 7, 9
 
 ## 2
+
 - findings: 2, 3, 5
 ```
 
@@ -218,6 +227,7 @@ A finding in the plan with no sweep section is a `failed:` return.
 
 ```markdown
 ## Fold
+
 - finding 6 (was 7) — REFUTED, cut — <the line read, and what it showed>
 - finding 3 — PLAUSIBLE, demoted — <what would confirm it>
 - finding 8 — Fork label, demoted — <the alternative>

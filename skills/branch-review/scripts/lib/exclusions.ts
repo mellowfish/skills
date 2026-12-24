@@ -25,9 +25,9 @@ export const EXCLUSIONS = {
 
 export function isExcluded(path: string): boolean {
   const base = basename(path);
-  if (EXCLUSIONS.paths.some((p) => p === path)) return true;
-  if (EXCLUSIONS.lockfiles.some((l) => l === base)) return true;
-  if (EXCLUSIONS.basenamePatterns.some((re) => re.test(base))) return true;
+  if (EXCLUSIONS.paths.some((excludedPath) => excludedPath === path)) return true;
+  if (EXCLUSIONS.lockfiles.some((lockfile) => lockfile === base)) return true;
+  if (EXCLUSIONS.basenamePatterns.some((pattern) => pattern.test(base))) return true;
   const dirs = path.split("/").slice(0, -1);
-  return dirs.some((d) => (EXCLUSIONS.dirs as readonly string[]).includes(d));
+  return dirs.some((dir) => (EXCLUSIONS.dirs as readonly string[]).includes(dir));
 }
