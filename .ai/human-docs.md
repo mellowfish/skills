@@ -51,4 +51,4 @@ Anything a reader needs is stated in the human doc itself, even when an `.ai/` s
 `npm run lint:doc-links` flags a code span in a human doc that names an existing file or folder next to the doc, without a link at or before it.
 It also flags a link from a human doc outside `.ai/` into `.ai/` or to the root `AGENTS.md` or `CLAUDE.md`, unless the example marker sits just above it.
 It cannot catch a deferral in prose, judge mentions further afield, prose mentions without a code span, or external pages, so those stay on the writer.
-Its header comment in `bin/check-doc-links.ts` lists what it skips and why.
+Its header comment in `bin/checkDocLinks.ts` lists what it skips and why.

@@ -1,32 +1,34 @@
-import path from "node:path";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { accountEnv, applyEnv, envWords, loadAccounts, resolveAccount } from "../lib/accounts.ts";
-import { cfgFor, fakeExec, tempHome, write } from "./helpers.ts";
+import { configFor, fakeExec, tempHome, write } from "./helpers.ts";
 
-function withMap(body: string, env: NodeJS.ProcessEnv = {}) {
+function withMap({ body, env = {} }: { body: string; env?: NodeJS.ProcessEnv }) {
   const home = tempHome();
-  write(path.join(home, ".config", "sessions", "accounts"), body);
-  return { home, cfg: cfgFor(home, env) };
+  write({ file: join(home, ".config", "sessions", "accounts"), body });
+  return { home, config: configFor({ home, env }) };
 }
 
 describe("loadAccounts", () => {
   it("with no map is one implicit default account on the inherited folder", () => {
     const home = tempHome();
-    expect(loadAccounts(cfgFor(home))).toMatchObject({
+    expect(loadAccounts(configFor({ home }))).toMatchObject({
       implicit: true,
-      list: [{ name: "default", dir: path.join(home, ".claude") }],
+      list: [{ name: "default", dir: join(home, ".claude") }],
     });
-    expect(loadAccounts(cfgFor(home, { CLAUDE_CONFIG_DIR: "/x/work" })).list[0]!.dir).toBe(
-      "/x/work"
-    );
+    expect(
+      loadAccounts(configFor({ home, env: { CLAUDE_CONFIG_DIR: "/x/work" } })).list[0]!.dir
+    ).toBe("/x/work");
   });
 
   it("reads names and folders, skipping comments and blanks, expanding ~ and CRLF", () => {
-    const { home, cfg } = withMap("# accounts\n\npersonal\t~/.claude\r\nwork\t/x/work/\n");
-    expect(loadAccounts(cfg)).toMatchObject({
+    const { home, config } = withMap({
+      body: "# accounts\n\npersonal\t~/.claude\r\nwork\t/x/work/\n",
+    });
+    expect(loadAccounts(config)).toMatchObject({
       implicit: false,
       list: [
-        { name: "personal", dir: path.join(home, ".claude") },
+        { name: "personal", dir: join(home, ".claude") },
         { name: "work", dir: "/x/work" },
       ],
     });
@@ -38,60 +40,79 @@ describe("loadAccounts", () => {
     ["a\trelative/dir\n", /:1: folder for 'a' must be absolute or ~\/…/],
     ["a\t/x\na\t/y\n", /:2: account 'a' is listed twice/],
     ["# only a comment\n", /lists no accounts — add one, or delete the file/],
-  ])("refuses %j", (body, msg) => {
-    expect(() => loadAccounts(withMap(body).cfg)).toThrow(msg);
+  ])("refuses %j", (body, message) => {
+    expect(() => loadAccounts(withMap({ body }).config)).toThrow(message);
   });
 });
 
 describe("accountEnv", () => {
   it("changes nothing for the implicit account", () => {
     const home = tempHome();
-    const cfg = cfgFor(home);
-    const ae = accountEnv(loadAccounts(cfg), "default", cfg.harness);
+    const config = configFor({ home });
+    const ae = accountEnv({
+      accounts: loadAccounts(config),
+      name: "default",
+      harness: config.harness,
+    });
     expect(envWords(ae)).toEqual([]);
   });
 
   it("unsets CLAUDE_CONFIG_DIR for ~/.claude and sets it for any other folder", () => {
-    const { cfg } = withMap("personal\t~/.claude\nwork\t/x/work\n");
-    const accts = loadAccounts(cfg);
-    const personal = accountEnv(accts, "personal", cfg.harness);
+    const { config } = withMap({ body: "personal\t~/.claude\nwork\t/x/work\n" });
+    const accounts = loadAccounts(config);
+    const personal = accountEnv({ accounts, name: "personal", harness: config.harness });
     expect(envWords(personal)).toEqual(["env", "-u", "CLAUDE_CONFIG_DIR"]);
-    expect(applyEnv({ CLAUDE_CONFIG_DIR: "/x/work", A: "1" }, personal)).toEqual({ A: "1" });
-    expect(envWords(accountEnv(accts, "work", cfg.harness))).toEqual([
+    expect(
+      applyEnv({ base: { CLAUDE_CONFIG_DIR: "/x/work", OTHER: "1" }, change: personal })
+    ).toEqual({ OTHER: "1" });
+    expect(envWords(accountEnv({ accounts, name: "work", harness: config.harness }))).toEqual([
       "env",
       "CLAUDE_CONFIG_DIR=/x/work",
     ]);
-    expect(() => accountEnv(accts, "nope", cfg.harness)).toThrow("unknown account 'nope'");
+    expect(() => accountEnv({ accounts, name: "nope", harness: config.harness })).toThrow(
+      "unknown account 'nope'"
+    );
   });
 });
 
 describe("resolveAccount", () => {
-  const { cfg } = withMap("personal\t~/.claude\nwork\t/x/work\n");
-  const accts = loadAccounts(cfg);
+  const { config } = withMap({ body: "personal\t~/.claude\nwork\t/x/work\n" });
+  const accounts = loadAccounts(config);
   const git = (value?: string) =>
-    fakeExec((c) => (c.cmd === "git" && value ? `${value}\n` : undefined));
+    fakeExec((call) => (call.command === "git" && value ? `${value}\n` : undefined));
 
   it("takes --account, then remembered, then git config, then the first line", () => {
-    const o = { dir: "/r", rememberedFrom: "the roster" };
+    const options = { dir: "/r", rememberedFrom: "the roster" };
     expect(
-      resolveAccount(accts, git("work"), { ...o, explicit: "personal", remembered: "work" })
+      resolveAccount({
+        accounts,
+        exec: git("work"),
+        ...options,
+        explicit: "personal",
+        remembered: "work",
+      })
     ).toEqual({ ok: true, account: "personal", from: "--account" });
-    expect(resolveAccount(accts, git("personal"), { ...o, remembered: "work" })).toEqual({
+    expect(
+      resolveAccount({ accounts, exec: git("personal"), ...options, remembered: "work" })
+    ).toEqual({
       ok: true,
       account: "work",
       from: "the roster",
     });
-    expect(resolveAccount(accts, git("work"), o)).toEqual({
+    expect(resolveAccount({ accounts, exec: git("work"), ...options })).toEqual({
       ok: true,
       account: "work",
       from: "git config sessions.account",
     });
-    expect(resolveAccount(accts, git(), o)).toMatchObject({ ok: true, account: "personal" });
+    expect(resolveAccount({ accounts, exec: git(), ...options })).toMatchObject({
+      ok: true,
+      account: "personal",
+    });
   });
 
   it("asks git in the repo's directory", () => {
     const exec = git("work");
-    resolveAccount(accts, exec, { dir: "/some/repo" });
+    resolveAccount({ accounts, exec, dir: "/some/repo" });
     expect(exec.calls[0]!.args).toEqual([
       "-C",
       "/some/repo",
@@ -102,22 +123,24 @@ describe("resolveAccount", () => {
   });
 
   it("refuses an unknown name rather than falling through", () => {
-    const r = resolveAccount(accts, git("personal"), { dir: "/r", explicit: "typo" });
-    expect(r).toEqual({
+    const choice = resolveAccount({ accounts, exec: git("personal"), dir: "/r", explicit: "typo" });
+    expect(choice).toEqual({
       ok: false,
-      error: `unknown account 'typo' (from --account) — ${cfg.accountsFile} has: personal work`,
+      error: `unknown account 'typo' (from --account) — ${config.accountsFile} has: personal work`,
     });
   });
 
   it("ignores a remembered account when there is no map", () => {
     const home = tempHome();
-    const implicit = loadAccounts(cfgFor(home));
-    expect(resolveAccount(implicit, git(), { dir: "/r", remembered: "work" })).toEqual({
+    const implicit = loadAccounts(configFor({ home }));
+    expect(
+      resolveAccount({ accounts: implicit, exec: git(), dir: "/r", remembered: "work" })
+    ).toEqual({
       ok: true,
       account: "default",
       from: "no account map",
     });
-    expect(resolveAccount(implicit, git("work"), { dir: "/r" })).toMatchObject({
+    expect(resolveAccount({ accounts: implicit, exec: git("work"), dir: "/r" })).toMatchObject({
       ok: false,
       error: expect.stringContaining("so the only account is 'default'"),
     });

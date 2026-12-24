@@ -37,11 +37,11 @@
  *
  * Exits 0 if clean, 1 if anything is flagged.
  *
- * Usage:  tsx bin/check-doc-links.ts
+ * Usage:  tsx bin/checkDocLinks.ts
  */
 import { execFileSync } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join, posix } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const HUMAN_DOC = /(^|\/)(README|CREDITS|UPSTREAM|MAINTAINING)\.md$/;
@@ -62,7 +62,7 @@ export interface Finding {
 
 export interface Resolver {
   /** Repo-relative path a link target or mention names, if it exists. */
-  resolve(target: string, docDir: string): string | undefined;
+  resolve(options: { target: string; docDir: string }): string | undefined;
   isIgnored(repoPath: string): boolean;
 }
 
@@ -88,16 +88,24 @@ export function isAgentContext(repoPath: string): boolean {
   );
 }
 
-function stripTrailingSlash(p: string): string {
-  return p.length > 1 && p.endsWith("/") ? p.slice(0, -1) : p;
+function stripTrailingSlash(path: string): string {
+  return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
 }
 
 /**
  * Unlinked first mentions and links into agent context in one doc's content.
  * `docPath` is repo-relative, with forward slashes.
  */
-export function scanDoc(content: string, docPath: string, resolver: Resolver): Finding[] {
-  const docDir = path.posix.dirname(docPath);
+export function scanDoc({
+  content,
+  docPath,
+  resolver,
+}: {
+  content: string;
+  docPath: string;
+  resolver: Resolver;
+}): Finding[] {
+  const docDir = posix.dirname(docPath);
   const insideContext = isAgentContext(docPath);
   const seen = new Set<string>([docPath, docDir]);
   const linkedText = new Set<string>();
@@ -105,7 +113,7 @@ export function scanDoc(content: string, docPath: string, resolver: Resolver): F
   let inFence = false;
   let examplePending = false;
 
-  for (const [i, line] of content.split("\n").entries()) {
+  for (const [index, line] of content.split("\n").entries()) {
     if (/^\s*(```|~~~)/.test(line)) {
       inFence = !inFence;
       continue;
@@ -128,48 +136,61 @@ export function scanDoc(content: string, docPath: string, resolver: Resolver): F
       text: string;
     }[] = [];
     LINK.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = LINK.exec(line)) !== null) {
+    let match: RegExpExecArray | null;
+    while ((match = LINK.exec(line)) !== null) {
       events.push({
-        at: m.index,
-        end: m.index + m[0].length,
+        at: match.index,
+        end: match.index + match[0].length,
         kind: "link",
-        target: m[2]!,
-        text: m[1]!,
+        target: match[2]!,
+        text: match[1]!,
       });
     }
     CODE_SPAN.lastIndex = 0;
-    while ((m = CODE_SPAN.exec(line)) !== null) {
-      const at = m.index;
-      if (events.some((e) => e.kind === "link" && at >= e.at && at < e.end)) continue;
-      events.push({ at, end: at + m[0].length, kind: "span", target: m[1]!, text: m[1]! });
+    while ((match = CODE_SPAN.exec(line)) !== null) {
+      const at = match.index;
+      if (events.some((event) => event.kind === "link" && at >= event.at && at < event.end))
+        continue;
+      events.push({
+        at,
+        end: at + match[0].length,
+        kind: "span",
+        target: match[1]!,
+        text: match[1]!,
+      });
     }
-    events.sort((a, b) => a.at - b.at);
+    events.sort((first, second) => first.at - second.at);
 
-    for (const e of events) {
-      if (e.kind === "link") {
-        const target = e.target.split("#")[0]!;
+    for (const event of events) {
+      if (event.kind === "link") {
+        const target = event.target.split("#")[0]!;
         if (!target || target.includes("://") || target.startsWith("mailto:")) continue;
-        const resolved = resolver.resolve(decodeURI(target), docDir);
+        const resolved = resolver.resolve({ target: decodeURI(target), docDir });
         if (resolved) seen.add(resolved);
         if (resolved && !insideContext && !example && isAgentContext(resolved)) {
           found.push({
             problem: "context-link",
             file: docPath,
-            line: i + 1,
-            text: e.target,
+            line: index + 1,
+            text: event.target,
             resolved,
           });
         }
-        for (const span of e.text.matchAll(CODE_SPAN)) linkedText.add(span[1]!);
+        for (const span of event.text.matchAll(CODE_SPAN)) linkedText.add(span[1]!);
         continue;
       }
-      if (!looksLikePath(e.target) || linkedText.has(e.target)) continue;
-      const resolved = resolver.resolve(e.target, docDir);
+      if (!looksLikePath(event.target) || linkedText.has(event.target)) continue;
+      const resolved = resolver.resolve({ target: event.target, docDir });
       if (!resolved || seen.has(resolved) || isAgentContext(resolved)) continue;
       if (resolver.isIgnored(resolved)) continue;
       seen.add(resolved);
-      found.push({ problem: "unlinked", file: docPath, line: i + 1, text: e.target, resolved });
+      found.push({
+        problem: "unlinked",
+        file: docPath,
+        line: index + 1,
+        text: event.target,
+        resolved,
+      });
     }
   }
   return found;
@@ -179,14 +200,14 @@ export function scanDoc(content: string, docPath: string, resolver: Resolver): F
 export function fsResolver(repoRoot: string): Resolver {
   const ignored = new Map<string, boolean>();
   const tryPath = (repoPath: string): string | undefined => {
-    const normal = stripTrailingSlash(path.posix.normalize(repoPath));
+    const normal = stripTrailingSlash(posix.normalize(repoPath));
     if (normal.startsWith("..") || normal === ".") return undefined;
-    return fs.existsSync(path.join(repoRoot, normal)) ? normal : undefined;
+    return existsSync(join(repoRoot, normal)) ? normal : undefined;
   };
   return {
-    resolve(target, docDir) {
+    resolve({ target, docDir }) {
       if (target.startsWith("/")) return tryPath(target.slice(1));
-      return tryPath(path.posix.join(docDir, target));
+      return tryPath(posix.join(docDir, target));
     },
     isIgnored(repoPath) {
       let hit = ignored.get(repoPath);
@@ -211,14 +232,14 @@ export function fsResolver(repoRoot: string): Resolver {
  */
 const SKIP_DIRS = new Set([".git", "node_modules", "coverage", ".claude", "tmp", ".branch-review"]);
 
-export function humanDocs(repoRoot: string, dir = ""): string[] {
+export function humanDocs({ repoRoot, dir = "" }: { repoRoot: string; dir?: string }): string[] {
   const out: string[] = [];
-  for (const entry of fs.readdirSync(path.join(repoRoot, dir), { withFileTypes: true })) {
-    const rel = dir ? `${dir}/${entry.name}` : entry.name;
+  for (const entry of readdirSync(join(repoRoot, dir), { withFileTypes: true })) {
+    const relativePath = dir ? `${dir}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name)) out.push(...humanDocs(repoRoot, rel));
-    } else if (entry.isFile() && isHumanDoc(rel)) {
-      out.push(rel);
+      if (!SKIP_DIRS.has(entry.name)) out.push(...humanDocs({ repoRoot, dir: relativePath }));
+    } else if (entry.isFile() && isHumanDoc(relativePath)) {
+      out.push(relativePath);
     }
   }
   return out.sort();
@@ -229,16 +250,16 @@ function main(): void {
     encoding: "utf8",
   }).trim();
   const resolver = fsResolver(repoRoot);
-  const docs = humanDocs(repoRoot);
+  const docs = humanDocs({ repoRoot });
   const found = docs.flatMap((doc) =>
-    scanDoc(fs.readFileSync(path.join(repoRoot, doc), "utf8"), doc, resolver)
+    scanDoc({ content: readFileSync(join(repoRoot, doc), "utf8"), docPath: doc, resolver })
   );
-  for (const f of found) {
+  for (const finding of found) {
     const fix =
-      f.problem === "unlinked"
-        ? `link its first mention to ${f.resolved}`
-        : `links agent context ${f.resolved}; state what the reader needs here instead`;
-    console.error(`${f.file}:${f.line}  ${f.text}  -> ${fix}`);
+      finding.problem === "unlinked"
+        ? `link its first mention to ${finding.resolved}`
+        : `links agent context ${finding.resolved}; state what the reader needs here instead`;
+    console.error(`${finding.file}:${finding.line}  ${finding.text}  -> ${fix}`);
   }
   if (found.length) {
     console.error(`\n${found.length} problem(s) across ${docs.length} human doc(s)`);

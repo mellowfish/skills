@@ -1,16 +1,24 @@
-import fs from "node:fs";
-import path from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { type Brief, splitBrief } from "./brief.ts";
 import { isExcluded } from "./exclusions.ts";
 import { FINDINGS_PATTERN, RUNS_DIR, globMatch, resolveFile } from "./fence.ts";
 import { type Manifest, renderManifest } from "./manifest.ts";
 import { deriveOutputPath, findPlanningDoc, isFindingsFileFor, workIdentity } from "./planning.ts";
 import { type Deps, Refusal, git, resolves } from "./types.ts";
-import { basename, hhmm, runStamp, shortSha, slugify, ticketFromBranch } from "./util.ts";
+import { basename, clockTime, runStamp, shortSha, slugify, ticketFromBranch } from "./util.ts";
 
 export const PRUNE_DAYS = 90;
 // The skill folder, so agents can read SKILL.md's shared doctrine without a hardcoded path.
-export const SKILL_DIR = path.resolve(import.meta.dirname, "../..");
+export const SKILL_DIR = resolve(import.meta.dirname, "../..");
 
 export interface PrepareArgs {
   pr?: number;
@@ -51,21 +59,34 @@ interface Plan {
 
 type Json = Record<string, unknown>;
 
-/** `v` as an object, or an empty one: gh's JSON is read field by field, each one checked. */
-function obj(v: unknown): Json {
-  return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Json) : {};
+/** `value` as an object, or an empty one: gh's JSON is read field by field, each one checked. */
+function objectOrEmpty(value: unknown): Json {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Json)
+    : {};
 }
 
-function text(v: unknown, what: string): string {
-  if (typeof v !== "string" || !v) throw new Refusal(`gh returned no ${what}`);
-  return v;
+function text({ value, what }: { value: unknown; what: string }): string {
+  if (typeof value !== "string" || !value) throw new Refusal(`gh returned no ${what}`);
+  return value;
 }
 
-function ghJson(deps: Deps, repo: string, args: string[], what: string): Json {
-  const r = deps.exec("gh", args, { cwd: repo });
-  if (r.code !== 0) throw new Refusal(`gh ${what} failed: ${r.stderr.trim() || `exit ${r.code}`}`);
+function ghJson({
+  deps,
+  repo,
+  args,
+  what,
+}: {
+  deps: Deps;
+  repo: string;
+  args: string[];
+  what: string;
+}): Json {
+  const result = deps.exec({ command: "gh", args, cwd: repo });
+  if (result.code !== 0)
+    throw new Refusal(`gh ${what} failed: ${result.stderr.trim() || `exit ${result.code}`}`);
   try {
-    return obj(JSON.parse(r.stdout));
+    return objectOrEmpty(JSON.parse(result.stdout));
   } catch {
     throw new Refusal(`gh ${what} returned something that is not JSON`);
   }
@@ -74,29 +95,37 @@ function ghJson(deps: Deps, repo: string, args: string[], what: string): Json {
 const PENDING_QUERY =
   "query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){id reviews(states:PENDING,first:1){nodes{id author{login} comments(first:100){nodes{path line body}}}}}}}";
 
-function priorPasses(
-  deps: Deps,
-  repo: string,
-  head: string,
-  tracked: Set<string>,
-  id: string | null,
-  output: string
-): PriorFile[] {
+function priorPasses({
+  deps,
+  repo,
+  head,
+  tracked,
+  id,
+  output,
+}: {
+  deps: Deps;
+  repo: string;
+  head: string;
+  tracked: Set<string>;
+  id: string | null;
+  output: string;
+}): PriorFile[] {
   // With no identity the person named the output; its stem is the best guess at one.
   const key = id ?? basename(output).replace(/-code-review.*$|\.md$/, "");
-  const wanted = (p: string) => p !== output && isFindingsFileFor(basename(p), key);
+  const wanted = (file: string) =>
+    file !== output && isFindingsFileFor({ name: basename(file), id: key });
 
   const found: { path: string; content: string; suffix: string }[] = [];
-  for (const p of [...tracked].filter(wanted).sort()) {
-    const r = deps.exec("git", ["show", `${head}:${p}`], { cwd: repo });
-    if (r.code !== 0) continue;
-    const blob = git(deps, repo, ["rev-parse", "--short", `${head}:${p}`]);
-    found.push({ path: p, content: r.stdout, suffix: blob });
+  for (const file of [...tracked].filter(wanted).sort()) {
+    const result = deps.exec({ command: "git", args: ["show", `${head}:${file}`], cwd: repo });
+    if (result.code !== 0) continue;
+    const blob = git({ deps, cwd: repo, args: ["rev-parse", "--short", `${head}:${file}`] });
+    found.push({ path: file, content: result.stdout, suffix: blob });
   }
 
-  const log = deps.exec(
-    "git",
-    [
+  const log = deps.exec({
+    command: "git",
+    args: [
       "-c",
       "core.quotepath=false",
       "log",
@@ -107,8 +136,8 @@ function priorPasses(
       "--",
       "*-code-review*.md",
     ],
-    { cwd: repo }
-  );
+    cwd: repo,
+  });
   const seen = new Set<string>();
   let sha = "";
   for (const line of log.code === 0 ? log.stdout.split("\n") : []) {
@@ -117,20 +146,22 @@ function priorPasses(
     } else if (line && sha) {
       if (seen.has(line) || tracked.has(line) || !wanted(line)) continue;
       seen.add(line);
-      const r = deps.exec("git", ["show", `${sha}^:${line}`], { cwd: repo });
-      if (r.code === 0) found.push({ path: line, content: r.stdout, suffix: shortSha(sha) });
+      const result = deps.exec({ command: "git", args: ["show", `${sha}^:${line}`], cwd: repo });
+      if (result.code === 0)
+        found.push({ path: line, content: result.stdout, suffix: shortSha(sha) });
     }
   }
 
   const counts = new Map<string, number>();
-  for (const f of found) counts.set(basename(f.path), (counts.get(basename(f.path)) ?? 0) + 1);
+  for (const finding of found)
+    counts.set(basename(finding.path), (counts.get(basename(finding.path)) ?? 0) + 1);
   const used = new Set<string>();
-  return found.map((f) => {
-    let name = basename(f.path);
-    if ((counts.get(name) ?? 0) > 1) name = `${name}.${f.suffix}`;
+  return found.map((finding) => {
+    let name = basename(finding.path);
+    if ((counts.get(name) ?? 0) > 1) name = `${name}.${finding.suffix}`;
     while (used.has(name)) name += "_";
     used.add(name);
-    return { name, content: f.content };
+    return { name, content: finding.content };
   });
 }
 
@@ -139,28 +170,42 @@ function priorPasses(
  * warning; one outside it, or any `.` or `..` segment, is refused, since the findings file would
  * otherwise land at a path spelling out where the repo sits, or fail only at the merge.
  */
-function repoRelativeOutput(deps: Deps, repo: string, output: string): string {
-  let rel = output;
-  if (path.isAbsolute(output)) {
-    rel = path.relative(repo, resolveFile(output));
-    if (rel === ".." || rel.startsWith("../") || path.isAbsolute(rel)) {
+function repoRelativeOutput({
+  deps,
+  repo,
+  output,
+}: {
+  deps: Deps;
+  repo: string;
+  output: string;
+}): string {
+  let relativePath = output;
+  if (isAbsolute(output)) {
+    relativePath = relative(repo, resolveFile(output));
+    if (relativePath === ".." || relativePath.startsWith("../") || isAbsolute(relativePath)) {
       throw new Refusal(`--output ${output} is outside the repo — pass a repo-relative path`);
     }
-    deps.err(`warning: --output ${output} is absolute — using ${rel}; pass a repo-relative path`);
+    deps.err(
+      `warning: --output ${output} is absolute — using ${relativePath}; pass a repo-relative path`
+    );
   }
-  if (rel.split("/").some((seg) => seg === "." || seg === "..")) {
+  if (relativePath.split("/").some((segment) => segment === "." || segment === "..")) {
     throw new Refusal(`--output ${output} has a . or .. segment — pass a plain repo-relative path`);
   }
-  return rel;
+  return relativePath;
 }
 
-function plan(deps: Deps, args: PrepareArgs): Plan {
-  const top = deps.exec("git", ["rev-parse", "--show-toplevel"], { cwd: deps.cwd });
+function plan({ deps, args }: { deps: Deps; args: PrepareArgs }): Plan {
+  const top = deps.exec({ command: "git", args: ["rev-parse", "--show-toplevel"], cwd: deps.cwd });
   if (top.code !== 0) throw new Refusal("not inside a git repository");
-  const repo = fs.realpathSync(top.stdout.trim());
-  const g = (a: string[]) => git(deps, repo, a);
+  const repo = realpathSync(top.stdout.trim());
+  const gitInRepo = (args: string[]) => git({ deps, cwd: repo, args });
 
-  const current = deps.exec("git", ["symbolic-ref", "--short", "-q", "HEAD"], { cwd: repo });
+  const current = deps.exec({
+    command: "git",
+    args: ["symbolic-ref", "--short", "-q", "HEAD"],
+    cwd: repo,
+  });
   const currentBranch = current.code === 0 ? current.stdout.trim() : "";
 
   let mode: Plan["mode"] = "own";
@@ -172,83 +217,91 @@ function plan(deps: Deps, args: PrepareArgs): Plan {
   if (args.pr !== undefined) {
     mode = "teammate-pr";
     pr = args.pr;
-    const view = ghJson(
+    const view = ghJson({
       deps,
       repo,
-      ["pr", "view", String(pr), "--json", "headRefName,headRefOid,baseRefName"],
-      `pr view ${pr}`
-    );
-    const headRef = text(view.headRefName, "headRefName");
+      args: ["pr", "view", String(pr), "--json", "headRefName,headRefOid,baseRefName"],
+      what: `pr view ${pr}`,
+    });
+    const headRef = text({ value: view.headRefName, what: "headRefName" });
     if (currentBranch !== `${headRef}-review`) {
       throw new Refusal(
         `teammate PR #${pr}: the current branch is ${currentBranch ? `'${currentBranch}'` : "detached"}, not '${headRef}-review'. ` +
           `Never review onto their branch — create the local review branch first (TEAMMATE-PR.md, step 1).`
       );
     }
-    const push = deps.exec("git", ["config", `branch.${currentBranch}.pushRemote`], { cwd: repo });
+    const push = deps.exec({
+      command: "git",
+      args: ["config", `branch.${currentBranch}.pushRemote`],
+      cwd: repo,
+    });
     if (push.stdout.trim() !== "no-push") {
       deps.err(
         `warning: branch.${currentBranch}.pushRemote is not 'no-push' — a stray git push would reach their remote. ` +
           `Set it: git config branch.${currentBranch}.pushRemote no-push`
       );
     }
-    head = text(view.headRefOid, "headRefOid");
-    if (deps.exec("git", ["cat-file", "-e", `${head}^{commit}`], { cwd: repo }).code !== 0) {
+    head = text({ value: view.headRefOid, what: "headRefOid" });
+    if (
+      deps.exec({ command: "git", args: ["cat-file", "-e", `${head}^{commit}`], cwd: repo })
+        .code !== 0
+    ) {
       throw new Refusal(
         `PR head ${head} is not in this clone — run: git fetch origin pull/${pr}/head`
       );
     }
     branch = headRef;
-    const baseName = text(view.baseRefName, "baseRefName");
+    const baseName = text({ value: view.baseRefName, what: "baseRefName" });
     // The PR's base is the remote's branch: a local copy is whatever the user last pulled, and a
     // stale one moves the merge-base back and sweeps main's later commits into the review.
     // Best-effort refresh, like fetch's per-checkout fetch; offline, the existing ref stands.
-    deps.exec("git", ["fetch", "--quiet", "origin", baseName], { cwd: repo });
+    deps.exec({ command: "git", args: ["fetch", "--quiet", "origin", baseName], cwd: repo });
     baseRef =
-      args.base ?? (resolves(deps, repo, `origin/${baseName}`) ? `origin/${baseName}` : baseName);
+      args.base ??
+      (resolves({ deps, cwd: repo, ref: `origin/${baseName}` }) ? `origin/${baseName}` : baseName);
   } else {
     if (!currentBranch) throw new Refusal("HEAD is detached — check out the branch to review");
     branch = currentBranch;
-    head = g(["rev-parse", "HEAD"]);
+    head = gitInRepo(["rev-parse", "HEAD"]);
     // Same reasoning as teammate mode: a stale local default branch moves the merge-base back and
     // sweeps already-merged work into the review, which once doubled a review's file count.
-    const originHead = deps.exec(
-      "git",
-      ["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"],
-      {
-        cwd: repo,
-      }
-    );
+    const originHead = deps.exec({
+      command: "git",
+      args: ["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"],
+      cwd: repo,
+    });
     const defaultName =
       originHead.code === 0 && originHead.stdout.trim()
         ? originHead.stdout.trim().replace(/^origin\//, "")
         : "main";
-    deps.exec("git", ["fetch", "--quiet", "origin", defaultName], { cwd: repo });
+    deps.exec({ command: "git", args: ["fetch", "--quiet", "origin", defaultName], cwd: repo });
     baseRef =
       args.base ??
-      (resolves(deps, repo, `origin/${defaultName}`) ? `origin/${defaultName}` : defaultName);
+      (resolves({ deps, cwd: repo, ref: `origin/${defaultName}` })
+        ? `origin/${defaultName}`
+        : defaultName);
   }
-  if (!resolves(deps, repo, baseRef)) {
+  if (!resolves({ deps, cwd: repo, ref: baseRef })) {
     throw new Refusal(`base ref '${baseRef}' does not resolve — pass --base <ref>`);
   }
   if (mode === "own") {
     // A branch behind its base would be reviewed against a base that is no longer current, and the
     // stamp would record it. Rebasing is a history rewrite, so it is the orchestrator's call, not ours.
-    const behind = Number(g(["rev-list", "--count", `${head}..${baseRef}`]));
+    const behind = Number(gitInRepo(["rev-list", "--count", `${head}..${baseRef}`]));
     if (behind > 0) {
       throw new Refusal(
         `${branch} is ${behind} commit(s) behind ${baseRef} — rebase onto it first (git rebase ${baseRef}), then re-run prepare`
       );
     }
   }
-  const base = g(["merge-base", baseRef, head]);
+  const base = gitInRepo(["merge-base", baseRef, head]);
   if (base === head) throw new Refusal(`no commits ahead of ${baseRef} — nothing to review`);
 
   const ticket = ticketFromBranch(branch);
-  const changed = g(["diff", "--name-only", "--no-renames", base, head])
+  const changed = gitInRepo(["diff", "--name-only", "--no-renames", base, head])
     .split("\n")
     .filter(Boolean);
-  const included = changed.filter((p) => !isExcluded(p));
+  const included = changed.filter((file) => !isExcluded(file));
   const excluded = changed.filter(isExcluded);
   if (included.length === 0) {
     throw new Refusal(
@@ -257,7 +310,7 @@ function plan(deps: Deps, args: PrepareArgs): Plan {
   }
 
   const tracked = new Set(
-    g(["ls-tree", "-r", "--name-only", "-z", head]).split("\0").filter(Boolean)
+    gitInRepo(["ls-tree", "-r", "--name-only", "-z", head]).split("\0").filter(Boolean)
   );
   const planning = findPlanningDoc({ tracked, ticket, branch });
 
@@ -266,17 +319,17 @@ function plan(deps: Deps, args: PrepareArgs): Plan {
   if (
     !args.output &&
     planning.path &&
-    /^## Phases\b/m.test(g(["show", `${head}:${planning.path}`]))
+    /^## Phases\b/m.test(gitInRepo(["show", `${head}:${planning.path}`]))
   ) {
-    const derived = deriveOutputPath(planning.path, ticket, branch) ?? "";
+    const derived = deriveOutputPath({ doc: planning.path, ticket, branch }) ?? "";
     throw new Refusal(
       `${planning.path} is a phased plan — pass --output ${derived.replace(/-code-review\.md$/, "-phase-N-code-review.md")} for the phase under review, or --output ${derived} to review the plan whole`
     );
   }
   const output =
     args.output !== undefined
-      ? repoRelativeOutput(deps, repo, args.output)
-      : deriveOutputPath(planning.path, ticket, branch);
+      ? repoRelativeOutput({ deps, repo, output: args.output })
+      : deriveOutputPath({ doc: planning.path, ticket, branch });
   if (!output) {
     throw new Refusal(
       "no planning doc, no ticket id and no usable branch name — pass --output <repo-relative path> for the findings file"
@@ -284,14 +337,14 @@ function plan(deps: Deps, args: PrepareArgs): Plan {
   }
   // The merger's write fence: an output outside it would only fail later, at the merge, after
   // every reviewer has run.
-  if (!globMatch(FINDINGS_PATTERN, output)) {
+  if (!globMatch({ pattern: FINDINGS_PATTERN, path: output })) {
     throw new Refusal(
       `${output} is not a planning/…-code-review….md path — the merge stage can write only there. Pass an --output under a planning/ folder ending -code-review.md (or a -code-review-<suffix>.md).`
     );
   }
   if (
-    fs.existsSync(path.join(repo, output)) ||
-    deps.exec("git", ["cat-file", "-e", `HEAD:${output}`], { cwd: repo }).code === 0
+    existsSync(join(repo, output)) ||
+    deps.exec({ command: "git", args: ["cat-file", "-e", `HEAD:${output}`], cwd: repo }).code === 0
   ) {
     throw new Refusal(
       `${output} already exists — a re-review is its own file. Pass --output with a -second-pass or -phase-N- name, or a slice suffix (<id>-<slice>-code-review.md) for a different slice of the same work.`
@@ -302,51 +355,65 @@ function plan(deps: Deps, args: PrepareArgs): Plan {
   let calibration: string | null;
   if (args.calibrationRef !== undefined) {
     const ref = args.calibrationRef;
-    if (!resolves(deps, repo, ref)) {
+    if (!resolves({ deps, cwd: repo, ref })) {
       throw new Refusal(
         `--calibration-ref '${ref}' does not resolve — fetch it or name another ref`
       );
     }
-    const r = deps.exec("git", ["show", `${ref}:.ai/review-calibration.md`], { cwd: repo });
-    if (r.code !== 0) throw new Refusal(`${ref} has no .ai/review-calibration.md`);
-    calibration = r.stdout;
+    const result = deps.exec({
+      command: "git",
+      args: ["show", `${ref}:.ai/review-calibration.md`],
+      cwd: repo,
+    });
+    if (result.code !== 0) throw new Refusal(`${ref} has no .ai/review-calibration.md`);
+    calibration = result.stdout;
   } else {
-    const calFile = path.join(repo, ".ai/review-calibration.md");
-    calibration = fs.existsSync(calFile) ? fs.readFileSync(calFile, "utf8") : null;
+    const calibrationFile = join(repo, ".ai/review-calibration.md");
+    calibration = existsSync(calibrationFile) ? readFileSync(calibrationFile, "utf8") : null;
   }
 
   let brief: Brief | null = null;
   if (args.brief !== undefined) {
-    const file = path.resolve(deps.cwd, args.brief);
-    if (!fs.existsSync(file)) throw new Refusal(`--brief ${args.brief} does not exist`);
-    brief = splitBrief(fs.readFileSync(file, "utf8"));
+    const file = resolve(deps.cwd, args.brief);
+    if (!existsSync(file)) throw new Refusal(`--brief ${args.brief} does not exist`);
+    brief = splitBrief(readFileSync(file, "utf8"));
     if (!brief.context && !brief.leads) throw new Refusal(`--brief ${args.brief} is empty`);
   }
   // A teammate PR's earlier passes live only in the review branch's own commit, never at the PR
   // head, so a second pass reading them from `head` would lose every Dropped and Commented outcome.
-  const priorRef = mode === "teammate-pr" ? g(["rev-parse", "HEAD"]) : head;
+  const priorRef = mode === "teammate-pr" ? gitInRepo(["rev-parse", "HEAD"]) : head;
   const priorTracked =
     mode === "teammate-pr"
-      ? new Set(g(["ls-tree", "-r", "--name-only", "-z", priorRef]).split("\0").filter(Boolean))
+      ? new Set(
+          gitInRepo(["ls-tree", "-r", "--name-only", "-z", priorRef]).split("\0").filter(Boolean)
+        )
       : tracked;
-  const prior = priorPasses(
+  const prior = priorPasses({
     deps,
     repo,
-    priorRef,
-    priorTracked,
-    workIdentity(planning.path, ticket, branch),
-    output
-  );
+    head: priorRef,
+    tracked: priorTracked,
+    id: workIdentity({ doc: planning.path, ticket, branch }),
+    output,
+  });
 
   let pending: Plan["pending"] = null;
   if (mode === "teammate-pr") {
-    const rv = ghJson(deps, repo, ["repo", "view", "--json", "owner,name"], "repo view");
-    const owner = typeof rv.owner === "string" ? rv.owner : text(obj(rv.owner).login, "owner");
-    const name = text(rv.name, "repo name");
-    const q = ghJson(
+    const repoView = ghJson({
       deps,
       repo,
-      [
+      args: ["repo", "view", "--json", "owner,name"],
+      what: "repo view",
+    });
+    const owner =
+      typeof repoView.owner === "string"
+        ? repoView.owner
+        : text({ value: objectOrEmpty(repoView.owner).login, what: "owner" });
+    const name = text({ value: repoView.name, what: "repo name" });
+    const response = ghJson({
+      deps,
+      repo,
+      args: [
         "api",
         "graphql",
         "-f",
@@ -358,20 +425,22 @@ function plan(deps: Deps, args: PrepareArgs): Plan {
         "-F",
         `n=${pr}`,
       ],
-      "api graphql (pending review)"
-    );
-    const nodes = obj(obj(obj(obj(q.data).repository).pullRequest).reviews).nodes;
-    const node = Array.isArray(nodes) && nodes.length ? obj(nodes[0]) : null;
+      what: "api graphql (pending review)",
+    });
+    const nodes = objectOrEmpty(
+      objectOrEmpty(objectOrEmpty(objectOrEmpty(response.data).repository).pullRequest).reviews
+    ).nodes;
+    const node = Array.isArray(nodes) && nodes.length ? objectOrEmpty(nodes[0]) : null;
     if (node) {
-      const comments = obj(node.comments).nodes;
+      const comments = objectOrEmpty(node.comments).nodes;
       pending = {
-        id: text(node.id, "pending review id"),
-        comments: (Array.isArray(comments) ? comments : []).map((c) => {
-          const o = obj(c);
+        id: text({ value: node.id, what: "pending review id" }),
+        comments: (Array.isArray(comments) ? comments : []).map((node) => {
+          const comment = objectOrEmpty(node);
           return {
-            path: typeof o.path === "string" ? o.path : "?",
-            line: typeof o.line === "number" ? o.line : null,
-            body: typeof o.body === "string" ? o.body : "",
+            path: typeof comment.path === "string" ? comment.path : "?",
+            line: typeof comment.line === "number" ? comment.line : null,
+            body: typeof comment.body === "string" ? comment.body : "",
           };
         }),
       };
@@ -379,7 +448,7 @@ function plan(deps: Deps, args: PrepareArgs): Plan {
   }
 
   const modified = deps
-    .exec("git", ["status", "--porcelain", "--untracked-files=no"], { cwd: repo })
+    .exec({ command: "git", args: ["status", "--porcelain", "--untracked-files=no"], cwd: repo })
     .stdout.split("\n")
     .filter(Boolean).length;
 
@@ -406,106 +475,114 @@ function plan(deps: Deps, args: PrepareArgs): Plan {
   };
 }
 
-function prune(runsDir: string, now: Date): number {
-  if (!fs.existsSync(runsDir)) return 0;
-  let n = 0;
-  for (const e of fs.readdirSync(runsDir, { withFileTypes: true })) {
-    if (!e.isDirectory()) continue;
-    const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})-/.exec(e.name);
-    if (!m) continue;
-    const [y = 0, mo = 0, d = 0, h = 0, mi = 0] = m.slice(1).map(Number);
-    const ts = new Date(y, mo - 1, d, h, mi);
-    if (ts.getMonth() !== mo - 1 || Number.isNaN(ts.getTime())) continue;
-    if (now.getTime() - ts.getTime() > PRUNE_DAYS * 86_400_000) {
-      fs.rmSync(path.join(runsDir, e.name), { recursive: true, force: true });
-      n++;
+function prune({ runsDir, now }: { runsDir: string; now: Date }): number {
+  if (!existsSync(runsDir)) return 0;
+  let pruned = 0;
+  for (const entry of readdirSync(runsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const stamp = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})-/.exec(entry.name);
+    if (!stamp) continue;
+    const [year = 0, month = 0, day = 0, hour = 0, minute = 0] = stamp.slice(1).map(Number);
+    const startedAt = new Date(year, month - 1, day, hour, minute);
+    if (startedAt.getMonth() !== month - 1 || Number.isNaN(startedAt.getTime())) continue;
+    if (now.getTime() - startedAt.getTime() > PRUNE_DAYS * 86_400_000) {
+      rmSync(join(runsDir, entry.name), { recursive: true, force: true });
+      pruned++;
     }
   }
-  return n;
+  return pruned;
 }
 
-export function prepare(deps: Deps, args: PrepareArgs): void {
-  const p = plan(deps, args);
+export function prepare({ deps, args }: { deps: Deps; args: PrepareArgs }): void {
+  const reviewPlan = plan({ deps, args });
   const now = deps.now();
 
-  const runsDir = path.join(p.repo, RUNS_DIR);
-  fs.mkdirSync(runsDir, { recursive: true });
-  const ignore = path.join(runsDir, ".gitignore");
-  if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, "*\n");
-  const pruned = prune(runsDir, now);
+  const runsDir = join(reviewPlan.repo, RUNS_DIR);
+  mkdirSync(runsDir, { recursive: true });
+  const ignore = join(runsDir, ".gitignore");
+  if (!existsSync(ignore)) writeFileSync(ignore, "*\n");
+  const pruned = prune({ runsDir, now });
 
-  const baseId = `${runStamp(now)}-${slugify(p.branch)}`;
+  const baseId = `${runStamp(now)}-${slugify({ text: reviewPlan.branch })}`;
   let runId = baseId;
-  for (let i = 2; fs.existsSync(path.join(runsDir, runId)); i++) runId = `${baseId}-${i}`;
-  const runDir = path.join(runsDir, runId);
-  fs.mkdirSync(path.join(runDir, "context", "prior"), { recursive: true });
+  for (let index = 2; existsSync(join(runsDir, runId)); index++) runId = `${baseId}-${index}`;
+  const runDir = join(runsDir, runId);
+  mkdirSync(join(runDir, "context", "prior"), { recursive: true });
 
-  fs.writeFileSync(path.join(runDir, "changed-files.txt"), p.included.join("\n") + "\n");
-  if (p.calibration !== null)
-    fs.writeFileSync(path.join(runDir, "context", "calibration.md"), p.calibration);
-  for (const f of p.prior)
-    fs.writeFileSync(path.join(runDir, "context", "prior", f.name), f.content);
+  writeFileSync(join(runDir, "changed-files.txt"), reviewPlan.included.join("\n") + "\n");
+  if (reviewPlan.calibration !== null)
+    writeFileSync(join(runDir, "context", "calibration.md"), reviewPlan.calibration);
+  for (const priorFile of reviewPlan.prior)
+    writeFileSync(join(runDir, "context", "prior", priorFile.name), priorFile.content);
   // The leads sit outside context/, which the context agent reads, and reach only the merge.
-  if (p.brief?.context) fs.writeFileSync(path.join(runDir, "context", "brief.md"), p.brief.context);
-  if (p.brief?.leads) fs.writeFileSync(path.join(runDir, "leads.md"), p.brief.leads);
-  if (p.pending) {
+  if (reviewPlan.brief?.context)
+    writeFileSync(join(runDir, "context", "brief.md"), reviewPlan.brief.context);
+  if (reviewPlan.brief?.leads) writeFileSync(join(runDir, "leads.md"), reviewPlan.brief.leads);
+  if (reviewPlan.pending) {
     const body = [
       "# Pending review",
       "",
-      `- review id: ${p.pending.id}`,
+      `- review id: ${reviewPlan.pending.id}`,
       "",
-      ...p.pending.comments.flatMap((c) => [`### ${c.path}:${c.line ?? "?"}`, "", c.body, ""]),
+      ...reviewPlan.pending.comments.flatMap((comment) => [
+        `### ${comment.path}:${comment.line ?? "?"}`,
+        "",
+        comment.body,
+        "",
+      ]),
     ];
-    fs.writeFileSync(path.join(runDir, "context", "prior", "pending-review.md"), body.join("\n"));
+    writeFileSync(join(runDir, "context", "prior", "pending-review.md"), body.join("\n"));
   }
 
   const fields: Record<string, string> = {
-    repo: p.repo,
+    repo: reviewPlan.repo,
     "skill-dir": SKILL_DIR,
-    mode: p.mode,
+    mode: reviewPlan.mode,
   };
-  if (p.pr !== undefined) fields.pr = String(p.pr);
+  if (reviewPlan.pr !== undefined) fields.pr = String(reviewPlan.pr);
   Object.assign(fields, {
-    branch: p.branch,
-    "base-ref": p.baseRef,
-    base: p.base,
-    head: p.head,
-    ticket: p.ticket ?? "none",
-    "planning-doc": p.planning.path ?? "none",
-    "planning-doc-source": p.planning.source,
-    "findings-file": p.output,
-    "stamp-host": p.stampHost,
-    calibration: p.calibration !== null ? "filed" : "missing",
-    ...(p.calibrationRef ? { "calibration-ref": p.calibrationRef } : {}),
-    brief: p.brief?.context ? "context/brief.md" : "none",
-    leads: p.brief?.leads ? String(p.brief.leadCount) : "none",
-    "changed-files": `${p.included.length} (${p.excluded.length} excluded)`,
-    "prior-passes": String(p.prior.length),
+    branch: reviewPlan.branch,
+    "base-ref": reviewPlan.baseRef,
+    base: reviewPlan.base,
+    head: reviewPlan.head,
+    ticket: reviewPlan.ticket ?? "none",
+    "planning-doc": reviewPlan.planning.path ?? "none",
+    "planning-doc-source": reviewPlan.planning.source,
+    "findings-file": reviewPlan.output,
+    "stamp-host": reviewPlan.stampHost,
+    calibration: reviewPlan.calibration !== null ? "filed" : "missing",
+    ...(reviewPlan.calibrationRef ? { "calibration-ref": reviewPlan.calibrationRef } : {}),
+    brief: reviewPlan.brief?.context ? "context/brief.md" : "none",
+    leads: reviewPlan.brief?.leads ? String(reviewPlan.brief.leadCount) : "none",
+    "changed-files": `${reviewPlan.included.length} (${reviewPlan.excluded.length} excluded)`,
+    "prior-passes": String(reviewPlan.prior.length),
   });
-  if (p.mode === "teammate-pr") {
-    fields["pending-review"] = p.pending ? `${p.pending.comments.length} drafts` : "none";
+  if (reviewPlan.mode === "teammate-pr") {
+    fields["pending-review"] = reviewPlan.pending
+      ? `${reviewPlan.pending.comments.length} drafts`
+      : "none";
   }
   fields.pruned = String(pruned);
 
   const manifest: Manifest = {
     title: `branch-review run ${runId}`,
     fields,
-    excluded: p.excluded,
-    stages: [`prepare: done ${hhmm(now)} — ${p.included.length} files`],
+    excluded: reviewPlan.excluded,
+    stages: [`prepare: done ${clockTime(now)} — ${reviewPlan.included.length} files`],
   };
-  fs.writeFileSync(path.join(runDir, "manifest.md"), renderManifest(manifest));
+  writeFileSync(join(runDir, "manifest.md"), renderManifest(manifest));
 
-  const rel = path.relative(p.repo, runDir);
-  deps.out(`run: ${rel}`);
+  const relativePath = relative(reviewPlan.repo, runDir);
+  deps.out(`run: ${relativePath}`);
   deps.out(
-    `${p.mode === "own" ? "own" : `teammate PR #${p.pr}`} ${p.branch} ${shortSha(p.base)}..${shortSha(p.head)} (base from ${p.baseRef}) · ` +
-      `${p.included.length} files (${p.excluded.length} excluded) · planning-doc: ${p.planning.source} · ` +
-      `findings: ${p.output} · calibration: ${fields.calibration}${p.calibrationRef ? ` (from ${p.calibrationRef})` : ""} · ` +
-      `brief: ${p.brief?.context ? "yes" : "none"} · leads: ${fields.leads} · prior-passes: ${p.prior.length} · pruned: ${pruned}`
+    `${reviewPlan.mode === "own" ? "own" : `teammate PR #${reviewPlan.pr}`} ${reviewPlan.branch} ${shortSha(reviewPlan.base)}..${shortSha(reviewPlan.head)} (base from ${reviewPlan.baseRef}) · ` +
+      `${reviewPlan.included.length} files (${reviewPlan.excluded.length} excluded) · planning-doc: ${reviewPlan.planning.source} · ` +
+      `findings: ${reviewPlan.output} · calibration: ${fields.calibration}${reviewPlan.calibrationRef ? ` (from ${reviewPlan.calibrationRef})` : ""} · ` +
+      `brief: ${reviewPlan.brief?.context ? "yes" : "none"} · leads: ${fields.leads} · prior-passes: ${reviewPlan.prior.length} · pruned: ${pruned}`
   );
-  if (p.mode === "own" && p.modified > 0) {
+  if (reviewPlan.mode === "own" && reviewPlan.modified > 0) {
     deps.out(
-      `note: ${p.modified} modified tracked file(s) in the working tree are not in this review (committed state only)`
+      `note: ${reviewPlan.modified} modified tracked file(s) in the working tree are not in this review (committed state only)`
     );
   }
 }

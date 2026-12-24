@@ -31,7 +31,7 @@ Put these markers where each belongs, usually the ready list above the table and
 Then run the generator from the repo root, where `<skill-dir>` is this skill's folder:
 
 ```sh
-node <skill-dir>/scripts/work-items.ts planning
+node <skill-dir>/scripts/workItems.ts planning
 ```
 
 It fills every marked block under `planning/`; `--check` rewrites nothing and exits 1 while a block is stale.

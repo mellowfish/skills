@@ -40,7 +40,7 @@
             "hooks": [
               {
                 "type": "command",
-                "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/branch-review/scripts/write-fence.ts\""
+                "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/branch-review/scripts/writeFence.ts\""
               }
             ]
           }

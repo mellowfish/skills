@@ -301,6 +301,7 @@ They are named rather than numbered here so that adding one doesn't require rewr
 - **Trace the bad input back to a writer.** If no writer can produce it, there is no finding.
   A lenient reader guarding shape its own single writer cannot emit is guarding nothing: when the field has one writer and its value is an integer *by construction*, reaching the defensive branch takes hand-edited data or a bug in arithmetic the team owns — and in either incident, the defensive branch's symptom is not the interesting part.
   **The finding names the writer, in a clause.** A premise with no writer attached to it has skipped this test rather than passed it, and the write-up reads identically either way — which is why the clause is required output rather than an internal check.
+
 - **Check whether the surface is on its way out.** Findings against code with a live replacement in flight cannot pay for themselves — not assertions, not doc corrections, not test relocations.
   **This was ten of those fourteen rejections**, all on one doomed module.
   A deletion date sharpens this from "eventually" to "no."
@@ -309,16 +310,20 @@ They are named rather than numbered here so that adding one doesn't require rewr
   **A durable doc that runs ahead of its code is the mirror case, and also not a finding** when the code it describes is planned work in the same piece of work, in a repo whose docs are updated when the work starts rather than when it lands; it is filed only when no planned work makes it true or it contradicts the plan.
   This test is now run **once, up front** rather than per finding: generation's context stage builds the doomed-surface list and hands it to every reviewer as an exclusion set, so the files never get reviewed at all.
   What remains here is the backstop for a surface the list missed.
+
 - **Ask whether a proposed test pins the promise or the mechanism.** A test reachable only by spying on a prototype and rejecting a specific call pins *how* a function retries, not *what* the endpoint promises.
   Refactor the mechanism and it goes red on working code — a tax on every future change to that region, in exchange for guarding a branch whose contract is already enforced structurally.
   Prefer the assertion that would survive the rewrite.
+
 - **Ask whether degrading actually beats throwing.** Adding a fallback where something loud used to break can convert a findable failure into a silent one, which is worse.
   A hardcoded assumption with a CI tripwire announces itself the day it breaks; the same assumption derived-and-degraded fails quietly in one call site while every other consumer still assumes it holds.
+
 - **Ask whether a behavior-neutral out-of-scope change was deliberate.** A diff shows what moved, never who asked for it.
   A deleted memory, a planning-doc status flip, a file move, a doc rewrite covering already-merged phases — none of these carry behavior, so "this doesn't belong in this commit" is indistinguishable from "this was requested before the branch existed."
   Both rejections on one real review were exactly this, and each spent a burn-down decision to un-file.
   Before filing one, read the planning doc's own status prose and its stamp; then apply the discriminator that separated those two — **does restoring it leave a *correct* state?** Reverting a deletion whose stated trigger genuinely has not fired does.
   Reverting checkboxes that describe merged work does not, and there is rarely a live branch to carry the re-flip, so the revert makes the repo wrong in order to make a diff smaller.
+
 - **Trace the imagined defect back to a plausible edit.** This is the writer-trace test one level up — that one refuses inputs no writer can produce, this one refuses *defects no developer would introduce*.
   **"Delete the user predicate from `findByOwner` and the suite stays green" is not a finding.** It is a mutation-testing score dressed as a risk, and nobody removes the user filter from a method named after filtering by user, for any reason, ever.
   The question to ask is what the developer was *trying to do* when the defect appears: "refactor the borrowed-runner path", "add pagination to this query", "swap the query builder for raw SQL", "extend the key to three columns" are answers, and a finding built on one of those is real.
@@ -341,6 +346,7 @@ They are named rather than numbered here so that adding one doesn't require rewr
   **The repo's calibration may carve a second exception, and where it does it wins.** In a repo whose calibration says a predicate *is* a security or correctness boundary — an identity service's user scoping, a role check — "nobody would delete it" stops holding, because a refactor that widens the query is an ordinary edit with an unbounded consequence.
   That is a property of the repo, not of this test, which is exactly why it lives in the calibration file rather than here.
   **The exception lifts this test alone.** The writer-trace test and "is the fix smaller than the problem" still govern the same finding — a calibration that makes a predicate class legitimate to file is not a ruling on any individual finding's severity, which still turns on who can reach it and what it costs.
+
 - **Don't file a merge or deploy order unless different people are known to own the two sides.** "This must deploy after that PR" is sequencing, and whoever ships both sides already knows it.
   When the same person is doing both, or nobody can tell who owns what, assume basic competence and cut the whole cluster.
   It earns a finding only when the cross-repo facts, the planning doc or the PR show the other side belongs to someone else, and then the finding is the handoff, not a fix in this diff.

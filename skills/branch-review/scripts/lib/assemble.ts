@@ -1,5 +1,13 @@
-import fs from "node:fs";
-import path from "node:path";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
 import { field, readManifest, resolveRun, stageStates } from "./manifest.ts";
 import { factsName, parseRequests } from "./requests.ts";
 import { type Deps, Refusal } from "./types.ts";
@@ -16,60 +24,63 @@ export interface Area {
 export function parseAreas(text: string): { areas: Area[]; problems: string[] } {
   const areas: Area[] = [];
   const problems: string[] = [];
-  let cur: Area | null = null;
+  let current: Area | null = null;
   for (const line of text.split("\n")) {
-    const h = /^## (.+?)\s*$/.exec(line);
-    if (h?.[1]) {
-      cur = { name: h[1], files: [] };
-      areas.push(cur);
+    const heading = /^## (.+?)\s*$/.exec(line);
+    if (heading?.[1]) {
+      current = { name: heading[1], files: [] };
+      areas.push(current);
       continue;
     }
-    if (!cur) continue;
+    if (!current) continue;
     const steer = /^Steer:\s*(.*)$/.exec(line);
-    if (steer) cur.steer = (steer[1] ?? "").trim();
-    const f = /^- (.+?)\s*$/.exec(line);
-    if (f?.[1]) cur.files.push(f[1].replace(/^`(.*)`$/, "$1"));
+    if (steer) current.steer = (steer[1] ?? "").trim();
+    const listItem = /^- (.+?)\s*$/.exec(line);
+    if (listItem?.[1]) current.files.push(listItem[1].replace(/^`(.*)`$/, "$1"));
   }
   if (areas.length === 0) problems.push("areas.md has no `## <area>` sections");
   return { areas, problems };
 }
 
-export function validateAreas(areas: Area[], changed: string[]): string[] {
+export function validateAreas({ areas, changed }: { areas: Area[]; changed: string[] }): string[] {
   const problems: string[] = [];
   const owner = new Map<string, string>();
   const seen = new Set<string>();
   const changedSet = new Set(changed);
-  for (const a of areas) {
-    if (!/^[a-z0-9-]+$/.test(a.name)) problems.push(`area '${a.name}': slug must match [a-z0-9-]+`);
-    if (seen.has(a.name)) problems.push(`area '${a.name}': listed more than once`);
-    seen.add(a.name);
-    if (a.files.length === 0) problems.push(`area '${a.name}': lists no files`);
-    for (const f of a.files) {
-      if (!changedSet.has(f)) problems.push(`area '${a.name}': '${f}' is not in changed-files.txt`);
-      else if (owner.has(f) && owner.get(f) !== a.name)
-        problems.push(`'${f}' is in two areas: '${owner.get(f)}' and '${a.name}'`);
-      else if (owner.get(f) === a.name) problems.push(`area '${a.name}': '${f}' is listed twice`);
-      else owner.set(f, a.name);
+  for (const area of areas) {
+    if (!/^[a-z0-9-]+$/.test(area.name))
+      problems.push(`area '${area.name}': slug must match [a-z0-9-]+`);
+    if (seen.has(area.name)) problems.push(`area '${area.name}': listed more than once`);
+    seen.add(area.name);
+    if (area.files.length === 0) problems.push(`area '${area.name}': lists no files`);
+    for (const file of area.files) {
+      if (!changedSet.has(file))
+        problems.push(`area '${area.name}': '${file}' is not in changed-files.txt`);
+      else if (owner.has(file) && owner.get(file) !== area.name)
+        problems.push(`'${file}' is in two areas: '${owner.get(file)}' and '${area.name}'`);
+      else if (owner.get(file) === area.name)
+        problems.push(`area '${area.name}': '${file}' is listed twice`);
+      else owner.set(file, area.name);
     }
   }
-  for (const f of changed)
-    if (!owner.has(f)) problems.push(`'${f}' is in no area, so it would never be reviewed`);
+  for (const file of changed)
+    if (!owner.has(file)) problems.push(`'${file}' is in no area, so it would never be reviewed`);
   return problems;
 }
 
-export function assemble(deps: Deps, runArg: string | undefined): void {
-  const run = resolveRun(deps.cwd, runArg);
-  const m = readManifest(run);
-  if (stageStates(m.stages).get("fence")?.state !== "done")
+export function assemble({ deps, runArg }: { deps: Deps; runArg: string | undefined }): void {
+  const run = resolveRun({ cwd: deps.cwd, run: runArg });
+  const manifest = readManifest(run);
+  if (stageStates(manifest.stages).get("fence")?.state !== "done")
     throw new Refusal("the fence stage is not done — run check-fence before any agent is spawned");
-  const f = m.fields;
-  const repo = field(m, "repo");
-  const base = field(m, "base");
-  const head = field(m, "head");
-  const p = (...s: string[]) => path.join(run, ...s);
+  const fields = manifest.fields;
+  const repo = field({ manifest, name: "repo" });
+  const base = field({ manifest, name: "base" });
+  const head = field({ manifest, name: "head" });
+  const inRun = (...segments: string[]) => join(run, ...segments);
 
-  const calibrationFile = p("context", "calibration.md");
-  const repoCal = path.join(repo, ".ai", "review-calibration.md");
+  const calibrationFile = inRun("context", "calibration.md");
+  const repoCalibration = join(repo, ".ai", "review-calibration.md");
   const missing = [
     "context/doomed.md",
     "context/settled.md",
@@ -77,67 +88,75 @@ export function assemble(deps: Deps, runArg: string | undefined): void {
     "areas.md",
     "context/cross-repo-requests.md",
     "changed-files.txt",
-  ].filter((rel) => !fs.existsSync(p(rel)));
-  if (!fs.existsSync(calibrationFile) && !fs.existsSync(repoCal)) {
+  ].filter((relativePath) => !existsSync(inRun(relativePath)));
+  if (!existsSync(calibrationFile) && !existsSync(repoCalibration)) {
     missing.push("context/calibration.md (and no .ai/review-calibration.md to copy)");
   }
   if (missing.length)
-    throw new Refusal(`assemble needs these first:\n${missing.map((x) => `  - ${x}`).join("\n")}`);
+    throw new Refusal(
+      `assemble needs these first:\n${missing.map((missingFile) => `  - ${missingFile}`).join("\n")}`
+    );
 
-  const requestsText = fs.readFileSync(p("context", "cross-repo-requests.md"), "utf8");
+  const requestsText = readFileSync(inRun("context", "cross-repo-requests.md"), "utf8");
   const requests = parseRequests(requestsText);
   const absent = requests
-    .map((r) => `${factsName(r.repo) ?? r.repo}.md`)
-    .filter((f) => !fs.existsSync(p("context", "cross-repo", f)))
-    .map((f) => `context/cross-repo/${f} (run fetch)`);
+    .map((request) => `${factsName(request.repo) ?? request.repo}.md`)
+    .filter((file) => !existsSync(inRun("context", "cross-repo", file)))
+    .map((file) => `context/cross-repo/${file} (run fetch)`);
   if (absent.length)
-    throw new Refusal(`assemble needs these first:\n${absent.map((x) => `  - ${x}`).join("\n")}`);
+    throw new Refusal(
+      `assemble needs these first:\n${absent.map((missingFile) => `  - ${missingFile}`).join("\n")}`
+    );
 
-  const changed = fs.readFileSync(p("changed-files.txt"), "utf8").split("\n").filter(Boolean);
-  const { areas, problems } = parseAreas(fs.readFileSync(p("areas.md"), "utf8"));
-  problems.push(...validateAreas(areas, changed));
+  const changed = readFileSync(inRun("changed-files.txt"), "utf8").split("\n").filter(Boolean);
+  const { areas, problems } = parseAreas(readFileSync(inRun("areas.md"), "utf8"));
+  problems.push(...validateAreas({ areas, changed }));
   if (problems.length)
-    throw new Refusal(`areas.md is invalid:\n${problems.map((x) => `  - ${x}`).join("\n")}`);
+    throw new Refusal(
+      `areas.md is invalid:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`
+    );
 
-  if (!fs.existsSync(calibrationFile)) fs.copyFileSync(repoCal, calibrationFile);
-  const read = (rel: string[]) => fs.readFileSync(p(...rel), "utf8").trim();
+  if (!existsSync(calibrationFile)) copyFileSync(repoCalibration, calibrationFile);
+  const read = (segments: string[]) => readFileSync(inRun(...segments), "utf8").trim();
   const calibration = read(["context", "calibration.md"]);
   const calLabel =
-    f.calibration === "filed" ? "filed" : "derived by this review, not yet confirmed";
+    fields.calibration === "filed" ? "filed" : "derived by this review, not yet confirmed";
   const crossRepo =
     requests.length > 0
       ? requests
-          .map((r) => read(["context", "cross-repo", `${factsName(r.repo) ?? r.repo}.md`]))
+          .map((request) =>
+            read(["context", "cross-repo", `${factsName(request.repo) ?? request.repo}.md`])
+          )
           .join("\n\n")
       : requestsText.trim();
 
-  fs.mkdirSync(p("areas"), { recursive: true });
-  fs.mkdirSync(p("prompts"), { recursive: true });
+  mkdirSync(inRun("areas"), { recursive: true });
+  mkdirSync(inRun("prompts"), { recursive: true });
   // A re-assemble after areas.md changed (an area renamed or merged) must not leave the old
   // area's prompt and diff behind, where a later stage or a person could pick them up.
-  const current = new Set(areas.map((a) => a.name));
+  const current = new Set(areas.map((area) => area.name));
   for (const [dir, ext] of [
     ["areas", ".diff"],
     ["prompts", ".md"],
   ] as const) {
-    for (const f of fs.readdirSync(p(dir))) {
-      if (f.endsWith(ext) && !current.has(f.slice(0, -ext.length))) fs.rmSync(p(dir, f));
+    for (const file of readdirSync(inRun(dir))) {
+      if (file.endsWith(ext) && !current.has(file.slice(0, -ext.length))) rmSync(inRun(dir, file));
     }
   }
-  const mode = f.mode === "teammate-pr" ? `teammate PR #${f.pr}` : "own";
+  const mode = fields.mode === "teammate-pr" ? `teammate PR #${fields.pr}` : "own";
   const doc =
-    f["planning-doc"] && f["planning-doc"] !== "none"
-      ? `\`${path.join(repo, f["planning-doc"])}\` (${f["planning-doc-source"]})`
+    fields["planning-doc"] && fields["planning-doc"] !== "none"
+      ? `\`${join(repo, fields["planning-doc"])}\` (${fields["planning-doc-source"]})`
       : "none";
 
-  for (const a of areas) {
-    const diffFile = p("areas", `${a.name}.diff`);
+  for (const area of areas) {
+    const diffFile = inRun("areas", `${area.name}.diff`);
     // Chunked so a huge area never overruns the argument limit; each chunk appends to the file.
-    fs.writeFileSync(diffFile, "");
-    for (let i = 0; i < a.files.length; i += DIFF_CHUNK) {
-      const r = deps.exec(
-        "git",
-        [
+    writeFileSync(diffFile, "");
+    for (let index = 0; index < area.files.length; index += DIFF_CHUNK) {
+      const result = deps.exec({
+        command: "git",
+        args: [
           "--literal-pathspecs",
           "diff",
           "--no-color",
@@ -146,33 +165,35 @@ export function assemble(deps: Deps, runArg: string | undefined): void {
           base,
           head,
           "--",
-          ...a.files.slice(i, i + DIFF_CHUNK),
+          ...area.files.slice(index, index + DIFF_CHUNK),
         ],
-        { cwd: repo, outFile: diffFile, append: true }
-      );
-      if (r.code !== 0)
+        cwd: repo,
+        outFile: diffFile,
+        append: true,
+      });
+      if (result.code !== 0)
         throw new Refusal(
-          `git diff for area '${a.name}' failed: ${r.stderr.trim() || `exit ${r.code}`}`
+          `git diff for area '${area.name}' failed: ${result.stderr.trim() || `exit ${result.code}`}`
         );
     }
 
     const prompt = [
-      `# Review area: ${a.name}`,
+      `# Review area: ${area.name}`,
       "",
       `Run directory: ${run}`,
-      `Write your findings to \`${path.join(run, "raw", `${a.name}.txt`)}\`, then return one line: \`wrote raw/${a.name}.txt — <N> findings\`, or \`failed: <reason>\`.`,
+      `Write your findings to \`${join(run, "raw", `${area.name}.txt`)}\`, then return one line: \`wrote raw/${area.name}.txt — <N> findings\`, or \`failed: <reason>\`.`,
       "",
       "## This review",
       `- Repo: ${repo}`,
       `- Mode: ${mode}`,
-      `- Branch: ${f.branch}`,
-      `- Base: ${shortSha(base)} (${f["base-ref"]}) · Head: ${shortSha(head)}`,
+      `- Branch: ${fields.branch}`,
+      `- Base: ${shortSha(base)} (${fields["base-ref"]}) · Head: ${shortSha(head)}`,
       `- Diff: \`${diffFile}\``,
       `- Planning doc: ${doc}`,
-      ...(a.steer ? [`- Steer: ${a.steer}`] : []),
+      ...(area.steer ? [`- Steer: ${area.steer}`] : []),
       "",
       "## Your files",
-      ...a.files.map((x) => `- ${x}`),
+      ...area.files.map((file) => `- ${file}`),
       "",
       `## Calibration — ${calLabel}`,
       calibration,
@@ -189,7 +210,7 @@ export function assemble(deps: Deps, runArg: string | undefined): void {
       crossRepo,
       "",
     ].join("\n");
-    fs.writeFileSync(p("prompts", `${a.name}.md`), prompt);
+    writeFileSync(inRun("prompts", `${area.name}.md`), prompt);
   }
-  deps.out(`assembled ${areas.length} area(s): ${areas.map((a) => a.name).join(", ")}`);
+  deps.out(`assembled ${areas.length} area(s): ${areas.map((area) => area.name).join(", ")}`);
 }

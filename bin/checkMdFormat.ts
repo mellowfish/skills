@@ -17,8 +17,8 @@
  * script that reformats the working tree — surprising on its own terms, and on
  * a dirty branch it cannot tell formatting drift from the edits in progress.
  *
- * Usage:  tsx bin/check-md-format.ts <remark-arg>...
- *   e.g.  tsx bin/check-md-format.ts --ignore-path .remarkignore . --ext md --quiet
+ * Usage:  tsx bin/checkMdFormat.ts <remark-arg>...
+ *   e.g.  tsx bin/checkMdFormat.ts --ignore-path .remarkignore . --ext md --quiet
  *
  * Pass the same arguments the repo's `format:md` passes to remark, minus
  * `--output` (supplied here, and stripped from the arguments if present).
@@ -27,8 +27,8 @@
  * relays remark's own exit code if remark itself fails.
  */
 import { spawnSync } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 /** Never worth walking, in any repo. */
 const SKIP_DIRS = new Set(["node_modules", ".git"]);
@@ -38,7 +38,7 @@ const SKIP_DIRS = new Set(["node_modules", ".git"]);
  * a full second tree of markdown that `.remarkignore` rules
  * already exclude. Skipping it here is only about not mirroring it.
  */
-const SKIP_PATHS = new Set([path.join(".claude", "worktrees")]);
+const SKIP_PATHS = new Set([join(".claude", "worktrees")]);
 
 /**
  * remark resolves config per file, walking up from the file, so nested configs
@@ -53,22 +53,30 @@ const CONFIG_FILE = /^\.remarkrc(\.[^.]+)?$|^\.remarkignore$/;
  * outside that chain, and every `remark-gfm`/`remark-frontmatter` import fails.
  * It is also already gitignored, everywhere, by virtue of being in node_modules.
  */
-const MIRROR = path.join("node_modules", ".cache", "check-md-format");
+const MIRROR = join("node_modules", ".cache", "check-md-format");
 
 /**
  * Markdown and remark config files under `dir`, as paths relative to the root
  * the walk started from.
  */
-export function collect(dir: string, rel: string, out: string[]): string[] {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+export function collect({
+  dir,
+  relativePath,
+  out,
+}: {
+  dir: string;
+  relativePath: string;
+  out: string[];
+}): string[] {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
     // Symlinks are skipped outright. `.ai/local/` reaches into a developer's
     // private repos through one, and nothing outside this repo is ours to
     // format, mirror, or compare.
     if (entry.isSymbolicLink()) continue;
-    const child = rel ? path.join(rel, entry.name) : entry.name;
+    const child = relativePath ? join(relativePath, entry.name) : entry.name;
     if (entry.isDirectory()) {
       if (SKIP_DIRS.has(entry.name) || SKIP_PATHS.has(child)) continue;
-      collect(path.join(dir, entry.name), child, out);
+      collect({ dir: join(dir, entry.name), relativePath: child, out });
     } else if (entry.isFile() && (entry.name.endsWith(".md") || CONFIG_FILE.test(entry.name))) {
       out.push(child);
     }
@@ -77,34 +85,32 @@ export function collect(dir: string, rel: string, out: string[]): string[] {
 }
 
 function main(): void {
-  const args = process.argv.slice(2).filter((a) => a !== "--output");
+  const args = process.argv.slice(2).filter((arg) => arg !== "--output");
   if (args.length === 0) {
     console.error("check-md-format: pass the remark arguments from this repo's format:md");
     process.exit(2);
   }
 
-  const remark = path.resolve("node_modules", ".bin", "remark");
-  if (!fs.existsSync(remark)) {
+  const remark = resolve("node_modules", ".bin", "remark");
+  if (!existsSync(remark)) {
     console.error("check-md-format: remark-cli is not installed");
     process.exit(2);
   }
 
-  const files = collect(process.cwd(), "", []);
-  fs.rmSync(MIRROR, { recursive: true, force: true });
+  const files = collect({ dir: process.cwd(), relativePath: "", out: [] });
+  rmSync(MIRROR, { recursive: true, force: true });
   for (const file of files) {
-    const dest = path.join(MIRROR, file);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.copyFileSync(file, dest);
+    const destination = join(MIRROR, file);
+    mkdirSync(dirname(destination), { recursive: true });
+    copyFileSync(file, destination);
   }
 
   const run = spawnSync(remark, [...args, "--output"], { cwd: MIRROR, stdio: "inherit" });
 
   const drifted = files.filter(
-    (file) =>
-      file.endsWith(".md") &&
-      !fs.readFileSync(file).equals(fs.readFileSync(path.join(MIRROR, file)))
+    (file) => file.endsWith(".md") && !readFileSync(file).equals(readFileSync(join(MIRROR, file)))
   );
-  fs.rmSync(MIRROR, { recursive: true, force: true });
+  rmSync(MIRROR, { recursive: true, force: true });
 
   if (run.status !== 0) process.exit(run.status ?? 1);
 

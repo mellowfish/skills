@@ -4,29 +4,29 @@
  * running, so a reboot's casualties and the cleanup queue both show; `--available` adds every
  * folder under the roots with no session, for browsing what to start.
  */
-import fs from "node:fs";
-import path from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { resolveAccount } from "./accounts.ts";
 import { PRIMARY_PREFIX, WORKTREE_PREFIX } from "./config.ts";
 import { branchAt, gitRepos, nameFor } from "./folders.ts";
-import { type Ctx, type ListRow, listRows, primaryRow, sessionOf } from "./primary.ts";
-import { occupantAt, statusDetail, versionCol } from "./registry.ts";
+import { type Context, type ListRow, listRows, primaryRow, sessionOf } from "./primary.ts";
+import { occupantAt, statusDetail, versionColumn } from "./registry.ts";
 import { info } from "./report.ts";
 import { type Pane, listSessions, panePid, panes, sessionPath } from "./tmux.ts";
+import { shownBranch, worktreeSessionFor } from "./worktree.ts";
 import {
-  ACCT_SRC,
-  type Wt,
+  ACCOUNT_SOURCE,
+  type Worktree,
   labelForWorktree,
-  norm,
   repoOfWorktree,
+  resolvedPath,
   worktreeAccount,
   worktreesOf,
-} from "./worktree-support.ts";
-import { shownBranch, wtSessFor } from "./worktree.ts";
+} from "./worktreeSupport.ts";
 
 export type Kind = "primary" | "worktree";
 
-export interface ListOpts {
+export interface ListOptions {
   /** Add every folder under the roots that has no session. */
   available: boolean;
   /** Narrow to one kind of row. */
@@ -41,26 +41,38 @@ interface Home {
   dir: string;
 }
 
-function worktreeRow(
-  ctx: Ctx,
-  repo: Home,
-  w: Wt,
-  installed: string,
-  sessAt: Map<string, string>,
-  table: Pane[]
-): ListRow {
-  const { exec, cfg, accts, reg } = ctx;
-  const up = sessAt.get(norm(w.path));
+function worktreeRow({
+  context,
+  repo,
+  worktree,
+  installed,
+  sessionAt,
+  table,
+}: {
+  context: Context;
+  repo: Home;
+  worktree: Worktree;
+  installed: string;
+  sessionAt: Map<string, string>;
+  table: Pane[];
+}): ListRow {
+  const { exec, config, accounts, registry } = context;
+  const up = sessionAt.get(resolvedPath(worktree.path));
   const label = up
     ? up.slice(WORKTREE_PREFIX.length + 1)
-    : labelForWorktree(exec, cfg.harness, w.path, w.branch);
+    : labelForWorktree({
+        exec,
+        harness: config.harness,
+        dir: worktree.path,
+        branch: worktree.branch,
+      });
   const row: ListRow = {
     kind: "worktree",
     folder: repo.folder,
     repoDir: repo.dir,
     worktree: label,
-    session: up ?? wtSessFor(label),
-    dir: w.path,
+    session: up ?? worktreeSessionFor(label),
+    dir: worktree.path,
     state: "down",
     pid: "",
     account: "",
@@ -71,57 +83,65 @@ function worktreeRow(
     status: "-",
     waitingFor: "",
     cleared: false,
-    branch: shownBranch(ctx, w),
+    branch: shownBranch({ context, worktree }),
     othersInCheckout: 0,
-    detached: !w.branch,
-    residue: !fs.existsSync(path.join(w.path, ".git")),
+    detached: !worktree.branch,
+    residue: !existsSync(join(worktree.path, ".git")),
   };
   let pid = "";
   let tmuxSession: string | undefined;
   if (up) {
     row.state = "up";
-    pid = panePid(exec, up);
+    pid = panePid({ exec, target: up });
     tmuxSession = up;
   } else {
     // Matching on cwd rather than tmux state is what sees a desktop pane; a session under tmux
     // that is not ours and not registered yet is rarer, but `list` and `resume` must agree on
     // what counts as occupied. One of our own that entered the worktree is `held`, not `pane`.
-    const occ = occupantAt(exec, reg, w.path, cfg.harness, table);
-    if (occ) {
-      row.state = occ.ours ? "held" : "pane";
-      pid = occ.pid;
-      row.otherName = occ.name;
-      row.heldBy = occ.ours;
+    const occupant = occupantAt({
+      exec,
+      registry,
+      dir: worktree.path,
+      harness: config.harness,
+      table,
+    });
+    if (occupant) {
+      row.state = occupant.ours ? "held" : "pane";
+      pid = occupant.pid;
+      row.otherName = occupant.name;
+      row.heldBy = occupant.ours;
     }
   }
   if (row.state !== "down") {
-    const agent = reg.byPid(pid);
+    const agent = registry.byPid(pid);
     row.pid = pid;
-    row.status = reg.status(pid);
+    row.status = registry.status(pid);
     row.waitingFor = agent?.waitingFor ?? "";
-    row.cleared = cfg.harness.cleared(accts, reg, pid);
+    row.cleared = config.harness.cleared({ accounts, registry, pid });
     row.account = agent?.account ?? "";
-    row.remote = cfg.harness.remote(exec, accts, reg, pid, tmuxSession);
-    row.version = versionCol(
-      cfg.harness.sessionVersion(exec, accts, reg, pid, tmuxSession),
-      installed
-    );
+    row.remote = config.harness.remote({ exec, accounts, registry, pid, tmuxSession });
+    row.version = versionColumn({
+      version: config.harness.sessionVersion({ exec, accounts, registry, pid, tmuxSession }),
+      installed,
+    });
     row.versionStale = row.version.endsWith("*");
   }
-  if (!accts.implicit && !row.account) {
-    const c = resolveAccount(accts, exec, {
-      remembered: worktreeAccount(exec, w.path),
-      rememberedFrom: ACCT_SRC,
-      dir: w.path,
+  if (!accounts.implicit && !row.account) {
+    const choice = resolveAccount({
+      accounts,
+      exec,
+      remembered: worktreeAccount({ exec, worktree: worktree.path }),
+      rememberedFrom: ACCOUNT_SOURCE,
+      dir: worktree.path,
     });
     row.accountChosen = true;
-    if (c.ok) row.account = c.account;
+    if (choice.ok) row.account = choice.account;
     else {
-      row.account = /'([^']*)'/.exec(c.error)?.[1] ?? "?";
-      row.accountError = c.error;
+      row.account = /'([^']*)'/.exec(choice.error)?.[1] ?? "?";
+      row.accountError = choice.error;
     }
   }
-  const others = reg.inCwd(w.path, pid || undefined).length;
+  const others = registry.inCwd({ dir: worktree.path, exceptPid: pid || undefined }).length;
   row.othersInCheckout = Math.max(
     0,
     row.state === "pane" || row.state === "held" ? others - 1 : others
@@ -132,7 +152,7 @@ function worktreeRow(
 interface Group {
   target: Home;
   primary?: ListRow;
-  wts: ListRow[];
+  worktrees: ListRow[];
 }
 
 /**
@@ -140,121 +160,143 @@ interface Group {
  * sessions not on it, then with `--available` the rest); a repo that has worktrees but no primary
  * row gets one, so a worktree is never shown without the repo it belongs to.
  */
-export function listAll(ctx: Ctx, o: ListOpts): ListRow[] {
-  const { exec, cfg } = ctx;
+export function listAll({
+  context,
+  available,
+  kind,
+  disconnected,
+}: { context: Context } & ListOptions): ListRow[] {
+  const { exec, config } = context;
   const groups = new Map<string, Group>();
-  const installed = cfg.harness.installedVersion(exec);
-  const group = (target: Home, primary?: ListRow) => {
-    const key = norm(target.dir);
-    let g = groups.get(key);
-    if (!g) groups.set(key, (g = { target, primary, wts: [] }));
-    return g;
+  const installed = config.harness.installedVersion(exec);
+  const groupFor = ({ target, primary }: { target: Home; primary?: ListRow }) => {
+    const key = resolvedPath(target.dir);
+    let group = groups.get(key);
+    if (!group) groups.set(key, (group = { target, primary, worktrees: [] }));
+    return group;
   };
   // Both kinds are always gathered and narrowed at the end, so `--kind` shows exactly the rows
   // the full table would: a repo found only through its worktrees still has its primary row.
-  for (const r of listRows(ctx, { available: o.available }))
-    group({ folder: r.folder, dir: r.dir }, r);
+  for (const row of listRows({ context, available }))
+    groupFor({ target: { folder: row.folder, dir: row.dir }, primary: row });
 
   {
-    const sessAt = new Map<string, string>();
-    for (const s of listSessions(exec, WORKTREE_PREFIX)) sessAt.set(norm(sessionPath(exec, s)), s);
+    const sessionAt = new Map<string, string>();
+    for (const session of listSessions({ exec, prefix: WORKTREE_PREFIX }))
+      sessionAt.set(resolvedPath(sessionPath({ exec, target: session })), session);
     const table = panes(exec);
     const seen = new Set<string>();
     const load = (dir: string) => {
-      const key = norm(dir);
+      const key = resolvedPath(dir);
       if (seen.has(key)) return;
       seen.add(key);
-      const wts = worktreesOf(exec, dir);
-      if (!wts.length) return;
-      const target = { folder: nameFor(cfg, dir), dir };
-      const g =
+      const worktrees = worktreesOf({ exec, repo: dir });
+      if (!worktrees.length) return;
+      const target = { folder: nameFor({ config, dir }), dir };
+      const group =
         groups.get(key) ??
-        group(target, {
-          ...primaryRow(ctx, { dir, session: sessionOf(cfg, dir) }, installed),
-          forWorktrees: true,
+        groupFor({
+          target,
+          primary: {
+            ...primaryRow({
+              context,
+              target: { dir, session: sessionOf({ config, dir }) },
+              installed,
+            }),
+            forWorktrees: true,
+          },
         });
-      const repo = g.target;
-      for (const w of wts) {
-        g.wts.push(worktreeRow(ctx, repo, w, installed, sessAt, table));
-        sessAt.delete(norm(w.path));
+      const repo = group.target;
+      for (const worktree of worktrees) {
+        group.worktrees.push(worktreeRow({ context, repo, worktree, installed, sessionAt, table }));
+        sessionAt.delete(resolvedPath(worktree.path));
       }
     };
-    for (const dir of gitRepos(cfg)) load(dir);
+    for (const dir of gitRepos(config)) load(dir);
     // A live wts- session whose worktree sits in a repo the scan did not reach: find the repo from
     // where the session runs, so a session is never invisible to `list` yet reachable by `restart`.
-    for (const [at] of [...sessAt]) {
-      const main = fs.existsSync(at) ? repoOfWorktree(exec, at) : undefined;
+    for (const [at] of [...sessionAt]) {
+      const main = existsSync(at) ? repoOfWorktree({ exec, dir: at }) : undefined;
       if (main) load(main);
     }
-    for (const [at, sess] of sessAt) {
+    for (const [at, session] of sessionAt) {
       // Its directory is gone, so there is no repo to group it under.
-      const label = sess.slice(WORKTREE_PREFIX.length + 1);
+      const label = session.slice(WORKTREE_PREFIX.length + 1);
       const orphan = { folder: "?", dir: at };
-      const g = group(orphan);
-      g.wts.push({
-        ...worktreeRow(
-          ctx,
-          orphan,
-          { path: at, branch: "", head: "" },
+      const group = groupFor({ target: orphan });
+      group.worktrees.push({
+        ...worktreeRow({
+          context,
+          repo: orphan,
+          worktree: { path: at, branch: "", head: "" },
           installed,
-          new Map([[norm(at), sess]]),
-          table
-        ),
+          sessionAt: new Map([[resolvedPath(at), session]]),
+          table,
+        }),
         worktree: label,
-        branch: branchAt(exec, at),
+        branch: branchAt({ exec, dir: at }),
         residue: true,
       });
     }
   }
 
   // A session that entered a worktree shows on its own row too, so neither reads as a second one.
-  const all = [...groups.values()].flatMap((g) => [...(g.primary ? [g.primary] : []), ...g.wts]);
-  for (const r of all)
-    if (r.heldBy && r.kind === "worktree") {
-      const home = all.find((x) => x.state === "up" && x.session === r.heldBy);
-      if (home) home.enteredWorktree = r.worktree ?? r.dir;
+  const all = [...groups.values()].flatMap((group) => [
+    ...(group.primary ? [group.primary] : []),
+    ...group.worktrees,
+  ]);
+  for (const row of all)
+    if (row.heldBy && row.kind === "worktree") {
+      const home = all.find((other) => other.state === "up" && other.session === row.heldBy);
+      if (home) home.enteredWorktree = row.worktree ?? row.dir;
     }
 
   // Not `archived?`: someone may be using that session, so it stays out of the cleanup queue.
-  const gone = (r: ListRow) =>
-    r.remote === "archived" || r.remote === "auth" || r.remote === "failed";
+  const gone = (row: ListRow) =>
+    row.remote === "archived" || row.remote === "auth" || row.remote === "failed";
   const rows: ListRow[] = [];
-  for (const g of groups.values()) {
-    const mine = [...(g.primary ? [g.primary] : []), ...g.wts].filter(
-      (r) => (!o.kind || r.kind === o.kind) && (!o.disconnected || gone(r))
+  for (const group of groups.values()) {
+    const mine = [...(group.primary ? [group.primary] : []), ...group.worktrees].filter(
+      (row) => (!kind || row.kind === kind) && (!disconnected || gone(row))
     );
     rows.push(...mine);
   }
   return rows;
 }
 
-const fmt = (cols: [string, number][]) => cols.map(([s, w]) => s.padEnd(w)).join(" ");
+const formatColumns = (columns: [string, number][]) =>
+  columns.map(([text, width]) => text.padEnd(width)).join(" ");
 
-export function printTable(ctx: Ctx, rows: ListRow[], o: ListOpts) {
-  const { accts, io } = ctx;
+export function printTable({
+  context,
+  rows,
+  disconnected,
+  kind,
+}: { context: Context; rows: ListRow[] } & ListOptions) {
+  const { accounts, io } = context;
   // Labels run to 80 characters and a review label is never capped, so the column fits its rows.
-  const wtWidth = Math.max(8, ...rows.map((r) => (r.worktree ?? "-").length));
-  const line = (r: {
+  const worktreeWidth = Math.max(8, ...rows.map((row) => (row.worktree ?? "-").length));
+  const line = (columns: {
     folder: string;
     worktree: string;
     state: string;
     account: string;
     remote: string;
-    ver: string;
+    version: string;
     status: string;
     branch: string;
     note: string;
   }) =>
-    `${fmt([
-      [r.folder, 26],
-      [r.worktree, wtWidth],
-      [r.state, 5],
-      ...(accts.implicit ? [] : ([[r.account, 10]] as [string, number][])),
-      [r.remote, 13],
-      [r.ver, 9],
-      [r.status, 22],
-      [r.branch, 46],
-    ])} ${r.note}`.trimEnd() + "\n";
+    `${formatColumns([
+      [columns.folder, 26],
+      [columns.worktree, worktreeWidth],
+      [columns.state, 5],
+      ...(accounts.implicit ? [] : ([[columns.account, 10]] as [string, number][])),
+      [columns.remote, 13],
+      [columns.version, 9],
+      [columns.status, 22],
+      [columns.branch, 46],
+    ])} ${columns.note}`.trimEnd() + "\n";
   io.out(
     line({
       folder: "FOLDER",
@@ -262,77 +304,87 @@ export function printTable(ctx: Ctx, rows: ListRow[], o: ListOpts) {
       state: "STATE",
       account: "ACCOUNT",
       remote: "REMOTE",
-      ver: "VER",
+      version: "VER",
       status: "STATUS",
       branch: "BRANCH",
       note: "NOTE",
     })
   );
-  for (const r of rows) {
+  for (const row of rows) {
     const notes: string[] = [];
-    if (r.state === "pane") notes.push(`${r.otherName} — not started by this tool`);
-    if (r.state === "held")
-      notes.push(`${r.heldBy} is in this ${r.kind === "worktree" ? "worktree" : "checkout"}`);
-    if (r.enteredWorktree) notes.push(`in worktree ${r.enteredWorktree}`);
-    if (r.othersInCheckout > 0) notes.push(`${r.othersInCheckout} more in this checkout`);
+    if (row.state === "pane") notes.push(`${row.otherName} — not started by this tool`);
+    if (row.state === "held")
+      notes.push(`${row.heldBy} is in this ${row.kind === "worktree" ? "worktree" : "checkout"}`);
+    if (row.enteredWorktree) notes.push(`in worktree ${row.enteredWorktree}`);
+    if (row.othersInCheckout > 0) notes.push(`${row.othersInCheckout} more in this checkout`);
     // A repo listed for its worktrees, with no primary session meant: not one that went down.
-    if (r.forWorktrees && r.state === "down")
+    if (row.forWorktrees && row.state === "down")
       notes.push("no primary session — listed for its worktrees");
-    if (r.kind === "worktree") {
-      if (r.residue) notes.push("no .git link — residue");
+    if (row.kind === "worktree") {
+      if (row.residue) notes.push("no .git link — residue");
       // A worktree outside the harness's worktree root cannot be told from its label alone.
-      if (norm(path.dirname(r.dir)) !== norm(path.join(r.repoDir, ctx.cfg.harness.worktreeRoot)))
-        notes.unshift(r.dir);
+      if (
+        resolvedPath(dirname(row.dir)) !==
+        resolvedPath(join(row.repoDir, context.config.harness.worktreeRoot))
+      )
+        notes.unshift(row.dir);
     }
     io.out(
       line({
-        folder: r.folder,
-        worktree: r.worktree ?? "-",
-        state: r.state,
-        account: !r.accountChosen ? r.account : r.accountError ? `!${r.account}` : `(${r.account})`,
-        remote: r.remote,
-        ver: r.version,
+        folder: row.folder,
+        worktree: row.worktree ?? "-",
+        state: row.state,
+        account: !row.accountChosen
+          ? row.account
+          : row.accountError
+            ? `!${row.account}`
+            : `(${row.account})`,
+        remote: row.remote,
+        version: row.version,
         status:
-          r.state === "down"
+          row.state === "down"
             ? "-"
-            : statusDetail(
-                r.status,
-                { pid: r.pid, account: r.account, waitingFor: r.waitingFor },
-                r.cleared
-              ),
-        branch: r.branch,
+            : statusDetail({
+                status: row.status,
+                agent: { pid: row.pid, account: row.account, waitingFor: row.waitingFor },
+                cleared: row.cleared,
+              }),
+        branch: row.branch,
         note: notes.join("; "),
       })
     );
   }
   // A repo shown only for its worktrees, with no primary session and none meant, is not counted.
-  const prim = rows.filter((r) => r.kind === "primary" && !(r.forWorktrees && r.state === "down"));
-  const wts = rows.filter((r) => r.kind === "worktree");
-  const count = (rs: ListRow[], s: string) => rs.filter((r) => r.state === s).length;
-  if (o.disconnected && !rows.length) info(ctx, "no disconnected sessions");
-  if (o.kind !== "worktree" && (!o.disconnected || prim.length))
-    info(
-      ctx,
-      `${count(prim, "up")} of ${prim.length} primary folders with a ${PRIMARY_PREFIX}- session; ${count(prim, "pane")} with a session started elsewhere${count(prim, "held") ? `, ${count(prim, "held")} entered by another session of ours` : ""}`
-    );
-  if (o.kind !== "primary" && (!o.disconnected || wts.length))
-    info(
-      ctx,
-      `${wts.length} linked worktrees: ${count(wts, "up")} with a ${WORKTREE_PREFIX}- session, ${count(wts, "pane")} with a session started elsewhere, ${count(wts, "held") ? `${count(wts, "held")} entered by a session of ours, ` : ""}${count(wts, "down")} with none`
-    );
-  if (rows.some((r) => r.versionStale))
-    info(
-      ctx,
-      `VER with *: older than the installed ${ctx.cfg.harness.installedVersion(ctx.exec)}; \`sessions restart\` moves a session onto it`
-    );
-  if (rows.some((r) => r.remote === "auth"))
-    info(
-      ctx,
-      "REMOTE auth: remote access gave up on its login — re-auth, then `sessions restart`; a running process never picks up a new token"
-    );
-  if (!accts.implicit)
-    info(
-      ctx,
-      "ACCOUNT in parentheses: nothing running, so the account a start would use; ! marks one the map lacks"
-    );
+  const primaries = rows.filter(
+    (row) => row.kind === "primary" && !(row.forWorktrees && row.state === "down")
+  );
+  const worktrees = rows.filter((row) => row.kind === "worktree");
+  const count = ({ listed, state }: { listed: ListRow[]; state: ListRow["state"] }) =>
+    listed.filter((row) => row.state === state).length;
+  if (disconnected && !rows.length) info({ context, text: "no disconnected sessions" });
+  if (kind !== "worktree" && (!disconnected || primaries.length))
+    info({
+      context,
+      text: `${count({ listed: primaries, state: "up" })} of ${primaries.length} primary folders with a ${PRIMARY_PREFIX}- session; ${count({ listed: primaries, state: "pane" })} with a session started elsewhere${count({ listed: primaries, state: "held" }) ? `, ${count({ listed: primaries, state: "held" })} entered by another session of ours` : ""}`,
+    });
+  if (kind !== "primary" && (!disconnected || worktrees.length))
+    info({
+      context,
+      text: `${worktrees.length} linked worktrees: ${count({ listed: worktrees, state: "up" })} with a ${WORKTREE_PREFIX}- session, ${count({ listed: worktrees, state: "pane" })} with a session started elsewhere, ${count({ listed: worktrees, state: "held" }) ? `${count({ listed: worktrees, state: "held" })} entered by a session of ours, ` : ""}${count({ listed: worktrees, state: "down" })} with none`,
+    });
+  if (rows.some((row) => row.versionStale))
+    info({
+      context,
+      text: `VER with *: older than the installed ${context.config.harness.installedVersion(context.exec)}; \`sessions restart\` moves a session onto it`,
+    });
+  if (rows.some((row) => row.remote === "auth"))
+    info({
+      context,
+      text: "REMOTE auth: remote access gave up on its login — re-auth, then `sessions restart`; a running process never picks up a new token",
+    });
+  if (!accounts.implicit)
+    info({
+      context,
+      text: "ACCOUNT in parentheses: nothing running, so the account a start would use; ! marks one the map lacks",
+    });
 }

@@ -1,8 +1,8 @@
-import fs from "node:fs";
-import path from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const LIB = path.join(import.meta.dirname, "..", "lib");
+const LIB = join(import.meta.dirname, "..", "lib");
 
 /**
  * Lines that still name Claude outside the harness, each waiting on a later change. Remove an
@@ -18,10 +18,10 @@ function code(text: string): string {
 describe("the harness seam", () => {
   it("leaves Claude out of every module but the harness and the help text", () => {
     const hits: string[] = [];
-    for (const name of fs.readdirSync(LIB).sort()) {
+    for (const name of readdirSync(LIB).sort()) {
       // The help text describes the one harness that ships, in its terms.
       if (!name.endsWith(".ts") || name === "usage.ts") continue;
-      const text = code(fs.readFileSync(path.join(LIB, name), "utf8"));
+      const text = code(readFileSync(join(LIB, name), "utf8"));
       for (const line of text.split("\n"))
         if (/claude/i.test(line) && !PENDING.includes(line.trim()))
           hits.push(`${name}: ${line.trim()}`);
@@ -30,10 +30,9 @@ describe("the harness seam", () => {
   });
 
   it("is the only way in: nothing outside it imports the Claude Code module", () => {
-    const importers = fs
-      .readdirSync(LIB)
-      .filter((n) => n.endsWith(".ts"))
-      .filter((n) => fs.readFileSync(path.join(LIB, n), "utf8").includes("harness/claude-code"));
+    const importers = readdirSync(LIB)
+      .filter((name) => name.endsWith(".ts"))
+      .filter((name) => readFileSync(join(LIB, name), "utf8").includes("harness/claudeCode"));
     expect(importers).toEqual([]);
   });
 });

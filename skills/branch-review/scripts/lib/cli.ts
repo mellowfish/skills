@@ -17,53 +17,53 @@ export const HELP = `branch-review — scripted stages of the branch-review pipe
 
 function parsePrepare(args: string[]) {
   const out: PrepareArgs = {};
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    const v = args[i + 1];
+  for (let index = 0; index < args.length; index++) {
+    const flag = args[index];
+    const value = args[index + 1];
     if (
-      a === "--pr" ||
-      a === "--base" ||
-      a === "--output" ||
-      a === "--brief" ||
-      a === "--calibration-ref"
+      flag === "--pr" ||
+      flag === "--base" ||
+      flag === "--output" ||
+      flag === "--brief" ||
+      flag === "--calibration-ref"
     ) {
-      if (v === undefined || v.startsWith("--")) throw new Refusal(`${a} needs a value`);
-      i++;
-      if (a === "--pr") {
-        if (!/^\d+$/.test(v)) throw new Refusal(`--pr needs a PR number, not '${v}'`);
-        out.pr = Number(v);
-      } else if (a === "--base") out.base = v;
-      else if (a === "--brief") out.brief = v;
-      else if (a === "--calibration-ref") out.calibrationRef = v;
-      else out.output = v.replace(/^\.\//, "");
+      if (value === undefined || value.startsWith("--")) throw new Refusal(`${flag} needs a value`);
+      index++;
+      if (flag === "--pr") {
+        if (!/^\d+$/.test(value)) throw new Refusal(`--pr needs a PR number, not '${value}'`);
+        out.pr = Number(value);
+      } else if (flag === "--base") out.base = value;
+      else if (flag === "--brief") out.brief = value;
+      else if (flag === "--calibration-ref") out.calibrationRef = value;
+      else out.output = value.replace(/^\.\//, "");
     } else {
-      throw new Refusal(`unknown argument '${a}'`);
+      throw new Refusal(`unknown argument '${flag}'`);
     }
   }
   return out;
 }
 
 /** Returns the process exit code. */
-export function run(argv: string[], deps: Deps): number {
-  const [cmd, ...rest] = argv;
+export function run({ argv, deps }: { argv: string[]; deps: Deps }): number {
+  const [command, ...rest] = argv;
   try {
-    switch (cmd) {
+    switch (command) {
       case "prepare":
-        prepare(deps, parsePrepare(rest));
+        prepare({ deps, args: parsePrepare(rest) });
         return 0;
       case "check-fence":
-        checkFence(deps, rest[0]);
+        checkFence({ deps, runArg: rest[0] });
         return 0;
       case "fetch":
-        return fetchCrossRepo(deps, rest[0]);
+        return fetchCrossRepo({ deps, runArg: rest[0] });
       case "assemble":
-        assemble(deps, rest[0]);
+        assemble({ deps, runArg: rest[0] });
         return 0;
       case "log":
-        logStage(deps, rest[0], rest.slice(1));
+        logStage({ deps, runArg: rest[0], args: rest.slice(1) });
         return 0;
       case "status":
-        status(deps, rest[0]);
+        status({ deps, runArg: rest[0] });
         return 0;
       case undefined:
       case "help":
@@ -72,14 +72,14 @@ export function run(argv: string[], deps: Deps): number {
         deps.out(HELP.trimEnd());
         return 0;
       default:
-        deps.err(`unknown subcommand '${cmd}'\n${HELP.trimEnd()}`);
+        deps.err(`unknown subcommand '${command}'\n${HELP.trimEnd()}`);
         return 2;
     }
-  } catch (e) {
-    if (e instanceof Refusal) {
-      deps.err(`refused: ${e.message}`);
+  } catch (error) {
+    if (error instanceof Refusal) {
+      deps.err(`refused: ${error.message}`);
       return 1;
     }
-    throw e;
+    throw error;
   }
 }

@@ -16,7 +16,7 @@ import { tilde } from "./folders.ts";
 import { type Kind, listAll, printTable } from "./list.ts";
 import { runVerb } from "./pass.ts";
 import {
-  type Ctx,
+  type Context,
   type Io,
   type Target,
   planRestart,
@@ -34,7 +34,7 @@ import { Registry } from "./registry.ts";
 import { VERBS as PASS, type Planned, info, pause } from "./report.ts";
 import { addRoot, readRoots, removeRoot } from "./roots.ts";
 import { rosterSync } from "./roster.ts";
-import { type Clock, REAPER_VERB, reapSelf, selfReaper } from "./self-reap.ts";
+import { type Clock, REAPER_VERB, reapSelf, selfReaper } from "./selfReap.ts";
 import { setup } from "./setup.ts";
 import { USAGE } from "./usage.ts";
 import { WATCHER_VERB, reportWatch, watcher } from "./watch.ts";
@@ -52,8 +52,8 @@ export type { Io };
 export { USAGE };
 
 export const stdio: Io = {
-  out: (s) => process.stdout.write(s),
-  err: (s) => process.stderr.write(s),
+  out: (text) => process.stdout.write(text),
+  err: (text) => process.stderr.write(text),
 };
 
 const VERBS = [
@@ -71,72 +71,72 @@ const VERBS = [
 
 const DRY = { type: "boolean", short: "n" } as const;
 const DIR = { type: "string", repeat: true } as const;
-const STR = { type: "string" } as const;
-const BOOL = { type: "boolean" } as const;
+const STRING = { type: "string" } as const;
+const BOOLEAN = { type: "boolean" } as const;
 
 const SPECS: Record<string, Spec> = {
-  list: { kind: STR, disconnected: BOOL, available: BOOL, json: BOOL },
+  list: { kind: STRING, disconnected: BOOLEAN, available: BOOLEAN, json: BOOLEAN },
   start: {
     dir: DIR,
-    session: STR,
-    label: STR,
-    path: STR,
-    continue: BOOL,
-    prompt: STR,
-    account: STR,
-    brief: STR,
-    branch: STR,
-    checkout: STR,
-    base: STR,
-    pr: STR,
-    name: STR,
-    "no-fetch": BOOL,
-    install: STR,
+    session: STRING,
+    label: STRING,
+    path: STRING,
+    continue: BOOLEAN,
+    prompt: STRING,
+    account: STRING,
+    brief: STRING,
+    branch: STRING,
+    checkout: STRING,
+    base: STRING,
+    pr: STRING,
+    name: STRING,
+    "no-fetch": BOOLEAN,
+    install: STRING,
     "dry-run": DRY,
   },
   resume: {
-    all: BOOL,
+    all: BOOLEAN,
     dir: DIR,
     label: DIR,
     path: DIR,
-    kind: STR,
-    reattach: BOOL,
-    prompt: STR,
-    account: STR,
+    kind: STRING,
+    reattach: BOOLEAN,
+    prompt: STRING,
+    account: STRING,
     "dry-run": DRY,
   },
   stop: {
-    all: BOOL,
+    all: BOOLEAN,
     dir: DIR,
     label: DIR,
-    kind: STR,
-    force: BOOL,
+    kind: STRING,
+    force: BOOLEAN,
     "dry-run": DRY,
   },
   reap: {
-    all: BOOL,
-    self: BOOL,
+    all: BOOLEAN,
+    self: BOOLEAN,
     dir: DIR,
     label: DIR,
     path: DIR,
-    "delete-branch": BOOL,
-    "keep-branch": BOOL,
-    force: BOOL,
+    "delete-branch": BOOLEAN,
+    "keep-branch": BOOLEAN,
+    force: BOOLEAN,
     "dry-run": DRY,
   },
   restart: {
-    all: BOOL,
+    all: BOOLEAN,
     dir: DIR,
     label: DIR,
-    kind: STR,
-    force: BOOL,
-    prompt: STR,
-    account: STR,
+    kind: STRING,
+    force: BOOLEAN,
+    prompt: STRING,
+    account: STRING,
     "dry-run": DRY,
   },
   rename: { "dry-run": DRY },
-  roots: { depth: STR, label: STR, "dry-run": DRY },
-  setup: { root: { type: "string", repeat: true }, link: STR, "dry-run": DRY },
+  roots: { depth: STRING, label: STRING, "dry-run": DRY },
+  setup: { root: { type: "string", repeat: true }, link: STRING, "dry-run": DRY },
 };
 
 /** The verbs that take words of their own: `rename <from> <to>`, `roots add <name> <path>`. */
@@ -158,7 +158,7 @@ const WORKTREE_START_FLAGS = [
 
 export interface Deps {
   exec?: Exec;
-  cfg?: Config;
+  config?: Config;
   cwd?: string;
   /** The clock, for the timestamp a label-less start falls back to. */
   now?: () => Date;
@@ -167,23 +167,23 @@ export interface Deps {
   /** The process `reap --self` finds its session from, when not this one. */
   pid?: string;
   /** Blocks for a while, for the waits of `reap --self` and of the watcher. */
-  sleep?: (ms: number) => void;
+  sleep?: (milliseconds: number) => void;
 }
 
 /** Read the machine once: accounts, the registry, and the roster refreshed from what is live. */
-function context(io: Io, exec: Exec, cfg: Config): Ctx {
-  const why = cfg.harness.notRunnable();
+function makeContext({ io, exec, config }: { io: Io; exec: Exec; config: Config }): Context {
+  const why = config.harness.notRunnable();
   if (why) throw new SessionsError(`${why} (\`sessions setup\` checks everything it needs)`);
-  if (exec.run("tmux", ["-V"]).code !== 0)
+  if (exec.run({ command: "tmux", args: ["-V"] }).code !== 0)
     throw new SessionsError(
       "tmux is not installed — brew install tmux (`sessions setup` checks everything it needs)"
     );
-  const accts = loadAccounts(cfg);
-  const reg = Registry.load(exec, cfg, accts);
+  const accounts = loadAccounts(config);
+  const registry = Registry.load({ exec, config, accounts });
   // Capture renames before anything else: a name changed in the UI shows up only in the
   // registry, and only while that session lives, so every run is a chance to write it down.
-  rosterSync(exec, cfg, accts, reg);
-  return { exec, cfg, accts, reg, io };
+  rosterSync({ exec, config, accounts, registry });
+  return { exec, config, accounts, registry, io };
 }
 
 const clockOf = (deps: Deps): Clock => ({
@@ -191,8 +191,8 @@ const clockOf = (deps: Deps): Clock => ({
   sleep: deps.sleep ?? pause,
 });
 
-const str = (v: unknown) => (typeof v === "string" ? v : undefined);
-const list = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
+const stringOrUndefined = (value: unknown) => (typeof value === "string" ? value : undefined);
+const list = (value: unknown) => (Array.isArray(value) ? (value as string[]) : []);
 
 /** One prompt sent to several sessions is never what anyone means, so it is refused outright. */
 function refusePromptBroadcast(verb: string): never {
@@ -201,22 +201,22 @@ function refusePromptBroadcast(verb: string): never {
   );
 }
 
-function kindOf(verb: string, v: unknown): Kind | undefined {
-  if (v === undefined) return undefined;
-  if (v === "primary" || v === "worktree") return v;
-  throw new SessionsError(`${verb}: --kind takes primary or worktree, not '${String(v)}'`);
+function kindOf({ verb, value }: { verb: string; value: unknown }): Kind | undefined {
+  if (value === undefined) return undefined;
+  if (value === "primary" || value === "worktree") return value;
+  throw new SessionsError(`${verb}: --kind takes primary or worktree, not '${String(value)}'`);
 }
 
 /**
  * What a verb was asked to act on: everything (`--all`, narrowed by `--kind`), or named folders, or
  * — for a worktree call — named labels/paths. Exactly one of those, never a mix.
  */
-function selection(verb: string, f: Record<string, unknown>) {
-  const labels = list(f.label);
-  const paths = list(f.path);
-  const kind = kindOf(verb, f.kind);
-  const all = f.all === true;
-  const repos = list(f.dir);
+function selectionFrom({ verb, flags }: { verb: string; flags: Record<string, unknown> }) {
+  const labels = list(flags.label);
+  const paths = list(flags.path);
+  const kind = kindOf({ verb, value: flags.kind });
+  const all = flags.all === true;
+  const repos = list(flags.dir);
   if (all && (repos.length || labels.length || paths.length))
     throw new SessionsError(
       `${verb}: --all and --dir/--label/--path together — pass one or the other`
@@ -227,81 +227,96 @@ function selection(verb: string, f: Record<string, unknown>) {
     );
   const named = labels.length || paths.length ? labels.length + paths.length : repos.length;
   const sweep = !labels.length && !paths.length && kind === "worktree";
-  if (f.prompt !== undefined && (all || named > 1 || sweep)) refusePromptBroadcast(verb);
-  const wt =
+  if (flags.prompt !== undefined && (all || named > 1 || sweep)) refusePromptBroadcast(verb);
+  const worktree =
     labels.length > 0 || paths.length > 0 || (verb === "resume" && kind === "worktree" && !all);
-  if (wt && kind === "primary")
+  if (worktree && kind === "primary")
     throw new SessionsError(
       `${verb}: --label/--path name worktrees, which --kind primary excludes`
     );
-  if (!all && !wt && !repos.length)
+  if (!all && !worktree && !repos.length)
     throw new SessionsError(
       verb === "resume"
         ? "resume: name --dir, --label with --dir, --path, or pass --all"
         : `${verb}: name at least one --dir or --label, or pass --all`
     );
-  return { all, repos, labels, paths, kind, wt };
+  return { all, repos, labels, paths, kind, worktree };
 }
 
 /** `roots add <name> <path> [--depth N] [--label L]`, `roots remove <name>`, `roots list`. */
-function roots(
-  io: Io,
-  cfg: Config,
-  words: string[],
-  f: Record<string, unknown>,
-  cwd: string
-): number {
-  const [sub, ...args] = words;
-  const flagged = f.depth !== undefined || f.label !== undefined;
-  const dry = f["dry-run"] === true;
-  if (sub === "add") {
+function roots({
+  io,
+  config,
+  words,
+  flags,
+  cwd,
+}: {
+  io: Io;
+  config: Config;
+  words: string[];
+  flags: Record<string, unknown>;
+  cwd: string;
+}): number {
+  const [action, ...args] = words;
+  const flagged = flags.depth !== undefined || flags.label !== undefined;
+  const dry = flags["dry-run"] === true;
+  if (action === "add") {
     if (args.length !== 2)
       throw new SessionsError(
         "roots add: takes a name and a path — sessions roots add <name> <path>"
       );
-    const { root, replaced } = addRoot(cfg, {
+    const { root, replaced } = addRoot({
+      config,
       name: args[0]!,
       path: args[1]!,
-      depth: str(f.depth),
-      label: str(f.label),
+      depth: stringOrUndefined(flags.depth),
+      label: stringOrUndefined(flags.label),
       cwd,
       dry,
     });
     const did = dry ? (replaced ? "would replace" : "would add") : replaced ? "replaced" : "added";
-    io.out(`=> ${did} root ${root.name}: ${tilde(cfg, root.path)}\n`);
+    io.out(`=> ${did} root ${root.name}: ${tilde({ config, path: root.path })}\n`);
     return 0;
   }
   if (flagged) throw new SessionsError("roots: --depth and --label go with `roots add`");
-  if (sub === "remove") {
+  if (action === "remove") {
     if (args.length !== 1)
       throw new SessionsError("roots remove: takes one name — sessions roots remove <name>");
-    const root = removeRoot(cfg, args[0]!, dry);
+    const root = removeRoot({ config, name: args[0]!, dry });
     io.out(
-      `=> ${dry ? "would remove" : "removed"} root ${root.name} (${tilde(cfg, root.path)}); its folders' sessions are untouched\n`
+      `=> ${dry ? "would remove" : "removed"} root ${root.name} (${tilde({ config, path: root.path })}); its folders' sessions are untouched\n`
     );
     return 0;
   }
-  if (sub === "list" || sub === undefined) {
+  if (action === "list" || action === undefined) {
     if (args.length) throw new SessionsError("roots list: takes nothing more");
     if (dry) throw new SessionsError("roots list: writes nothing, so it takes no --dry-run");
-    const all = readRoots(cfg);
+    const all = readRoots(config);
     if (!all.length) {
       io.out(
         "=> no roots — a folder is started by its path, or register the folder above several with `sessions roots add <name> <path>`\n"
       );
       return 0;
     }
-    const w = Math.max(4, ...all.map((r) => r.name.length));
-    for (const r of all)
+    const width = Math.max(4, ...all.map((root) => root.name.length));
+    for (const root of all)
       io.out(
-        `${r.name.padEnd(w)} ${tilde(cfg, r.path)}${r.depth !== 1 ? ` (depth ${r.depth})` : ""}${r.label ? ` label "${r.label}"` : ""}\n`
+        `${root.name.padEnd(width)} ${tilde({ config, path: root.path })}${root.depth !== 1 ? ` (depth ${root.depth})` : ""}${root.label ? ` label "${root.label}"` : ""}\n`
       );
     return 0;
   }
-  throw new SessionsError(`roots: takes add, remove or list, not '${sub}'`);
+  throw new SessionsError(`roots: takes add, remove or list, not '${action}'`);
 }
 
-export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Promise<number> {
+export async function run({
+  argv,
+  io = stdio,
+  deps = {},
+}: {
+  argv: string[];
+  io?: Io;
+  deps?: Deps;
+}): Promise<number> {
   const [verb, ...rest] = argv;
   try {
     if (verb === undefined || verb === "help" || verb === "--help" || verb === "-h") {
@@ -315,13 +330,22 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
     }
     if (verb === REAPER_VERB) {
       const exec = deps.exec ?? realExec;
-      const cfg = deps.cfg ?? loadConfig();
-      return selfReaper(rest[0] ?? "", (own) => context(own, exec, cfg), clockOf(deps));
+      const config = deps.config ?? loadConfig();
+      return selfReaper({
+        file: rest[0] ?? "",
+        fresh: (own) => makeContext({ io: own, exec, config }),
+        clock: clockOf(deps),
+      });
     }
     if (verb === WATCHER_VERB) {
       const exec = deps.exec ?? realExec;
-      const cfg = deps.cfg ?? loadConfig();
-      return watcher(rest[0] ?? "", cfg.watchFile, (own) => context(own, exec, cfg), clockOf(deps));
+      const config = deps.config ?? loadConfig();
+      return watcher({
+        name: rest[0] ?? "",
+        file: config.watchFile,
+        fresh: (own) => makeContext({ io: own, exec, config }),
+        clock: clockOf(deps),
+      });
     }
     if (!VERBS.includes(verb))
       throw new SessionsError(`unknown verb '${verb}' — it takes: ${VERBS.join(", ")}`);
@@ -330,7 +354,11 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
         `${verb}: --continue is not needed — ${verb} always resumes the conversation; drop it`
       );
 
-    const { flags: f, positionals: words, rest: extra } = parseArgs(rest, SPECS[verb]!, verb);
+    const {
+      flags,
+      positionals: words,
+      rest: extra,
+    } = parseArgs({ argv: rest, spec: SPECS[verb]!, verb });
     if (words.length && !POSITIONAL.includes(verb))
       throw new SessionsError(
         `${verb}: unexpected '${words[0]}' — every argument is a flag (see \`sessions help\`)`
@@ -343,63 +371,71 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
         `${verb}: takes nothing after -- — that is for the harness's args on a launch`
       );
     if (verb === "reap") {
-      if (f.all) refuseReapAll();
-      if (f["delete-branch"] && f["keep-branch"])
+      if (flags.all) refuseReapAll();
+      if (flags["delete-branch"] && flags["keep-branch"])
         throw new SessionsError("reap: --delete-branch and --keep-branch together — pass one");
-      const named = [f.dir, f.label, f.path].some((v) => list(v).length > 0);
-      if (f.self && (named || f.force))
+      const named = [flags.dir, flags.label, flags.path].some((value) => list(value).length > 0);
+      if (flags.self && (named || flags.force))
         throw new SessionsError(
           "reap: --self is the session running the command, so it takes no --label, --dir, --path or --force"
         );
-      if (!f.self && !list(f.label).length && !list(f.path).length)
+      if (!flags.self && !list(flags.label).length && !list(flags.path).length)
         throw new SessionsError(
           "reap: name one --label (a session or worktree, without the wts- prefix) or --path (see `sessions list`), or pass --self from inside one"
         );
-      if (list(f.label).length && list(f.path).length)
+      if (list(flags.label).length && list(flags.path).length)
         throw new SessionsError("reap: --label and --path together — name the worktree one way");
       // Each worktree is judged on its own, and a branch flag is a person's answer about one.
-      if (list(f.label).length + list(f.path).length > 1)
+      if (list(flags.label).length + list(flags.path).length > 1)
         throw new SessionsError(
           "reap: takes one worktree at a time — judge each, then reap it in its own command"
         );
     }
     const exec = deps.exec ?? realExec;
-    const cfg = deps.cfg ?? loadConfig();
-    if (verb === "roots") return roots(io, cfg, words, f, deps.cwd ?? process.cwd());
+    const config = deps.config ?? loadConfig();
+    if (verb === "roots")
+      return roots({ io, config, words, flags, cwd: deps.cwd ?? process.cwd() });
     if (verb === "setup")
-      return setup(io, exec, cfg, {
-        roots: list(f.root),
-        link: str(f.link),
+      return setup({
+        io,
+        exec,
+        config,
+        roots: list(flags.root),
+        link: stringOrUndefined(flags.link),
         cwd: deps.cwd ?? process.cwd(),
         nodeVersion: deps.nodeVersion,
-        dry: f["dry-run"] === true,
+        dry: flags["dry-run"] === true,
       });
-    const ctx = context(io, exec, cfg);
-    const dry = f["dry-run"] === true;
+    const context = makeContext({ io, exec, config });
+    const dry = flags["dry-run"] === true;
     const cwd = deps.cwd;
 
     switch (verb) {
       case "list": {
-        const kind = kindOf(verb, f.kind);
-        const o = { available: f.available === true, kind, disconnected: f.disconnected === true };
-        const rows = listAll(ctx, o);
-        if (f.json) io.out(`${JSON.stringify(rows, null, 2)}\n`);
+        const kind = kindOf({ verb, value: flags.kind });
+        const options = {
+          available: flags.available === true,
+          kind,
+          disconnected: flags.disconnected === true,
+        };
+        const rows = listAll({ context, ...options });
+        if (flags.json) io.out(`${JSON.stringify(rows, null, 2)}\n`);
         else {
-          printTable(ctx, rows, o);
-          reportWatch(ctx, clockOf(deps));
+          printTable({ context, rows, ...options });
+          reportWatch({ context, clock: clockOf(deps) });
         }
         return 0;
       }
       case "start": {
-        const wtStart = WORKTREE_START_FLAGS.some((k) => k in f);
-        const repos = list(f.dir);
-        if (wtStart && f.session !== undefined)
+        const hasWorktreeFlag = WORKTREE_START_FLAGS.some((name) => name in flags);
+        const repos = list(flags.dir);
+        if (hasWorktreeFlag && flags.session !== undefined)
           throw new SessionsError(
             "start: --session names a primary session — a worktree's is named by its --label"
           );
-        if (f.prompt !== undefined && repos.length > 1) refusePromptBroadcast(verb);
-        if (wtStart) {
-          if (f.continue)
+        if (flags.prompt !== undefined && repos.length > 1) refusePromptBroadcast(verb);
+        if (hasWorktreeFlag) {
+          if (flags.continue)
             throw new SessionsError(
               "start: --continue is refused for a worktree — a fresh worktree has no conversation; `sessions resume` continues an existing one"
             );
@@ -407,20 +443,21 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
             throw new SessionsError(
               `start: a worktree start takes exactly one --dir${repos.length ? ` (got ${repos.length})` : ""}`
             );
-          startWorktree(ctx, {
+          startWorktree({
+            context,
             repo: repos[0]!,
-            label: str(f.label),
-            prompt: str(f.prompt),
-            brief: str(f.brief),
-            branch: str(f.branch),
-            checkout: str(f.checkout),
-            base: str(f.base),
-            pr: str(f.pr),
-            name: str(f.name),
-            account: str(f.account),
-            path: str(f.path),
-            install: str(f.install),
-            noFetch: f["no-fetch"] === true,
+            label: stringOrUndefined(flags.label),
+            prompt: stringOrUndefined(flags.prompt),
+            brief: stringOrUndefined(flags.brief),
+            branch: stringOrUndefined(flags.branch),
+            checkout: stringOrUndefined(flags.checkout),
+            base: stringOrUndefined(flags.base),
+            pr: stringOrUndefined(flags.pr),
+            name: stringOrUndefined(flags.name),
+            account: stringOrUndefined(flags.account),
+            path: stringOrUndefined(flags.path),
+            install: stringOrUndefined(flags.install),
+            noFetch: flags["no-fetch"] === true,
             dry,
             extra,
             cwd,
@@ -432,182 +469,257 @@ export async function run(argv: string[], io: Io = stdio, deps: Deps = {}): Prom
           throw new SessionsError(
             "start: name at least one --dir — or `sessions resume --all` to bring back the roster"
           );
-        return runVerb(
-          ctx,
-          PASS.start,
-          planStart(ctx, startTargets(ctx, repos, { session: str(f.session), cwd }), {
-            cont: f.continue === true,
-            prompt: str(f.prompt),
+        return runVerb({
+          context,
+          verb: PASS.start,
+          plans: planStart({
+            context,
+            targets: startTargets({
+              context,
+              typed: repos,
+              session: stringOrUndefined(flags.session),
+              cwd,
+            }),
+            continueConversation: flags.continue === true,
+            prompt: stringOrUndefined(flags.prompt),
             dry,
-            account: str(f.account),
+            account: stringOrUndefined(flags.account),
             extra,
             fromRoster: false,
           }),
-          { dry }
-        );
+          dry,
+        });
       }
       case "resume": {
-        const sel = selection(verb, f);
-        const wtOpts = {
-          reattach: f.reattach === true,
-          prompt: str(f.prompt),
-          account: str(f.account),
+        const selection = selectionFrom({ verb, flags });
+        const worktreeOptions = {
+          reattach: flags.reattach === true,
+          prompt: stringOrUndefined(flags.prompt),
+          account: stringOrUndefined(flags.account),
           extra,
           dry,
         };
-        const prim = (targets: Target[], fromRoster: boolean) =>
-          planStart(ctx, targets, {
-            cont: true,
-            prompt: str(f.prompt),
+        const startPrimaries = ({
+          targets,
+          fromRoster,
+        }: {
+          targets: Target[];
+          fromRoster: boolean;
+        }) =>
+          planStart({
+            context,
+            targets,
+            continueConversation: true,
+            prompt: stringOrUndefined(flags.prompt),
             dry,
-            account: str(f.account),
+            account: stringOrUndefined(flags.account),
             extra,
             fromRoster,
           });
-        if (f.reattach && !sel.wt && !(sel.all && sel.kind !== "primary"))
+        if (
+          flags.reattach &&
+          !selection.worktree &&
+          !(selection.all && selection.kind !== "primary")
+        )
           throw new SessionsError(
             "resume: --reattach is for worktrees — add --kind worktree, --label or --path"
           );
-        if (sel.wt) {
-          const override = sel.paths.length > 0 && sel.labels.length > 0;
-          if (sel.labels.length && !sel.paths.length && sel.repos.length !== 1)
+        if (selection.worktree) {
+          const override = selection.paths.length > 0 && selection.labels.length > 0;
+          if (selection.labels.length && !selection.paths.length && selection.repos.length !== 1)
             throw new SessionsError(
               "resume: --label needs exactly one --dir to find the worktree in — or use --path"
             );
-          if (override && (sel.paths.length !== 1 || sel.labels.length !== 1))
+          if (override && (selection.paths.length !== 1 || selection.labels.length !== 1))
             throw new SessionsError(
               "resume: --path with --label names one worktree's session — one --path, one --label"
             );
-          const cands = selectWorktrees(ctx, sel, cwd);
-          const plans = planResume(ctx, cands, {
-            ...wtOpts,
-            labelOverride: override ? sel.labels[0] : undefined,
-            sweep: !sel.labels.length && !sel.paths.length,
+          const candidates = selectWorktrees({ context, selection, cwd });
+          const plans = planResume({
+            context,
+            candidates,
+            ...worktreeOptions,
+            labelOverride: override ? selection.labels[0] : undefined,
+            sweep: !selection.labels.length && !selection.paths.length,
           });
-          return runVerb(ctx, PASS.resume, plans, { dry });
+          return runVerb({ context, verb: PASS.resume, plans, dry });
         }
-        if (!sel.all)
-          return runVerb(ctx, PASS.resume, prim(startTargets(ctx, sel.repos, { cwd }), false), {
+        if (!selection.all)
+          return runVerb({
+            context,
+            verb: PASS.resume,
+            plans: startPrimaries({
+              targets: startTargets({ context, typed: selection.repos, cwd }),
+              fromRoster: false,
+            }),
             dry,
           });
         const plans: Planned[] = [];
-        if (sel.kind !== "worktree") {
+        if (selection.kind !== "worktree") {
           let repos: Target[] = [];
           try {
-            repos = rosterTargets(ctx);
-          } catch (e) {
+            repos = rosterTargets(context);
+          } catch (error) {
             // An empty roster is only an error when it is all that was asked for.
-            if (sel.kind === "primary" || !(e instanceof SessionsError)) throw e;
+            if (selection.kind === "primary" || !(error instanceof SessionsError)) throw error;
             io.out("=> the roster is empty — no primary sessions to resume\n");
           }
-          plans.push(...prim(repos, true));
+          plans.push(...startPrimaries({ targets: repos, fromRoster: true }));
         }
-        if (sel.kind !== "primary") {
-          const cands = selectWorktrees(ctx, { all: true, repos: [], labels: [], paths: [] }, cwd);
-          if (!cands.length)
-            info(ctx, "no linked worktrees in the repos on the roster or under a root");
-          else plans.push(...planResume(ctx, cands, { ...wtOpts, sweep: true }));
+        if (selection.kind !== "primary") {
+          const candidates = selectWorktrees({
+            context,
+            selection: { all: true, repos: [], labels: [], paths: [] },
+            cwd,
+          });
+          if (!candidates.length)
+            info({
+              context,
+              text: "no linked worktrees in the repos on the roster or under a root",
+            });
+          else plans.push(...planResume({ context, candidates, ...worktreeOptions, sweep: true }));
         }
-        return runVerb(ctx, PASS.resume, plans, {
+        return runVerb({
+          context,
+          verb: PASS.resume,
+          plans,
           dry,
           ordered: true,
-          kind: sel.kind,
+          kind: selection.kind,
           watch: clockOf(deps),
         });
       }
       case "stop": {
-        const sel = selection(verb, f);
-        const o = { force: f.force === true, dry };
+        const selection = selectionFrom({ verb, flags });
+        const options = { force: flags.force === true, dry };
         const plans: Planned[] = [];
-        if (sel.wt)
+        if (selection.worktree)
           plans.push(
-            ...planStopWorktrees(ctx, sessionsForLabels(ctx, sel.labels, sel.repos, cwd), o)
+            ...planStopWorktrees({
+              context,
+              sessions: sessionsForLabels({
+                context,
+                labels: selection.labels,
+                repos: selection.repos,
+                cwd,
+              }),
+              ...options,
+            })
           );
         else {
-          if (sel.kind !== "worktree") {
-            const targets = sel.all ? runningTargets(ctx) : stopTargets(ctx, sel.repos, cwd);
-            if (sel.all && !targets.length) info(ctx, "no ps- sessions running");
-            else plans.push(...planStop(ctx, targets, o));
+          if (selection.kind !== "worktree") {
+            const targets = selection.all
+              ? runningTargets(context)
+              : stopTargets({ context, typed: selection.repos, cwd });
+            if (selection.all && !targets.length)
+              info({ context, text: "no ps- sessions running" });
+            else plans.push(...planStop({ context, targets, ...options }));
           }
-          if (sel.all && sel.kind !== "primary") {
-            const sessions = runningWorktreeSessions(ctx);
-            if (!sessions.length) info(ctx, "no wts- sessions running");
-            else plans.push(...planStopWorktrees(ctx, sessions, o));
+          if (selection.all && selection.kind !== "primary") {
+            const sessions = runningWorktreeSessions(context);
+            if (!sessions.length) info({ context, text: "no wts- sessions running" });
+            else plans.push(...planStopWorktrees({ context, sessions, ...options }));
           }
         }
-        return runVerb(ctx, PASS.stop, plans, { dry, ordered: sel.all, kind: sel.kind });
+        return runVerb({
+          context,
+          verb: PASS.stop,
+          plans,
+          dry,
+          ordered: selection.all,
+          kind: selection.kind,
+        });
       }
       case "reap": {
-        const branch: BranchChoice | undefined = f["delete-branch"]
+        const branch: BranchChoice | undefined = flags["delete-branch"]
           ? "delete"
-          : f["keep-branch"]
+          : flags["keep-branch"]
             ? "keep"
             : undefined;
-        if (f.self)
-          return reapSelf(ctx, {
+        if (flags.self)
+          return reapSelf({
+            context,
             dry,
             choice: branch,
             pid: deps.pid ?? String(process.pid),
             clock: clockOf(deps),
           });
-        const [wtPath] = list(f.path);
-        const repos = list(f.dir);
-        const target = reapTarget(
-          ctx,
-          wtPath !== undefined ? { path: wtPath, repos } : { label: list(f.label)[0]!, repos },
-          cwd
-        );
+        const [worktreePath] = list(flags.path);
+        const repos = list(flags.dir);
+        const target = reapTarget({
+          context,
+          selection:
+            worktreePath !== undefined
+              ? { path: worktreePath, repos }
+              : { label: list(flags.label)[0]!, repos },
+          cwd,
+        });
         if (!target) return 0;
-        return reapWorktree(ctx, target, { force: f.force === true, dry, branch }) ? 0 : 1;
+        return reapWorktree({ context, target, force: flags.force === true, dry, branch }) ? 0 : 1;
       }
       case "rename": {
         if (words.length !== 2)
           throw new SessionsError("rename: takes two names — sessions rename <session> <new name>");
-        renameSession(ctx, words[0]!, words[1]!, dry);
+        renameSession({ context, fromTyped: words[0]!, toTyped: words[1]!, dry });
         return 0;
       }
       case "restart": {
-        const sel = selection(verb, f);
-        const o = {
-          force: f.force === true,
+        const selection = selectionFrom({ verb, flags });
+        const options = {
+          force: flags.force === true,
           dry,
-          account: str(f.account),
-          prompt: str(f.prompt),
+          account: stringOrUndefined(flags.account),
+          prompt: stringOrUndefined(flags.prompt),
           extra,
         };
         const plans: Planned[] = [];
-        if (sel.wt)
+        if (selection.worktree)
           plans.push(
-            ...planRestartWorktrees(ctx, sessionsForLabels(ctx, sel.labels, sel.repos, cwd), o)
+            ...planRestartWorktrees({
+              context,
+              sessions: sessionsForLabels({
+                context,
+                labels: selection.labels,
+                repos: selection.repos,
+                cwd,
+              }),
+              ...options,
+            })
           );
         else {
-          if (sel.kind !== "worktree") {
-            const targets = sel.all ? runningTargets(ctx) : restartTargets(ctx, sel.repos, cwd);
-            if (sel.all && !targets.length) info(ctx, "no ps- sessions running");
-            else plans.push(...planRestart(ctx, targets, o));
+          if (selection.kind !== "worktree") {
+            const targets = selection.all
+              ? runningTargets(context)
+              : restartTargets({ context, typed: selection.repos, cwd });
+            if (selection.all && !targets.length)
+              info({ context, text: "no ps- sessions running" });
+            else plans.push(...planRestart({ context, targets, ...options }));
           }
-          if (sel.all && sel.kind !== "primary") {
-            const sessions = runningWorktreeSessions(ctx);
-            if (!sessions.length) info(ctx, "no wts- sessions running");
-            else plans.push(...planRestartWorktrees(ctx, sessions, o));
+          if (selection.all && selection.kind !== "primary") {
+            const sessions = runningWorktreeSessions(context);
+            if (!sessions.length) info({ context, text: "no wts- sessions running" });
+            else plans.push(...planRestartWorktrees({ context, sessions, ...options }));
           }
         }
-        return runVerb(ctx, PASS.restart, plans, {
+        return runVerb({
+          context,
+          verb: PASS.restart,
+          plans,
           dry,
-          ordered: sel.all,
-          kind: sel.kind,
+          ordered: selection.all,
+          kind: selection.kind,
           // Said once, so nobody re-runs anything.
-          note: ctx.cfg.harness.restartNote,
-          watch: sel.all ? clockOf(deps) : undefined,
+          note: context.config.harness.restartNote,
+          watch: selection.all ? clockOf(deps) : undefined,
         });
       }
     }
     throw new SessionsError(`unknown verb '${verb}'`);
-  } catch (e) {
-    if (e instanceof SessionsError) {
-      io.err(`sessions: ${e.message}\n`);
+  } catch (error) {
+    if (error instanceof SessionsError) {
+      io.err(`sessions: ${error.message}\n`);
       return 1;
     }
-    throw e;
+    throw error;
   }
 }

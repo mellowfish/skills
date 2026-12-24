@@ -1,6 +1,6 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { resolveRun } from "./manifest.ts";
 import { factsName, parseRequests } from "./requests.ts";
 import { type Deps, Refusal } from "./types.ts";
@@ -17,87 +17,107 @@ function cap(text: string): string {
   );
 }
 
-function expandHome(p: string): string {
-  if (p === "~") return os.homedir();
-  if (p.startsWith("~/")) return path.join(os.homedir(), p.slice(2));
-  return p;
+function expandHome(path: string): string {
+  if (path === "~") return homedir();
+  if (path.startsWith("~/")) return join(homedir(), path.slice(2));
+  return path;
 }
 
-export function fetchCrossRepo(deps: Deps, runArg: string | undefined): number {
-  const run = resolveRun(deps.cwd, runArg);
-  const reqFile = path.join(run, "context", "cross-repo-requests.md");
-  if (!fs.existsSync(reqFile))
-    throw new Refusal(`${reqFile} is missing — the context stage writes it`);
-  const requests = parseRequests(fs.readFileSync(reqFile, "utf8"));
+export function fetchCrossRepo({
+  deps,
+  runArg,
+}: {
+  deps: Deps;
+  runArg: string | undefined;
+}): number {
+  const run = resolveRun({ cwd: deps.cwd, run: runArg });
+  const requestsFile = join(run, "context", "cross-repo-requests.md");
+  if (!existsSync(requestsFile))
+    throw new Refusal(`${requestsFile} is missing — the context stage writes it`);
+  const requests = parseRequests(readFileSync(requestsFile, "utf8"));
   if (requests.length === 0) {
     deps.out("nothing to fetch: cross-repo-requests.md has no repo sections");
     return 0;
   }
-  const outDir = path.join(run, "context", "cross-repo");
-  fs.mkdirSync(outDir, { recursive: true });
+  const outDir = join(run, "context", "cross-repo");
+  mkdirSync(outDir, { recursive: true });
 
   const written: string[] = [];
   let failed = 0;
-  for (const r of requests) {
+  for (const request of requests) {
     const fail = (why: string) => {
       failed++;
-      deps.err(`fetch: ${r.repo}: ${why}`);
+      deps.err(`fetch: ${request.repo}: ${why}`);
     };
-    const name = factsName(r.repo);
+    const name = factsName(request.repo);
     if (!name) {
       fail("its last path segment is not a safe file name");
       continue;
     }
-    if (requests.filter((o) => factsName(o.repo) === name).length > 1) {
+    if (requests.filter((other) => factsName(other.repo) === name).length > 1) {
       fail(`more than one section names a repo ending '${name}' — give each a distinct name`);
       continue;
     }
-    if (!r.checkout || !r.ref) {
+    if (!request.checkout || !request.ref) {
       fail("section needs both `checkout:` and `ref:`");
       continue;
     }
-    for (const e of r.errors) deps.err(`fetch: ${r.repo}: ${e}`);
-    const checkout = expandHome(r.checkout);
-    const inRepo = deps.exec("git", ["-C", checkout, "rev-parse", "--git-dir"]);
+    for (const error of request.errors) deps.err(`fetch: ${request.repo}: ${error}`);
+    const checkout = expandHome(request.checkout);
+    const inRepo = deps.exec({ command: "git", args: ["-C", checkout, "rev-parse", "--git-dir"] });
     if (inRepo.code !== 0) {
       fail(`${checkout} is not a git repository`);
       continue;
     }
-    const fetchRes = deps.exec("git", ["-C", checkout, "fetch", "--quiet", "origin"]);
+    const fetchResult = deps.exec({
+      command: "git",
+      args: ["-C", checkout, "fetch", "--quiet", "origin"],
+    });
     const fetchNote =
-      fetchRes.code === 0
+      fetchResult.code === 0
         ? "ok"
-        : `failed — ${fetchRes.stderr.trim().split("\n")[0] || `exit ${fetchRes.code}`} (read from the local copy of the ref)`;
-    const sha = deps.exec("git", ["-C", checkout, "rev-parse", "--verify", `${r.ref}^{commit}`]);
+        : `failed — ${fetchResult.stderr.trim().split("\n")[0] || `exit ${fetchResult.code}`} (read from the local copy of the ref)`;
+    const sha = deps.exec({
+      command: "git",
+      args: ["-C", checkout, "rev-parse", "--verify", `${request.ref}^{commit}`],
+    });
     if (sha.code !== 0) {
       fail(
-        `ref '${r.ref}' does not resolve in ${checkout}${fetchRes.code !== 0 ? " (and git fetch failed)" : ""}`
+        `ref '${request.ref}' does not resolve in ${checkout}${fetchResult.code !== 0 ? " (and git fetch failed)" : ""}`
       );
       continue;
     }
 
-    const md: string[] = [
-      `# Cross-repo facts — ${r.repo}`,
+    const markdown: string[] = [
+      `# Cross-repo facts — ${request.repo}`,
       "",
-      `- repo: ${r.repo}`,
+      `- repo: ${request.repo}`,
       `- checkout: ${checkout}`,
-      `- ref: ${r.ref}`,
+      `- ref: ${request.ref}`,
       `- resolved: ${sha.stdout.trim()}`,
-      `- why: ${r.why ?? "(none given)"}`,
+      `- why: ${request.why ?? "(none given)"}`,
       `- fetch: ${fetchNote}`,
       "",
     ];
-    for (const e of r.errors) md.push(`> request error: ${e}`, "");
-    for (const p of r.show) {
-      md.push(`### show ${p}`, "");
-      const s = deps.exec("git", ["-C", checkout, "show", `${r.ref}:${p}`]);
-      md.push(
-        s.code === 0 ? fenced(cap(s.stdout)) : `error: ${s.stderr.trim() || `exit ${s.code}`}`,
+    for (const error of request.errors) markdown.push(`> request error: ${error}`, "");
+    for (const shownPath of request.show) {
+      markdown.push(`### show ${shownPath}`, "");
+      const result = deps.exec({
+        command: "git",
+        args: ["-C", checkout, "show", `${request.ref}:${shownPath}`],
+      });
+      markdown.push(
+        result.code === 0
+          ? fenced(cap(result.stdout))
+          : `error: ${result.stderr.trim() || `exit ${result.code}`}`,
         ""
       );
     }
-    for (const g of r.grep) {
-      md.push(`### grep ${g.pattern}${g.paths.length ? ` -- ${g.paths.join(" ")}` : ""}`, "");
+    for (const search of request.grep) {
+      markdown.push(
+        `### grep ${search.pattern}${search.paths.length ? ` -- ${search.paths.join(" ")}` : ""}`,
+        ""
+      );
       const args = [
         "-C",
         checkout,
@@ -108,23 +128,24 @@ export function fetchCrossRepo(deps: Deps, runArg: string | undefined): number {
         // Extended, so the alternation every request reaches for (`a|b`) is not a literal `|`.
         "-E",
         "-e",
-        g.pattern,
-        r.ref,
+        search.pattern,
+        request.ref,
       ];
-      if (g.paths.length) args.push("--", ...g.paths);
-      const s = deps.exec("git", args);
-      if (s.code === 1) md.push("no matches", "");
-      else if (s.code !== 0) md.push(`error: ${s.stderr.trim() || `exit ${s.code}`}`, "");
+      if (search.paths.length) args.push("--", ...search.paths);
+      const result = deps.exec({ command: "git", args });
+      if (result.code === 1) markdown.push("no matches", "");
+      else if (result.code !== 0)
+        markdown.push(`error: ${result.stderr.trim() || `exit ${result.code}`}`, "");
       else {
-        const prefix = `${r.ref}:`;
-        const body = s.stdout
+        const prefix = `${request.ref}:`;
+        const body = result.stdout
           .split("\n")
-          .map((l) => (l.startsWith(prefix) ? l.slice(prefix.length) : l))
+          .map((line) => (line.startsWith(prefix) ? line.slice(prefix.length) : line))
           .join("\n");
-        md.push(fenced(cap(body)), "");
+        markdown.push(fenced(cap(body)), "");
       }
     }
-    fs.writeFileSync(path.join(outDir, `${name}.md`), md.join("\n"));
+    writeFileSync(join(outDir, `${name}.md`), markdown.join("\n"));
     written.push(name);
   }
   deps.out(`fetched ${written.length}/${requests.length} repo(s): ${written.join(", ") || "none"}`);

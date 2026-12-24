@@ -4,7 +4,7 @@
  * "ready" summary, so both stay in step with the table instead of being edited
  * beside it.
  *
- * Usage:  node work-items.ts [--check] <root>...
+ * Usage:  node workItems.ts [--check] <root>...
  *
  * Walks every Markdown file under each root and rewrites the marker blocks in any
  * doc that has them. With `--check` it rewrites nothing and fails when a block is
@@ -37,8 +37,8 @@
  *
  * A doc with no markers is left alone, so the table shape alone opts nothing in.
  */
-import fs from "node:fs";
-import path from "node:path";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export type Status = "todo" | "in flight" | "done";
@@ -73,11 +73,11 @@ const BLOCK = /<!-- work-items:(graph|ready) -->\n[\s\S]*?<!-- \/work-items:\1 -
 /** Splits a table row into trimmed cells, honoring `\|` escapes. */
 function cells(row: string): string[] {
   const inner = row.trim().replace(/^\|/, "").replace(/\|$/, "");
-  return inner.split(/(?<!\\)\|/).map((c) => c.trim());
+  return inner.split(/(?<!\\)\|/).map((cell) => cell.trim());
 }
 
 function isDelimiterRow(row: string): boolean {
-  return cells(row).every((c) => /^:?-+:?$/.test(c));
+  return cells(row).every((cell) => /^:?-+:?$/.test(cell));
 }
 
 /** Finds the work-item table and returns its header map and body rows. */
@@ -85,22 +85,26 @@ function findTable(
   markdown: string
 ): { header: Map<Column, number>; title: number; rows: string[][] } | null {
   const lines = markdown.split("\n");
-  for (let i = 0; i + 1 < lines.length; i++) {
-    const line = lines[i] ?? "";
-    if (!line.trim().startsWith("|") || !isDelimiterRow(lines[i + 1] ?? "")) continue;
-    const names = cells(line).map((c) => c.toLowerCase());
-    if (!COLUMNS.every((c) => names.includes(c))) continue;
-    const header = new Map(COLUMNS.map((c) => [c, names.indexOf(c)] as const));
+  for (let index = 0; index + 1 < lines.length; index++) {
+    const line = lines[index] ?? "";
+    if (!line.trim().startsWith("|") || !isDelimiterRow(lines[index + 1] ?? "")) continue;
+    const names = cells(line).map((cell) => cell.toLowerCase());
+    if (!COLUMNS.every((column) => names.includes(column))) continue;
+    const header = new Map(COLUMNS.map((column) => [column, names.indexOf(column)] as const));
     const rows: string[][] = [];
-    for (let j = i + 2; j < lines.length && (lines[j] ?? "").trim().startsWith("|"); j++) {
-      rows.push(cells(lines[j] ?? ""));
+    for (
+      let rowIndex = index + 2;
+      rowIndex < lines.length && (lines[rowIndex] ?? "").trim().startsWith("|");
+      rowIndex++
+    ) {
+      rows.push(cells(lines[rowIndex] ?? ""));
     }
     return { header, title: names.indexOf("title"), rows };
   }
   return null;
 }
 
-function parseStatus(cell: string, item: string): Status {
+function parseStatus({ cell, item }: { cell: string; item: string }): Status {
   const text = cell.toLowerCase();
   for (const status of ["in flight", "todo", "done"] as const) {
     // Anything after the status word may follow a space or punctuation: `done, #21`, `done (#21)`.
@@ -125,22 +129,25 @@ function parsePrerequisites(cell: string): Prerequisite[] {
 export function parseWorkItems(markdown: string): WorkItem[] | null {
   const table = findTable(markdown);
   if (!table) return null;
-  const col = (row: string[], c: Column) => row[table.header.get(c) ?? -1] ?? "";
+  const cellAt = ({ row, column }: { row: string[]; column: Column }) =>
+    row[table.header.get(column) ?? -1] ?? "";
   const items = table.rows.map((row): WorkItem => {
-    const link = LINK.exec(col(row, "item"));
+    const link = LINK.exec(cellAt({ row, column: "item" }));
     if (!link?.[1] || !link[2])
-      throw new WorkItemError(`item cell '${col(row, "item")}' is not a link to its section`);
+      throw new WorkItemError(
+        `item cell '${cellAt({ row, column: "item" })}' is not a link to its section`
+      );
     const name = link[1];
-    const repo = col(row, "repo");
+    const repo = cellAt({ row, column: "repo" });
     const title = table.title < 0 ? "" : (row[table.title] ?? "");
     return {
       name,
       anchor: link[2],
       title: NONE.has(title) ? null : title,
       repo: NONE.has(repo) ? null : repo,
-      buildsOn: parsePrerequisites(col(row, "builds on")),
-      shipsAfter: parsePrerequisites(col(row, "ships after")),
-      status: parseStatus(col(row, "status"), name),
+      buildsOn: parsePrerequisites(cellAt({ row, column: "builds on" })),
+      shipsAfter: parsePrerequisites(cellAt({ row, column: "ships after" })),
+      status: parseStatus({ cell: cellAt({ row, column: "status" }), item: name }),
     };
   });
   const names = new Set<string>();
@@ -149,10 +156,10 @@ export function parseWorkItems(markdown: string): WorkItem[] | null {
     names.add(item.name);
   }
   for (const item of items) {
-    for (const p of [...item.buildsOn, ...item.shipsAfter]) {
-      if (p.internal && !names.has(p.name)) {
+    for (const prerequisite of [...item.buildsOn, ...item.shipsAfter]) {
+      if (prerequisite.internal && !names.has(prerequisite.name)) {
         throw new WorkItemError(
-          `${item.name} names '${p.name}', which is not an item in the table`
+          `${item.name} names '${prerequisite.name}', which is not an item in the table`
         );
       }
     }
@@ -160,7 +167,7 @@ export function parseWorkItems(markdown: string): WorkItem[] | null {
   return items;
 }
 
-function nodeId(name: string, external = false): string {
+function nodeId({ name, external = false }: { name: string; external?: boolean }): string {
   return `${external ? "ext_" : ""}${name.replace(/[^A-Za-z0-9]/g, "_")}`;
 }
 
@@ -198,10 +205,10 @@ export function renderGraph(items: WorkItem[]): string {
   // A todo item with nothing left to build on is ready, or held when it still can't merge,
   // and either is drawn apart from one still blocked.
   const met = metBy(items);
-  const unblocked = new Set(readyToBuild(items).map((i) => i.name));
-  const cls = (i: WorkItem) => {
-    if (i.status !== "todo" || !unblocked.has(i.name)) return STATUS_CLASS[i.status];
-    return met(i.shipsAfter) ? "ready" : "held";
+  const unblocked = new Set(readyToBuild(items).map((item) => item.name));
+  const className = (item: WorkItem) => {
+    if (item.status !== "todo" || !unblocked.has(item.name)) return STATUS_CLASS[item.status];
+    return met(item.shipsAfter) ? "ready" : "held";
   };
   // A pinned theme with SVG labels, so the labels keep their dark text on a dark-mode
   // viewer rather than taking its light default, which the status fills would wash out.
@@ -209,33 +216,38 @@ export function renderGraph(items: WorkItem[]): string {
   const externals = [
     ...new Set(
       items
-        .flatMap((i) => [...i.buildsOn, ...i.shipsAfter])
-        .filter((p) => !p.internal)
-        .map((p) => p.name)
+        .flatMap((item) => [...item.buildsOn, ...item.shipsAfter])
+        .filter((prerequisite) => !prerequisite.internal)
+        .map((prerequisite) => prerequisite.name)
     ),
   ];
-  for (const name of externals) out.push(`  ${nodeId(name, true)}["${name}"]:::external`);
+  for (const name of externals)
+    out.push(`  ${nodeId({ name, external: true })}["${name}"]:::external`);
 
-  const node = (i: WorkItem) => `${nodeId(i.name)}["${label(i)}"]:::${cls(i)}`;
-  const repos = [...new Set(items.map((i) => i.repo))];
+  const node = (item: WorkItem) =>
+    `${nodeId({ name: item.name })}["${label(item)}"]:::${className(item)}`;
+  const repos = [...new Set(items.map((item) => item.repo))];
   for (const repo of repos) {
-    const members = items.filter((i) => i.repo === repo);
+    const members = items.filter((item) => item.repo === repo);
     if (repo === null) {
-      for (const i of members) out.push(`  ${node(i)}`);
+      for (const item of members) out.push(`  ${node(item)}`);
       continue;
     }
-    out.push(`  subgraph ${nodeId(`repo_${repo}`)}["${repo}"]`);
-    for (const i of members) out.push(`    ${node(i)}`);
+    out.push(`  subgraph ${nodeId({ name: `repo_${repo}` })}["${repo}"]`);
+    for (const item of members) out.push(`    ${node(item)}`);
     out.push("  end");
   }
 
   out.push("");
-  const ref = (p: Prerequisite) => nodeId(p.name, !p.internal);
-  for (const i of items) {
-    for (const p of i.buildsOn) out.push(`  ${ref(p)} --> ${nodeId(i.name)}`);
+  const ref = (prerequisite: Prerequisite) =>
+    nodeId({ name: prerequisite.name, external: !prerequisite.internal });
+  for (const item of items) {
+    for (const prerequisite of item.buildsOn)
+      out.push(`  ${ref(prerequisite)} --> ${nodeId({ name: item.name })}`);
   }
-  for (const i of items) {
-    for (const p of i.shipsAfter) out.push(`  ${ref(p)} -.-> ${nodeId(i.name)}`);
+  for (const item of items) {
+    for (const prerequisite of item.shipsAfter)
+      out.push(`  ${ref(prerequisite)} -.-> ${nodeId({ name: item.name })}`);
   }
 
   out.push(
@@ -255,33 +267,36 @@ export function renderGraph(items: WorkItem[]): string {
 }
 
 /** True for a prerequisite list whose every entry is an item marked done. */
-function metBy(items: WorkItem[]): (ps: Prerequisite[]) => boolean {
-  const done = new Set(items.filter((i) => i.status === "done").map((i) => i.name));
-  return (ps) => ps.every((p) => p.internal && done.has(p.name));
+function metBy(items: WorkItem[]): (prerequisites: Prerequisite[]) => boolean {
+  const done = new Set(items.filter((item) => item.status === "done").map((item) => item.name));
+  return (prerequisites) =>
+    prerequisites.every((prerequisite) => prerequisite.internal && done.has(prerequisite.name));
 }
 
 /** Todo items whose builds-on are all done, whether or not they may merge yet. */
 function readyToBuild(items: WorkItem[]): WorkItem[] {
   const met = metBy(items);
-  return items.filter((i) => i.status === "todo" && met(i.buildsOn));
+  return items.filter((item) => item.status === "todo" && met(item.buildsOn));
 }
 
 /** The ready summary: what can be built now, what is built but held, and what can merge. */
 export function renderReady(items: WorkItem[]): string {
   const met = metBy(items);
-  const link = (i: WorkItem) => `[${i.name}](${i.anchor})`;
+  const link = (item: WorkItem) => `[${item.name}](${item.anchor})`;
   const list = (names: string[]) => (names.length ? names.join(", ") : "none");
 
   const buildable = readyToBuild(items);
-  const build = buildable.filter((i) => met(i.shipsAfter)).map(link);
+  const build = buildable.filter((item) => met(item.shipsAfter)).map(link);
   const held = buildable
-    .filter((i) => !met(i.shipsAfter))
-    .map((i) => {
-      const waiting = i.shipsAfter.filter((p) => !met([p])).map((p) => p.name);
-      return `${link(i)} (after ${waiting.join(", ")})`;
+    .filter((item) => !met(item.shipsAfter))
+    .map((item) => {
+      const waiting = item.shipsAfter
+        .filter((prerequisite) => !met([prerequisite]))
+        .map((prerequisite) => prerequisite.name);
+      return `${link(item)} (after ${waiting.join(", ")})`;
     });
   const merge = items
-    .filter((i) => i.status === "in flight" && met(i.buildsOn) && met(i.shipsAfter))
+    .filter((item) => item.status === "in flight" && met(item.buildsOn) && met(item.shipsAfter))
     .map(link);
 
   return [
@@ -304,10 +319,12 @@ export function renderWorkItems(markdown: string): string {
 
 /** Every Markdown file under a root, skipping dependency folders. */
 function markdownFiles(root: string): string[] {
-  return fs
-    .readdirSync(root, { recursive: true, encoding: "utf8" })
-    .filter((rel) => rel.endsWith(".md") && !rel.split(path.sep).includes("node_modules"))
-    .map((rel) => path.join(root, rel))
+  return readdirSync(root, { recursive: true, encoding: "utf8" })
+    .filter(
+      (relativePath) =>
+        relativePath.endsWith(".md") && !relativePath.split(sep).includes("node_modules")
+    )
+    .map((relativePath) => join(root, relativePath))
     .sort();
 }
 
@@ -317,22 +334,22 @@ export interface RenderResult {
 }
 
 /** Renders every doc under the roots, writing the changes back when `write` is set. */
-export function renderRoots(roots: string[], write: boolean): RenderResult {
+export function renderRoots({ roots, write }: { roots: string[]; write: boolean }): RenderResult {
   const result: RenderResult = { stale: [], errors: [] };
   for (const root of roots) {
     for (const file of markdownFiles(root)) {
-      const before = fs.readFileSync(file, "utf8");
+      const before = readFileSync(file, "utf8");
       let after: string;
       try {
         after = renderWorkItems(before);
-      } catch (e) {
-        if (!(e instanceof WorkItemError)) throw e;
-        result.errors.push(`${file}: ${e.message}`);
+      } catch (error) {
+        if (!(error instanceof WorkItemError)) throw error;
+        result.errors.push(`${file}: ${error.message}`);
         continue;
       }
       if (after === before) continue;
       result.stale.push(file);
-      if (write) fs.writeFileSync(file, after);
+      if (write) writeFileSync(file, after);
     }
   }
   return result;
@@ -341,18 +358,18 @@ export function renderRoots(roots: string[], write: boolean): RenderResult {
 function main(): void {
   const args = process.argv.slice(2);
   const check = args.includes("--check");
-  const roots = args.filter((a) => a !== "--check");
+  const roots = args.filter((arg) => arg !== "--check");
   if (roots.length === 0) {
     console.error("work-items: name at least one root, such as planning");
     process.exit(2);
   }
   for (const root of roots) {
-    if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
+    if (!existsSync(root) || !statSync(root).isDirectory()) {
       console.error(`work-items: root '${root}' is not a directory`);
       process.exit(2);
     }
   }
-  const { stale, errors } = renderRoots(roots, !check);
+  const { stale, errors } = renderRoots({ roots, write: !check });
   for (const error of errors) console.error(error);
   if (errors.length) process.exit(2);
   if (check && stale.length) {

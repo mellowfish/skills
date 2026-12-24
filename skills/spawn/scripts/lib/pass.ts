@@ -3,31 +3,47 @@
  * shows them — grouped by folder, the primary first, then its worktrees.
  */
 import { type Kind, listAll } from "./list.ts";
-import type { Ctx } from "./primary.ts";
+import type { Context } from "./primary.ts";
 import { type Planned, type VerbInfo, info, runPass } from "./report.ts";
-import type { Clock } from "./self-reap.ts";
+import type { Clock } from "./selfReap.ts";
 import { startWatch } from "./watch.ts";
-import { norm } from "./worktree-support.ts";
+import { resolvedPath } from "./worktreeSupport.ts";
 
 /**
  * Put plans in `list` order. A plan is placed by its checkout directory, else by its session name;
  * one `list` does not show — a stale roster entry — goes last, in the order it came.
  */
-export function inListOrder(ctx: Ctx, plans: Planned[], kind?: Kind): Planned[] {
+export function inListOrder({
+  context,
+  plans,
+  kind,
+}: {
+  context: Context;
+  plans: Planned[];
+  kind?: Kind;
+}): Planned[] {
   if (plans.length < 2) return plans;
-  const rows = listAll(ctx, { available: false, kind, disconnected: false });
+  const rows = listAll({ context, available: false, kind, disconnected: false });
   const byDir = new Map<string, number>();
-  const bySess = new Map<string, number>();
-  rows.forEach((r, i) => {
-    if (!byDir.has(norm(r.dir))) byDir.set(norm(r.dir), i);
-    if (!bySess.has(r.session)) bySess.set(r.session, i);
+  const bySession = new Map<string, number>();
+  rows.forEach((row, index) => {
+    if (!byDir.has(resolvedPath(row.dir))) byDir.set(resolvedPath(row.dir), index);
+    if (!bySession.has(row.session)) bySession.set(row.session, index);
   });
-  const at = (p: Planned) =>
-    (p.dir ? byDir.get(norm(p.dir)) : undefined) ?? bySess.get(p.sess) ?? Infinity;
+  const at = (plan: Planned) =>
+    (plan.dir ? byDir.get(resolvedPath(plan.dir)) : undefined) ??
+    bySession.get(plan.session) ??
+    Infinity;
   return plans
-    .map((p, i) => ({ p, i, k: at(p) }))
-    .sort((a, b) => (a.k === b.k ? a.i - b.i : a.k < b.k ? -1 : 1))
-    .map((x) => x.p);
+    .map((plan, index) => ({ plan, index, position: at(plan) }))
+    .sort((first, second) =>
+      first.position === second.position
+        ? first.index - second.index
+        : first.position < second.position
+          ? -1
+          : 1
+    )
+    .map((placed) => placed.plan);
 }
 
 /**
@@ -35,15 +51,24 @@ export function inListOrder(ctx: Ctx, plans: Planned[], kind?: Kind): Planned[] 
  * headline, and only when there is something to act on. `watch` is the clock, on the bulk
  * passes that have what they launched watched.
  */
-export function runVerb(
-  ctx: Ctx,
-  verb: VerbInfo,
-  plans: Planned[],
-  o: { dry: boolean; ordered?: boolean; kind?: Kind; note?: string; watch?: Clock }
-): number {
-  const ordered = o.ordered ? inListOrder(ctx, plans, o.kind) : plans;
-  if (o.note && ordered.length) info(ctx, o.note);
-  const ok = runPass(ctx, verb, ordered, o);
-  if (!o.dry && o.watch) startWatch(ctx, o.watch);
+export function runVerb({
+  context,
+  verb,
+  plans,
+  ...options
+}: {
+  context: Context;
+  verb: VerbInfo;
+  plans: Planned[];
+  dry: boolean;
+  ordered?: boolean;
+  kind?: Kind;
+  note?: string;
+  watch?: Clock;
+}): number {
+  const ordered = options.ordered ? inListOrder({ context, plans, kind: options.kind }) : plans;
+  if (options.note && ordered.length) info({ context, text: options.note });
+  const ok = runPass({ context, verb, plans: ordered, ...options });
+  if (!options.dry && options.watch) startWatch({ context, clock: options.watch });
   return ok ? 0 : 1;
 }

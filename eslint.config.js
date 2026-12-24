@@ -5,13 +5,6 @@ import globals from "globals";
 import { camelCaseFileName } from "./bin/lint/camelCaseFileName.ts";
 import { onePositionalParameter } from "./bin/lint/onePositionalParameter.ts";
 
-const NOT_YET_CONVERTED = [
-  "bin/*.ts",
-  "skills/branch-review/**",
-  "skills/planning/**",
-  "skills/spawn/**",
-];
-
 const REFUSED_ABBREVIATIONS = [
   "acct",
   "accts",
@@ -93,7 +86,6 @@ export default [
   },
   {
     files: ["**/*.ts"],
-    ignores: NOT_YET_CONVERTED,
     plugins: {
       local: {
         rules: {

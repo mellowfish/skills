@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import fs from "node:fs";
+import { closeSync, openSync } from "node:fs";
 
 export interface ExecResult {
   code: number;
@@ -7,7 +7,7 @@ export interface ExecResult {
   stderr: string;
 }
 
-export interface ExecOpts {
+export interface ExecOptions {
   cwd?: string;
   input?: string;
   /** Send stdout to this file instead of capturing it (large diffs never sit in memory). */
@@ -18,7 +18,7 @@ export interface ExecOpts {
 }
 
 /** Runs a command (git, gh) to completion. Never throws; a spawn failure is code 127. */
-export type Exec = (cmd: string, args: string[], opts?: ExecOpts) => ExecResult;
+export type Exec = (options: { command: string; args: string[] } & ExecOptions) => ExecResult;
 
 export interface Deps {
   cwd: string;
@@ -31,24 +31,24 @@ export interface Deps {
 /** A reason the command cannot proceed. The CLI prints it to stderr and exits non-zero. */
 export class Refusal extends Error {}
 
-export const realExec: Exec = (cmd, args, opts = {}) => {
-  let fd: number | undefined;
+export const realExec: Exec = ({ command, args, outFile, append, cwd, input, env }) => {
+  let fileDescriptor: number | undefined;
   try {
-    if (opts.outFile) fd = fs.openSync(opts.outFile, opts.append ? "a" : "w");
-    const r = spawnSync(cmd, args, {
-      cwd: opts.cwd,
-      input: opts.input,
+    if (outFile) fileDescriptor = openSync(outFile, append ? "a" : "w");
+    const result = spawnSync(command, args, {
+      cwd,
+      input,
       encoding: "utf8",
       maxBuffer: 512 * 1024 * 1024,
       // Nothing here can answer a prompt, so git fails fast instead of waiting on credentials;
       // the best-effort fetches rely on it to fall back to the local copy of a ref.
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...opts.env },
-      stdio: [opts.input !== undefined ? "pipe" : "ignore", fd ?? "pipe", "pipe"],
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env },
+      stdio: [input !== undefined ? "pipe" : "ignore", fileDescriptor ?? "pipe", "pipe"],
     });
-    if (r.error) return { code: 127, stdout: "", stderr: String(r.error.message) };
-    return { code: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+    if (result.error) return { code: 127, stdout: "", stderr: String(result.error.message) };
+    return { code: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
   } finally {
-    if (fd !== undefined) fs.closeSync(fd);
+    if (fileDescriptor !== undefined) closeSync(fileDescriptor);
   }
 };
 
@@ -57,23 +57,29 @@ export function realDeps(): Deps {
     cwd: process.cwd(),
     exec: realExec,
     now: () => new Date(),
-    out: (s) => process.stdout.write(s + "\n"),
-    err: (s) => process.stderr.write(s + "\n"),
+    out: (line) => process.stdout.write(line + "\n"),
+    err: (line) => process.stderr.write(line + "\n"),
   };
 }
 
 /** Run git in `cwd`; returns trimmed stdout, or throws a Refusal carrying git's own message. */
-export function git(deps: Deps, cwd: string, args: string[]): string {
-  const r = deps.exec("git", args, { cwd });
-  if (r.code !== 0) {
-    throw new Refusal(`git ${args.join(" ")} failed: ${r.stderr.trim() || `exit ${r.code}`}`);
+export function git({ deps, cwd, args }: { deps: Deps; cwd: string; args: string[] }): string {
+  const result = deps.exec({ command: "git", args, cwd });
+  if (result.code !== 0) {
+    throw new Refusal(
+      `git ${args.join(" ")} failed: ${result.stderr.trim() || `exit ${result.code}`}`
+    );
   }
-  return r.stdout.trim();
+  return result.stdout.trim();
 }
 
 /** True when `ref` resolves to a commit in `cwd`. */
-export function resolves(deps: Deps, cwd: string, ref: string): boolean {
+export function resolves({ deps, cwd, ref }: { deps: Deps; cwd: string; ref: string }): boolean {
   return (
-    deps.exec("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd }).code === 0
+    deps.exec({
+      command: "git",
+      args: ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`],
+      cwd,
+    }).code === 0
   );
 }

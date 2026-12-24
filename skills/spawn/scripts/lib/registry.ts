@@ -7,7 +7,7 @@ import { type Config, OUR_PREFIXES } from "./config.ts";
 import type { Exec } from "./exec.ts";
 import type { Harness } from "./harness/index.ts";
 import { type Pane, agentPaneAt, isOurs, ownSessionOf } from "./tmux.ts";
-import { norm } from "./worktree-support.ts";
+import { resolvedPath } from "./worktreeSupport.ts";
 
 /** One session the harness reports, tagged with the account it was read from. */
 export interface Agent {
@@ -19,10 +19,10 @@ export interface Agent {
   waitingFor?: string;
   name?: string;
   cwd?: string;
-  [k: string]: unknown;
+  [field: string]: unknown;
 }
 
-const samePid = (a: Agent, pid: string) => String(a.pid) === pid;
+const samePid = ({ agent, pid }: { agent: Agent; pid: string }) => String(agent.pid) === pid;
 
 /**
  * Every account's sessions in one list, so a lookup by pid or cwd finds a session whichever
@@ -37,15 +37,25 @@ export class Registry {
    * reports.
    */
   constructor(agents: Agent[]) {
-    this.agents = agents.map((a) => (a.cwd ? { ...a, cwd: norm(a.cwd) } : a));
+    this.agents = agents.map((agent) =>
+      agent.cwd ? { ...agent, cwd: resolvedPath(agent.cwd) } : agent
+    );
   }
 
-  static load(exec: Exec, cfg: Config, accts: Accounts): Registry {
-    return new Registry(cfg.harness.agents(exec, accts));
+  static load({
+    exec,
+    config,
+    accounts,
+  }: {
+    exec: Exec;
+    config: Config;
+    accounts: Accounts;
+  }): Registry {
+    return new Registry(config.harness.agents({ exec, accounts }));
   }
 
   byPid(pid: string | undefined): Agent | undefined {
-    return pid ? this.agents.find((a) => samePid(a, pid)) : undefined;
+    return pid ? this.agents.find((agent) => samePid({ agent, pid })) : undefined;
   }
 
   /**
@@ -66,9 +76,9 @@ export class Registry {
   }
 
   /** The session id and start time (ms) of a live pid; empty and 0 when unregistered. */
-  sessionRec(pid: string | undefined): { sessionId: string; startedAt: number } {
-    const a = this.byPid(pid);
-    return { sessionId: a?.sessionId ?? "", startedAt: Number(a?.startedAt ?? 0) || 0 };
+  sessionRecord(pid: string | undefined): { sessionId: string; startedAt: number } {
+    const agent = this.byPid(pid);
+    return { sessionId: agent?.sessionId ?? "", startedAt: Number(agent?.startedAt ?? 0) || 0 };
   }
 
   /**
@@ -78,9 +88,11 @@ export class Registry {
    * desktop app's pane has no tmux session at all, and starting a second session in the same
    * directory is the thing a sweep must never do.
    */
-  inCwd(dir: string, exceptPid?: string): Agent[] {
-    const d = norm(dir);
-    return this.agents.filter((a) => a.cwd === d && (!exceptPid || !samePid(a, exceptPid)));
+  inCwd({ dir, exceptPid }: { dir: string; exceptPid?: string }): Agent[] {
+    const resolved = resolvedPath(dir);
+    return this.agents.filter(
+      (agent) => agent.cwd === resolved && (!exceptPid || !samePid({ agent, pid: exceptPid }))
+    );
   }
 }
 
@@ -103,29 +115,40 @@ export interface Occupant {
  * `except` names a session of ours that is allowed there — the one being reaped — so only another
  * occupant counts.
  */
-export function occupantAt(
-  exec: Exec,
-  reg: Registry,
-  dir: string,
-  harness: Harness,
-  table: Pane[],
-  except?: string
-): Occupant | undefined {
-  const found = reg
-    .inCwd(dir)
-    .map((a) => {
-      const pid = String(a.pid);
-      return { pid, name: a.name ?? "-", ours: ownSessionOf(exec, pid, OUR_PREFIXES, table) };
+export function occupantAt({
+  exec,
+  registry,
+  dir,
+  harness,
+  table,
+  except,
+}: {
+  exec: Exec;
+  registry: Registry;
+  dir: string;
+  harness: Harness;
+  table: Pane[];
+  except?: string;
+}): Occupant | undefined {
+  const found = registry
+    .inCwd({ dir })
+    .map((agent) => {
+      const pid = String(agent.pid);
+      return {
+        pid,
+        name: agent.name ?? "-",
+        ours: ownSessionOf({ exec, pid, prefixes: OUR_PREFIXES, table }),
+      };
     })
-    .filter((o) => except === undefined || o.ours !== except);
-  const hit = found.find((o) => !o.ours) ?? found[0];
+    .filter((occupant) => except === undefined || occupant.ours !== except);
+  const hit = found.find((occupant) => !occupant.ours) ?? found[0];
   if (hit) return hit;
-  const pane = agentPaneAt(exec, dir, harness, table, except);
+  const pane = agentPaneAt({ exec, dir, harness, table, except });
   if (!pane) return undefined;
   return {
-    pid: table.find((p) => p.session === pane)?.pid ?? "",
+    pid: table.find((candidate) => candidate.session === pane)?.pid ?? "",
     name: pane,
-    ours: isOurs(pane, OUR_PREFIXES) ? pane : undefined,
+    ours: isOurs({ session: pane, prefixes: OUR_PREFIXES }) ? pane : undefined,
   };
 }
 
@@ -137,7 +160,15 @@ export function occupantAt(
  * when the session was cleared and not prompted since: restarting it loses nothing but the
  * process. Display only — branch on `status()`.
  */
-export function statusDetail(status: string, agent: Agent | undefined, cleared: boolean): string {
+export function statusDetail({
+  status,
+  agent,
+  cleared,
+}: {
+  status: string;
+  agent: Agent | undefined;
+  cleared: boolean;
+}): string {
   const why = [agent?.waitingFor ?? "", cleared ? "cleared" : ""].filter(Boolean).join(",");
   return why ? `${status}(${why})` : status;
 }
@@ -146,8 +177,14 @@ export function statusDetail(status: string, agent: Agent | undefined, cleared: 
  * A version for display: `-` with nothing running, `?` when running but unreadable, and a
  * trailing `*` when it differs from the installed build — which only a restart moves onto.
  */
-export function versionCol(v: string | null, installed: string): string {
-  if (v === null) return "-";
-  if (v === "") return "?";
-  return installed === "-" || v === installed ? v : `${v}*`;
+export function versionColumn({
+  version,
+  installed,
+}: {
+  version: string | null;
+  installed: string;
+}): string {
+  if (version === null) return "-";
+  if (version === "") return "?";
+  return installed === "-" || version === installed ? version : `${version}*`;
 }

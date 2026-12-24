@@ -19,10 +19,10 @@
  *
  * Exits 0 if clean, 1 if any broken references found, 2 on argument error.
  *
- * Usage:  tsx bin/check-ai-links.ts [root...]    (default root: .ai)
+ * Usage:  tsx bin/checkAiLinks.ts [root...]    (default root: .ai)
  */
-import fs from "node:fs";
-import path from "node:path";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { dirname, join, normalize, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const LINK = /\[([^\]]+)\]\(([^)#]+?\.md)(?:#[^)]*)?\)/g;
@@ -46,10 +46,10 @@ export interface BrokenReference extends Reference {
  */
 export function codeSpanRanges(line: string): [number, number][] {
   const ranges: [number, number][] = [];
-  const re = /`[^`]*`/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(line)) !== null) {
-    ranges.push([m.index, m.index + m[0].length]);
+  const codeSpan = /`[^`]*`/g;
+  let match: RegExpExecArray | null;
+  while ((match = codeSpan.exec(line)) !== null) {
+    ranges.push([match.index, match.index + match[0].length]);
   }
   return ranges;
 }
@@ -76,10 +76,10 @@ export function findReferences(line: string): Reference[] {
 
   const spans = codeSpanRanges(line);
   LINK.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = LINK.exec(line)) !== null) {
-    if (spans.some(([s, e]) => m!.index >= s && m!.index < e)) continue;
-    const [, text, target] = m;
+  let match: RegExpExecArray | null;
+  while ((match = LINK.exec(line)) !== null) {
+    if (spans.some(([start, end]) => match!.index >= start && match!.index < end)) continue;
+    const [, text, target] = match;
     if (!text || !target || !isRelative(target)) continue;
     found.push({ kind: "link", text, target });
   }
@@ -91,41 +91,44 @@ function isRelative(target: string): boolean {
 }
 
 export function* walkMarkdown(root: string): Generator<string> {
-  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-    const p = path.join(root, entry.name);
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const entryPath = join(root, entry.name);
     if (entry.isDirectory()) {
       if (SKIP_DIRS.has(entry.name)) continue;
-      yield* walkMarkdown(p);
+      yield* walkMarkdown(entryPath);
     } else if (entry.isFile() && entry.name.endsWith(".md")) {
-      yield p;
+      yield entryPath;
     }
   }
 }
 
 export function scanFile(filePath: string): BrokenReference[] {
-  const dir = path.dirname(filePath);
-  const lines = fs.readFileSync(filePath, "utf8").split("\n");
+  const dir = dirname(filePath);
+  const lines = readFileSync(filePath, "utf8").split("\n");
   const broken: BrokenReference[] = [];
   let inFence = false;
-  for (const [i, line] of lines.entries()) {
+  for (const [index, line] of lines.entries()) {
     if (line.trim().startsWith("```")) {
       inFence = !inFence;
       continue;
     }
     if (inFence) continue;
     for (const ref of findReferences(line)) {
-      const resolved = path.normalize(path.join(dir, ref.target));
-      if (!fs.existsSync(resolved)) {
-        broken.push({ ...ref, file: filePath, line: i + 1, resolved });
+      const resolved = normalize(join(dir, ref.target));
+      if (!existsSync(resolved)) {
+        broken.push({ ...ref, file: filePath, line: index + 1, resolved });
       }
     }
   }
   return broken;
 }
 
-function format(b: BrokenReference): string {
-  const ref = b.kind === "import" ? `@${b.target}` : `[${b.text}](${b.target})`;
-  return `${b.file}:${b.line}  ${ref}  -> missing: ${b.resolved}`;
+function format(reference: BrokenReference): string {
+  const ref =
+    reference.kind === "import"
+      ? `@${reference.target}`
+      : `[${reference.text}](${reference.target})`;
+  return `${reference.file}:${reference.line}  ${ref}  -> missing: ${reference.resolved}`;
 }
 
 export function checkRoots(roots: string[]): BrokenReference[] {
@@ -133,11 +136,11 @@ export function checkRoots(roots: string[]): BrokenReference[] {
   const seen = new Set<string>();
   const broken: BrokenReference[] = [];
   for (const root of roots) {
-    for (const f of walkMarkdown(root)) {
-      const key = path.resolve(f);
+    for (const file of walkMarkdown(root)) {
+      const key = resolve(file);
       if (seen.has(key)) continue;
       seen.add(key);
-      broken.push(...scanFile(f));
+      broken.push(...scanFile(file));
     }
   }
   return broken;
@@ -147,16 +150,16 @@ function main(): void {
   const roots = process.argv.slice(2);
   if (roots.length === 0) roots.push(".ai");
   for (const root of roots) {
-    if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
+    if (!existsSync(root) || !statSync(root).isDirectory()) {
       console.error(`check-ai-links: root '${root}' is not a directory`);
       process.exit(2);
     }
   }
   const broken = checkRoots(roots);
-  for (const b of broken) {
-    console.error(format(b));
+  for (const reference of broken) {
+    console.error(format(reference));
   }
-  const where = roots.map((r) => `${r}/`).join(", ");
+  const where = roots.map((root) => `${root}/`).join(", ");
   if (broken.length) {
     console.error(`\n${broken.length} broken reference(s) under ${where}`);
     process.exit(1);

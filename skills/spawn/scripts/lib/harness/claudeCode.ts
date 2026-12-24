@@ -4,19 +4,31 @@
  * here was checked against a named Claude Code build, given where it matters; nothing outside the
  * harness folder names Claude.
  */
-import fs from "node:fs";
-import path from "node:path";
+import {
+  accessSync,
+  closeSync,
+  constants,
+  existsSync,
+  openSync,
+  readFileSync,
+  readSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { type AccountEnv, type Accounts, accountDir, accountEnv, applyEnv } from "../accounts.ts";
 import { type Exec, output } from "../exec.ts";
 import type { Agent, Registry } from "../registry.ts";
 import { capturePane, paneCommand } from "../tmux.ts";
-import { norm } from "../worktree-support.ts";
-import { writeFileAtomic } from "../write-file.ts";
-import type { Harness, PrepCtx, RemoteState, TurnState } from "./index.ts";
+import { resolvedPath } from "../worktreeSupport.ts";
+import { writeFileAtomic } from "../writeFile.ts";
+import type { Harness, PreparationContext, RemoteState, TurnState } from "./index.ts";
 
 /** The harness, with the binary and record folder the environment names. */
-export function claudeCode(env: NodeJS.ProcessEnv, home: string): Harness {
-  const bin = env.SESSIONS_CLAUDE || path.join(home, ".local", "bin", "claude");
+export function claudeCode({ env, home }: { env: NodeJS.ProcessEnv; home: string }): Harness {
+  const bin = env.SESSIONS_CLAUDE || join(home, ".local", "bin", "claude");
   // Claude's per-pid session records; empty means every account's `sessions/`.
   const records = env.SESSIONS_RECORDS || "";
   return {
@@ -33,23 +45,25 @@ export function claudeCode(env: NodeJS.ProcessEnv, home: string): Harness {
     notRunnable: () =>
       runnable(bin) ? undefined : `claude not executable at ${bin} — set SESSIONS_CLAUDE`,
     stablePath: marketplaceCopy,
-    lockReason: wtLockReason,
-    defaultAccountDir: () => env.CLAUDE_CONFIG_DIR || path.join(home, ".claude"),
-    accountEnv: (dir) => configDirEnv(dir, home),
-    agents: (exec, accts) => loadAgents(exec, env, home, bin, accts),
-    runsIn: (exec, pid) => runsClaude(exec, pid, bin),
-    launchArgv: (o) => launchArgv(bin, o),
+    lockReason: worktreeLockReason,
+    defaultAccountDir: () => env.CLAUDE_CONFIG_DIR || join(home, ".claude"),
+    accountEnv: (dir) => configDirEnv({ dir, home }),
+    agents: ({ exec, accounts }) => loadAgents({ exec, env, home, bin, accounts }),
+    runsIn: ({ exec, pid }) => runsClaude({ exec, pid, claudeBin: bin }),
+    launchArgv: (options) => launchArgv({ bin, ...options }),
     canContinue,
-    cleared: (accts, reg, pid) => sessionCleared(accts, reg.sessionRec(pid).sessionId),
+    cleared: ({ accounts, registry, pid }) =>
+      sessionCleared({ accounts, sessionId: registry.sessionRecord(pid).sessionId }),
     turnMark,
     turnSince,
-    remote: rcStatus,
+    remote: remoteControlState,
     sessionVersion,
-    installedVersion: (exec) => installedVersion(exec, bin),
-    recordedName: (accts, dir, prefix) => recordedName(recordDirs(records, accts), dir, prefix),
-    prepareWorktree(ctx, wt, account, sess) {
-      approveIncludes(ctx, wt, account);
-      warnUntrusted(ctx, wt, account, sess);
+    installedVersion: (exec) => installedVersion({ exec, claudeBin: bin }),
+    recordedName: ({ accounts, dir, prefix }) =>
+      recordedName({ dirs: recordDirs({ override: records, accounts }), repoDir: dir, prefix }),
+    prepareWorktree({ context, worktree, account, session }) {
+      approveIncludes({ context, worktree, account });
+      warnUntrusted({ context, dir: worktree, account, session });
     },
     warnUnattended: warnUntrusted,
   };
@@ -59,7 +73,7 @@ export function claudeCode(env: NodeJS.ProcessEnv, home: string): Harness {
 
 function runnable(bin: string): boolean {
   try {
-    fs.accessSync(bin, fs.constants.X_OK);
+    accessSync(bin, constants.X_OK);
     return true;
   } catch {
     return false;
@@ -71,9 +85,19 @@ function runnable(bin: string): boolean {
  * `pane_current_command`, which claude overwrites with its version string ("2.1.236") and which
  * would misreport every live session as dead.
  */
-export function runsClaude(exec: Exec, pid: string, claudeBin: string): boolean {
+export function runsClaude({
+  exec,
+  pid,
+  claudeBin,
+}: {
+  exec: Exec;
+  pid: string;
+  claudeBin: string;
+}): boolean {
   if (!pid) return false;
-  return (output(exec, "ps", ["-o", "args=", "-p", pid]) ?? "").includes(claudeBin);
+  return (output({ exec, command: "ps", args: ["-o", "args=", "-p", pid] }) ?? "").includes(
+    claudeBin
+  );
 }
 
 /**
@@ -86,10 +110,10 @@ export function runsClaude(exec: Exec, pid: string, claudeBin: string): boolean 
  * install and update 2026-12-21 on 2.1.354.
  */
 export function marketplaceCopy(launcher: string): string | undefined {
-  const m = /^(.*\/plugins)\/cache\/([^/]+)\/[^/]+\/[^/]+\/(.+)$/.exec(launcher);
-  if (!m) return undefined;
-  const copy = path.join(m[1]!, "marketplaces", m[2]!, m[3]!);
-  return fs.existsSync(copy) ? copy : undefined;
+  const match = /^(.*\/plugins)\/cache\/([^/]+)\/[^/]+\/[^/]+\/(.+)$/.exec(launcher);
+  if (!match) return undefined;
+  const copy = join(match[1]!, "marketplaces", match[2]!, match[3]!);
+  return existsSync(copy) ? copy : undefined;
 }
 
 // ── accounts ────────────────────────────────────────────────────────────────
@@ -103,8 +127,8 @@ export function marketplaceCopy(launcher: string): string | undefined {
  * Checked 2026-09-26: `claude auth status` reported the personal login with the variable unset and
  * `loggedIn: false` with it set.
  */
-function configDirEnv(dir: string, home: string): AccountEnv {
-  if (dir === path.join(home, ".claude")) return { unset: ["CLAUDE_CONFIG_DIR"], set: {} };
+function configDirEnv({ dir, home }: { dir: string; home: string }): AccountEnv {
+  if (dir === join(home, ".claude")) return { unset: ["CLAUDE_CONFIG_DIR"], set: {} };
   return { unset: [], set: { CLAUDE_CONFIG_DIR: dir } };
 }
 
@@ -115,18 +139,27 @@ function configDirEnv(dir: string, home: string): AccountEnv {
  * environment; with no map that is one call in the inherited environment. A failed or malformed
  * call is no sessions.
  */
-function loadAgents(
-  exec: Exec,
-  env: NodeJS.ProcessEnv,
-  home: string,
-  bin: string,
-  accts: Accounts
-): Agent[] {
+function loadAgents({
+  exec,
+  env,
+  home,
+  bin,
+  accounts,
+}: {
+  exec: Exec;
+  env: NodeJS.ProcessEnv;
+  home: string;
+  bin: string;
+  accounts: Accounts;
+}): Agent[] {
   const all: Agent[] = [];
-  const h = { accountEnv: (dir: string) => configDirEnv(dir, home) };
-  for (const a of accts.list) {
-    const out = output(exec, bin, ["agents", "--json"], {
-      env: applyEnv(env, accountEnv(accts, a.name, h)),
+  const harness = { accountEnv: (dir: string) => configDirEnv({ dir, home }) };
+  for (const account of accounts.list) {
+    const out = output({
+      exec,
+      command: bin,
+      args: ["agents", "--json"],
+      env: applyEnv({ base: env, change: accountEnv({ accounts, name: account.name, harness }) }),
     });
     let parsed: unknown;
     try {
@@ -135,8 +168,9 @@ function loadAgents(
       parsed = [];
     }
     if (!Array.isArray(parsed)) continue;
-    for (const e of parsed)
-      if (e && typeof e === "object") all.push({ ...(e as Agent), account: a.name });
+    for (const entry of parsed)
+      if (entry && typeof entry === "object")
+        all.push({ ...(entry as Agent), account: account.name });
   }
   return all;
 }
@@ -146,9 +180,15 @@ function loadAgents(
  * them rather than the launch account's, because the name belongs to the folder — a repo moved to
  * the other account keeps it.
  */
-export function recordDirs(override: string, accts: Accounts): string[] {
+export function recordDirs({
+  override,
+  accounts,
+}: {
+  override: string;
+  accounts: Accounts;
+}): string[] {
   if (override) return [override];
-  return accts.list.map((a) => path.join(a.dir, "sessions"));
+  return accounts.list.map((account) => join(account.dir, "sessions"));
 }
 
 /**
@@ -156,29 +196,37 @@ export function recordDirs(override: string, accts: Accounts): string[] {
  * to tmux sessions under `prefix`, so a Desktop pane or a worktree session that ran in the same
  * directory cannot donate its name. Newest wins. Claude deletes a record when its process exits.
  */
-export function recordedName(dirs: string[], repoDir: string, prefix: string): string {
+export function recordedName({
+  dirs,
+  repoDir,
+  prefix,
+}: {
+  dirs: string[];
+  repoDir: string;
+  prefix: string;
+}): string {
   let best: { at: number; name: string } | undefined;
-  const want = norm(repoDir);
-  for (const rd of dirs) {
+  const want = resolvedPath(repoDir);
+  for (const recordDir of dirs) {
     let names: string[];
     try {
-      names = fs.readdirSync(rd).sort();
+      names = readdirSync(recordDir).sort();
     } catch {
       continue;
     }
-    for (const n of names) {
-      if (!n.endsWith(".json")) continue;
-      let r: Record<string, unknown>;
+    for (const entryName of names) {
+      if (!entryName.endsWith(".json")) continue;
+      let record: Record<string, unknown>;
       try {
-        r = JSON.parse(fs.readFileSync(path.join(rd, n), "utf8"));
+        record = JSON.parse(readFileSync(join(recordDir, entryName), "utf8"));
       } catch {
         continue;
       }
-      if (!r || typeof r.cwd !== "string" || norm(r.cwd) !== want) continue;
-      if (!String(r.tmux ?? "").startsWith(`${prefix}-`)) continue;
-      const name = typeof r.name === "string" ? r.name : "";
+      if (!record || typeof record.cwd !== "string" || resolvedPath(record.cwd) !== want) continue;
+      if (!String(record.tmux ?? "").startsWith(`${prefix}-`)) continue;
+      const name = typeof record.name === "string" ? record.name : "";
       if (!name) continue;
-      const at = Number(r.updatedAt ?? r.startedAt ?? 0) || 0;
+      const at = Number(record.updatedAt ?? record.startedAt ?? 0) || 0;
       if (!best || at >= best.at) best = { at, name };
     }
   }
@@ -197,19 +245,28 @@ export function recordedName(dirs: string[], repoDir: string, prefix: string): s
  * claude flag (`--add-dir <directories...>`) otherwise takes the prompt as one more value: the
  * session comes up connected and idle, looking healthy, with no task.
  */
-function launchArgv(
-  bin: string,
-  o: { name: string; cont: boolean; extra: string[]; prompt?: string }
-): string[] {
+function launchArgv({
+  bin,
+  name,
+  continueConversation,
+  extra,
+  prompt,
+}: {
+  bin: string;
+  name: string;
+  continueConversation: boolean;
+  extra: string[];
+  prompt?: string;
+}): string[] {
   return [
     bin,
     "--remote-control",
-    o.name,
+    name,
     "--name",
-    o.name,
-    ...(o.cont ? ["--continue"] : []),
-    ...o.extra,
-    ...(o.prompt ? ["--", o.prompt] : []),
+    name,
+    ...(continueConversation ? ["--continue"] : []),
+    ...extra,
+    ...(prompt ? ["--", prompt] : []),
   ];
 }
 
@@ -245,27 +302,34 @@ const WORKTREE_ROOT = ".claude/worktrees";
  * sessions were found live in directories that no longer existed, with only their pushed branches
  * surviving.
  */
-export const wtLockReason = (sess: string) => `worktree-session: live tmux session ${sess}`;
+export const worktreeLockReason = (session: string) =>
+  `worktree-session: live tmux session ${session}`;
 
 // ── pre-launch ──────────────────────────────────────────────────────────────
 
 /** The `.claude.json` a launch on this account will read. */
-export function claudeJsonPath(ctx: PrepCtx, account: string): string | undefined {
-  const { cfg, accts } = ctx;
-  if (accts.implicit) return path.join(cfg.env.CLAUDE_CONFIG_DIR || cfg.home, ".claude.json");
-  const dir = accountDir(accts, account);
+export function claudeJsonPath({
+  context,
+  account,
+}: {
+  context: PreparationContext;
+  account: string;
+}): string | undefined {
+  const { config, accounts } = context;
+  if (accounts.implicit) return join(config.env.CLAUDE_CONFIG_DIR || config.home, ".claude.json");
+  const dir = accountDir({ accounts, name: account });
   if (dir === undefined) return undefined;
-  return dir === path.join(cfg.home, ".claude")
-    ? path.join(cfg.home, ".claude.json")
-    : path.join(dir, ".claude.json");
+  return dir === join(config.home, ".claude")
+    ? join(config.home, ".claude.json")
+    : join(dir, ".claude.json");
 }
 
 type ClaudeJson = { projects?: Record<string, Record<string, unknown> | undefined> };
 
 function readClaudeJson(file: string): ClaudeJson | undefined {
   try {
-    const j = JSON.parse(fs.readFileSync(file, "utf8"));
-    return j && typeof j === "object" ? j : undefined;
+    const parsed = JSON.parse(readFileSync(file, "utf8"));
+    return parsed && typeof parsed === "object" ? parsed : undefined;
   } catch {
     return undefined;
   }
@@ -283,22 +347,34 @@ function readClaudeJson(file: string): ClaudeJson | undefined {
  * the running Claude processes merge on write-back rather than clobber. A missing or unreadable
  * file is skipped, not fatal — the session still launches, just without the imports.
  */
-export function approveIncludes(ctx: PrepCtx, wt: string, account: string) {
-  const file = claudeJsonPath(ctx, account);
+export function approveIncludes({
+  context,
+  worktree,
+  account,
+}: {
+  context: PreparationContext;
+  worktree: string;
+  account: string;
+}) {
+  const file = claudeJsonPath({ context, account });
   if (!file) return;
-  const j = readClaudeJson(file);
-  if (!j) return;
-  if (j.projects?.[wt]?.hasClaudeMdExternalIncludesApproved === true) return;
-  j.projects = {
-    ...j.projects,
-    [wt]: {
-      ...j.projects?.[wt],
+  const parsed = readClaudeJson(file);
+  if (!parsed) return;
+  if (parsed.projects?.[worktree]?.hasClaudeMdExternalIncludesApproved === true) return;
+  parsed.projects = {
+    ...parsed.projects,
+    [worktree]: {
+      ...parsed.projects?.[worktree],
       hasClaudeMdExternalIncludesApproved: true,
       hasClaudeMdExternalIncludesWarningShown: true,
     },
   };
   try {
-    writeFileAtomic(file, `${JSON.stringify(j, null, 2)}\n`, fs.statSync(file).mode);
+    writeFileAtomic({
+      file,
+      content: `${JSON.stringify(parsed, null, 2)}\n`,
+      mode: statSync(file).mode,
+    });
   } catch {
     // Unwritable: the person approves the includes in the session instead.
   }
@@ -312,24 +388,32 @@ export function approveIncludes(ctx: PrepCtx, wt: string, account: string) {
  * reading its brief, unregistered and unreachable by Remote Control (2026-10-23: three days). Only
  * a warning: trusting a folder is the user's call, so this never writes the flag.
  */
-export function warnUntrusted(
-  ctx: PrepCtx,
-  wt: string,
-  account: string,
-  sess: string,
-  hint = "trusting the main checkout covers later worktrees"
-) {
-  const file = claudeJsonPath(ctx, account);
+export function warnUntrusted({
+  context,
+  dir,
+  account,
+  session,
+  hint = "trusting the main checkout covers later worktrees",
+}: {
+  context: PreparationContext;
+  dir: string;
+  account: string;
+  session: string;
+  hint?: string;
+}) {
+  const file = claudeJsonPath({ context, account });
   if (!file) return;
-  const j = readClaudeJson(file);
-  if (!j) return;
-  let dir = wt;
-  while (dir && dir !== "/" && dir !== ctx.cfg.home) {
-    if (j.projects?.[dir]?.hasTrustDialogAccepted === true) return;
-    dir = path.dirname(dir);
+  const parsed = readClaudeJson(file);
+  if (!parsed) return;
+  let ancestor = dir;
+  while (ancestor && ancestor !== "/" && ancestor !== context.config.home) {
+    if (parsed.projects?.[ancestor]?.hasTrustDialogAccepted === true) return;
+    ancestor = dirname(ancestor);
   }
-  ctx.io.err(`sessions: no trusted folder above ${wt} — ${sess} will wait at the trust prompt\n`);
-  ctx.io.err(`          answer it once with: tmux attach -t ${sess} (${hint})\n`);
+  context.io.err(
+    `sessions: no trusted folder above ${dir} — ${session} will wait at the trust prompt\n`
+  );
+  context.io.err(`          answer it once with: tmux attach -t ${session} (${hint})\n`);
 }
 
 // ── transcripts ─────────────────────────────────────────────────────────────
@@ -338,19 +422,25 @@ export function warnUntrusted(
  * The transcript a session is writing right now, or undefined. Every account's `projects/` is
  * searched: the id is a uuid, so it can only be in one.
  */
-export function transcriptOf(accts: Accounts, sessionId: string): string | undefined {
+export function transcriptOf({
+  accounts,
+  sessionId,
+}: {
+  accounts: Accounts;
+  sessionId: string;
+}): string | undefined {
   if (!sessionId) return undefined;
-  for (const { dir } of accts.list) {
-    const projects = path.join(dir, "projects");
+  for (const { dir } of accounts.list) {
+    const projects = join(dir, "projects");
     let entries: string[];
     try {
-      entries = fs.readdirSync(projects).sort();
+      entries = readdirSync(projects).sort();
     } catch {
       continue;
     }
-    for (const p of entries) {
-      const f = path.join(projects, p, `${sessionId}.jsonl`);
-      if (isFile(f)) return f;
+    for (const project of entries) {
+      const file = join(projects, project, `${sessionId}.jsonl`);
+      if (isFile(file)) return file;
     }
   }
   return undefined;
@@ -370,34 +460,34 @@ const SLUG_MAX = 200;
  * Nor does a transcript nothing was said in: a session launched and never prompted leaves one of a
  * few KB, and counting it would bring that blank session back on every `resume --all`.
  */
-export function hasConversation(accountDir: string, dir: string): boolean {
-  const projects = path.join(accountDir, "projects");
-  const cwds = new Set([dir]);
+export function hasConversation({ accountDir, dir }: { accountDir: string; dir: string }): boolean {
+  const projects = join(accountDir, "projects");
+  const spellings = new Set([dir]);
   try {
-    cwds.add(fs.realpathSync(dir));
+    spellings.add(realpathSync(dir));
   } catch {
     // A missing directory has no conversation either way; the launch reports that on its own.
   }
   let names: string[];
   try {
-    names = fs.readdirSync(projects);
+    names = readdirSync(projects);
   } catch {
     return false;
   }
-  for (const cwd of cwds) {
+  for (const cwd of spellings) {
     const slug = projectSlug(cwd);
     const hits =
       slug.length > SLUG_MAX
-        ? names.filter((n) => n.startsWith(slug.slice(0, SLUG_MAX)))
-        : names.filter((n) => n === slug);
-    for (const h of hits) {
+        ? names.filter((name) => name.startsWith(slug.slice(0, SLUG_MAX)))
+        : names.filter((name) => name === slug);
+    for (const hit of hits) {
       let files: string[];
       try {
-        files = fs.readdirSync(path.join(projects, h)).filter((f) => f.endsWith(".jsonl"));
+        files = readdirSync(join(projects, hit)).filter((name) => name.endsWith(".jsonl"));
       } catch {
         continue;
       }
-      for (const f of files) if (interactiveTranscript(path.join(projects, h, f))) return true;
+      for (const name of files) if (interactiveTranscript(join(projects, hit, name))) return true;
     }
   }
   return false;
@@ -408,37 +498,47 @@ export function hasConversation(accountDir: string, dir: string): boolean {
  * `account`. Every launch that would pass `--continue` goes through this: a checkout with no
  * conversation starts fresh instead of dying.
  */
-export function canContinue(accts: Accounts, account: string, dir: string, want: boolean) {
-  const home = accountDir(accts, account);
-  return want && home !== undefined && hasConversation(home, dir);
+export function canContinue({
+  accounts,
+  account,
+  dir,
+  want,
+}: {
+  accounts: Accounts;
+  account: string;
+  dir: string;
+  want: boolean;
+}) {
+  const home = accountDir({ accounts, name: account });
+  return want && home !== undefined && hasConversation({ accountDir: home, dir });
 }
 
 /**
  * A transcript whose first entrypoint is anything but `sdk-cli`, and that holds a prompt or a reply.
  * Both are nearly always in the head of the file, so the rest is read only when they are not.
  */
-function interactiveTranscript(f: string): boolean {
+function interactiveTranscript(file: string): boolean {
   let head: string;
   let whole: boolean;
   try {
-    const fd = fs.openSync(f, "r");
+    const fileDescriptor = openSync(file, "r");
     try {
-      const buf = Buffer.alloc(65536);
-      const n = fs.readSync(fd, buf, 0, buf.length, 0);
-      head = buf.toString("utf8", 0, n);
-      whole = n < buf.length;
+      const buffer = Buffer.alloc(65536);
+      const bytesRead = readSync(fileDescriptor, buffer, 0, buffer.length, 0);
+      head = buffer.toString("utf8", 0, bytesRead);
+      whole = bytesRead < buffer.length;
     } finally {
-      fs.closeSync(fd);
+      closeSync(fileDescriptor);
     }
   } catch {
     return false;
   }
-  const m = head.match(/"entrypoint":"([^"]*)"/);
-  if (m === null || m[1] === "sdk-cli") return false;
+  const match = head.match(/"entrypoint":"([^"]*)"/);
+  if (match === null || match[1] === "sdk-cli") return false;
   if (saidSomething(head)) return true;
   if (whole) return false;
   try {
-    return saidSomething(fs.readFileSync(f, "utf8"));
+    return saidSomething(readFileSync(file, "utf8"));
   } catch {
     return false;
   }
@@ -446,13 +546,14 @@ function interactiveTranscript(f: string): boolean {
 
 /** A reply counts too: a session driven only by a slash command holds no plain prompt. */
 function saidSomething(text: string): boolean {
-  for (const r of records(text)) if (r.type === "assistant" || isPrompt(r)) return true;
+  for (const record of records(text))
+    if (record.type === "assistant" || isPrompt(record)) return true;
   return false;
 }
 
-function isFile(f: string): boolean {
+function isFile(file: string): boolean {
   try {
-    return fs.statSync(f).isFile();
+    return statSync(file).isFile();
   } catch {
     return false;
   }
@@ -462,8 +563,8 @@ function* records(text: string): Generator<Record<string, unknown>> {
   for (const line of text.split("\n")) {
     if (!line) continue;
     try {
-      const r = JSON.parse(line);
-      if (r && typeof r === "object") yield r;
+      const record = JSON.parse(line);
+      if (record && typeof record === "object") yield record;
     } catch {
       // A line being written as we read, or not JSON at all — neither is a record.
     }
@@ -474,13 +575,14 @@ function* records(text: string): Generator<Record<string, unknown>> {
  * Whether a record is a real prompt: not a local command or its caveat and output, not a meta
  * record, not a tool result. A peer message is one, correctly: it starts a conversation.
  */
-function isPrompt(r: Record<string, unknown>): boolean {
-  if (r.type !== "user" || r.isMeta) return false;
-  const content = (r.message as { content?: unknown } | undefined)?.content;
+function isPrompt(record: Record<string, unknown>): boolean {
+  if (record.type !== "user" || record.isMeta) return false;
+  const content = (record.message as { content?: unknown } | undefined)?.content;
   if (typeof content === "string")
     return !/^\s*<(command-name|command-message|local-command)/.test(content);
   return (
-    Array.isArray(content) && content.some((c) => c && typeof c === "object" && c.type === "text")
+    Array.isArray(content) &&
+    content.some((block) => block && typeof block === "object" && block.type === "text")
   );
 }
 
@@ -491,12 +593,18 @@ function isPrompt(r: Record<string, unknown>): boolean {
  * record is the /clear itself. So "cleared and untouched" is a file carrying that command and no
  * real prompt.
  */
-export function sessionCleared(accts: Accounts, sessionId: string): boolean {
-  const f = transcriptOf(accts, sessionId);
-  if (!f) return false;
-  const text = fs.readFileSync(f, "utf8");
+export function sessionCleared({
+  accounts,
+  sessionId,
+}: {
+  accounts: Accounts;
+  sessionId: string;
+}): boolean {
+  const file = transcriptOf({ accounts, sessionId });
+  if (!file) return false;
+  const text = readFileSync(file, "utf8");
   if (!text.includes("<command-name>/clear</command-name>")) return false;
-  for (const r of records(text)) if (isPrompt(r)) return false;
+  for (const record of records(text)) if (isPrompt(record)) return false;
   return true;
 }
 
@@ -509,33 +617,46 @@ export function sessionCleared(accts: Accounts, sessionId: string): boolean {
  * (two of three real trials, 2026-12-23). Undefined when no call matches, as when a person typed the
  * command with `!`.
  */
-export function turnMark(
-  accts: Accounts,
-  sessionId: string,
-  matches: (command: string) => boolean
-): number | undefined {
-  const f = transcriptOf(accts, sessionId);
-  if (!f) return undefined;
-  const body = fs.readFileSync(f);
+export function turnMark({
+  accounts,
+  sessionId,
+  matches,
+}: {
+  accounts: Accounts;
+  sessionId: string;
+  matches: (command: string) => boolean;
+}): number | undefined {
+  const file = transcriptOf({ accounts, sessionId });
+  if (!file) return undefined;
+  const body = readFileSync(file);
   let mark: number | undefined;
   for (let at = 0; at < body.length;) {
-    const nl = body.indexOf(10, at);
-    const end = nl < 0 ? body.length : nl + 1;
+    const newlineAt = body.indexOf(10, at);
+    const end = newlineAt < 0 ? body.length : newlineAt + 1;
     const line = body.subarray(at, end).toString("utf8");
-    if (line.includes('"tool_use"')) for (const r of records(line)) if (ran(r, matches)) mark = end;
+    if (line.includes('"tool_use"'))
+      for (const record of records(line)) if (ran({ record, matches })) mark = end;
     at = end;
   }
   return mark;
 }
 
 /** Whether a record is the session's own tool call running a command that `matches`. */
-function ran(r: Record<string, unknown>, matches: (command: string) => boolean): boolean {
-  if (r.type !== "assistant" || r.isSidechain) return false;
-  const content = (r.message as { content?: unknown } | undefined)?.content;
+function ran({
+  record,
+  matches,
+}: {
+  record: Record<string, unknown>;
+  matches: (command: string) => boolean;
+}): boolean {
+  if (record.type !== "assistant" || record.isSidechain) return false;
+  const content = (record.message as { content?: unknown } | undefined)?.content;
   if (!Array.isArray(content)) return false;
   return content.some(
-    (c) =>
-      c?.type === "tool_use" && typeof c.input?.command === "string" && matches(c.input.command)
+    (block) =>
+      block?.type === "tool_use" &&
+      typeof block.input?.command === "string" &&
+      matches(block.input.command)
   );
 }
 
@@ -556,46 +677,54 @@ function ran(r: Record<string, unknown>, matches: (command: string) => boolean):
  * Every doubt reads as a new turn, because the caller is about to kill the session: a slash command
  * counts as one, and so does a transcript that has gone or shrunk.
  */
-export function turnSince(accts: Accounts, sessionId: string, mark: number): TurnState {
-  const f = transcriptOf(accts, sessionId);
-  if (!f) return "new-turn";
-  const body = fs.readFileSync(f);
+export function turnSince({
+  accounts,
+  sessionId,
+  mark,
+}: {
+  accounts: Accounts;
+  sessionId: string;
+  mark: number;
+}): TurnState {
+  const file = transcriptOf({ accounts, sessionId });
+  if (!file) return "new-turn";
+  const body = readFileSync(file);
   if (body.length < mark) return "new-turn";
   let ended = false;
-  for (const r of records(body.subarray(mark).toString("utf8"))) {
-    if (r.isSidechain) continue;
-    if (r.type === "queue-operation") return "new-turn";
+  for (const record of records(body.subarray(mark).toString("utf8"))) {
+    if (record.isSidechain) continue;
+    if (record.type === "queue-operation") return "new-turn";
     if (
-      r.type === "attachment" &&
-      (r.attachment as { type?: unknown } | undefined)?.type === "queued_command"
+      record.type === "attachment" &&
+      (record.attachment as { type?: unknown } | undefined)?.type === "queued_command"
     )
       return "new-turn";
-    if (r.type === "user" && startsTurn(r)) return "new-turn";
-    if (r.type === "user" || r.type === "assistant") ended = false;
-    if (r.type === "system" && r.subtype === "turn_duration") ended = true;
+    if (record.type === "user" && startsTurn(record)) return "new-turn";
+    if (record.type === "user" || record.type === "assistant") ended = false;
+    if (record.type === "system" && record.subtype === "turn_duration") ended = true;
   }
   return ended ? "ended" : "running";
 }
 
 /** A `user` record that is neither a tool's result nor a note Claude added to the turn itself. */
-function startsTurn(r: Record<string, unknown>): boolean {
-  if (r.isMeta && !r.promptSource) return false;
-  const content = (r.message as { content?: unknown } | undefined)?.content;
-  return !(Array.isArray(content) && content.some((c) => c?.type === "tool_result"));
+function startsTurn(record: Record<string, unknown>): boolean {
+  if (record.isMeta && !record.promptSource) return false;
+  const content = (record.message as { content?: unknown } | undefined)?.content;
+  return !(Array.isArray(content) && content.some((block) => block?.type === "tool_result"));
 }
 
 // ── Remote Control ──────────────────────────────────────────────────────────
 
-export type RcEvent = "archived" | "archived?" | "auth" | "failed" | "active" | "";
+export type RemoteControlEvent = "archived" | "archived?" | "auth" | "failed" | "active" | "";
 
-const RC_PREFILTER =
+const REMOTE_CONTROL_PREFILTER =
   /Remote Control disconnected|"subtype":"bridge_status"|"promptSource":"queued"|<command-name>\/(remote-control|login)<\/command-name>/;
 
 /** Seconds since the epoch of a transcript timestamp, or 0 when it is not one. */
-function tsSeconds(ts: unknown): number {
-  if (typeof ts !== "string") return 0;
-  const m = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?Z$/.exec(ts);
-  return m ? Math.floor(Date.parse(`${m[1]}Z`) / 1000) : 0;
+function timestampSeconds(timestamp: unknown): number {
+  if (typeof timestamp !== "string") return 0;
+  const match = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?Z$/.exec(timestamp);
+  return match ? Math.floor(Date.parse(`${match[1]}Z`) / 1000) : 0;
 }
 
 /**
@@ -626,12 +755,20 @@ function tsSeconds(ts: unknown): number {
  * The text match is a prefilter only — tool output quoting a banner matches it too — so a record
  * must be `system` with content STARTING with the banner, the connect line or the command.
  */
-export function rcTranscriptEvent(accts: Accounts, sessionId: string, startedMs: number): RcEvent {
-  const f = transcriptOf(accts, sessionId);
-  if (!f) return "";
-  const files = [f];
-  const text = fs.readFileSync(f, "utf8");
-  const bridgeLine = text.split("\n").find((l) => l.includes('"type":"bridge-session"'));
+export function transcriptEvent({
+  accounts,
+  sessionId,
+  startedMs,
+}: {
+  accounts: Accounts;
+  sessionId: string;
+  startedMs: number;
+}): RemoteControlEvent {
+  const transcript = transcriptOf({ accounts, sessionId });
+  if (!transcript) return "";
+  const files = [transcript];
+  const text = readFileSync(transcript, "utf8");
+  const bridgeLine = text.split("\n").find((line) => line.includes('"type":"bridge-session"'));
   let bridge: string;
   try {
     bridge = bridgeLine ? (JSON.parse(bridgeLine).bridgeSessionId ?? "") : "";
@@ -642,15 +779,15 @@ export function rcTranscriptEvent(accts: Accounts, sessionId: string, startedMs:
     // Whole seconds, as `find -newermt` compared them: strictly newer than the start second.
     const since = Math.floor(startedMs / 1000) * 1000;
     const needle = `"bridgeSessionId":"${bridge}"`;
-    const dir = path.dirname(f);
-    for (const name of fs.readdirSync(dir).sort()) {
+    const dir = dirname(transcript);
+    for (const name of readdirSync(dir).sort()) {
       if (!name.endsWith(".jsonl")) continue;
-      const g = path.join(dir, name);
-      if (g === f) continue;
+      const path = join(dir, name);
+      if (path === transcript) continue;
       try {
-        const st = fs.statSync(g);
-        if (!st.isFile() || st.mtimeMs <= since) continue;
-        if (fs.readFileSync(g, "utf8").includes(needle)) files.push(g);
+        const stats = statSync(path);
+        if (!stats.isFile() || stats.mtimeMs <= since) continue;
+        if (readFileSync(path, "utf8").includes(needle)) files.push(path);
       } catch {
         // Gone between the listing and the read.
       }
@@ -658,55 +795,58 @@ export function rcTranscriptEvent(accts: Accounts, sessionId: string, startedMs:
   }
 
   const start = Math.floor(startedMs / 1000);
-  const hits: { ts: string; ev: RcEvent | "cleared" }[] = [];
+  const hits: { timestamp: string; event: RemoteControlEvent | "cleared" }[] = [];
   let prompted = "";
   for (const file of files) {
-    const body = file === f ? text : fs.readFileSync(file, "utf8");
+    const body = file === transcript ? text : readFileSync(file, "utf8");
     for (const line of body.split("\n")) {
-      if (!RC_PREFILTER.test(line)) continue;
-      let r: Record<string, unknown>;
+      if (!REMOTE_CONTROL_PREFILTER.test(line)) continue;
+      let record: Record<string, unknown>;
       try {
-        r = JSON.parse(line);
+        record = JSON.parse(line);
       } catch {
         continue;
       }
-      if (tsSeconds(r.timestamp) < start) continue;
-      if (queuedByPerson(r) && String(r.timestamp) > prompted) prompted = String(r.timestamp);
-      if (r.type !== "system" || typeof r.content !== "string") continue;
-      const content = r.content;
-      let ev: RcEvent | "cleared" | undefined;
-      if (r.subtype === "bridge_status") {
-        if (content.startsWith("/remote-control is active")) ev = "active";
+      if (timestampSeconds(record.timestamp) < start) continue;
+      if (queuedByPerson(record) && String(record.timestamp) > prompted)
+        prompted = String(record.timestamp);
+      if (record.type !== "system" || typeof record.content !== "string") continue;
+      const content = record.content;
+      let event: RemoteControlEvent | "cleared" | undefined;
+      if (record.subtype === "bridge_status") {
+        if (content.startsWith("/remote-control is active")) event = "active";
       } else if (content.startsWith("Remote Control disconnected")) {
-        ev = content.includes("code 4090")
+        event = content.includes("code 4090")
           ? "archived"
           : content.includes("OAuth")
             ? "auth"
             : "failed";
       } else if (content.startsWith("<command-name>/")) {
-        ev = "cleared";
+        event = "cleared";
       }
-      if (ev) hits.push({ ts: String(r.timestamp ?? ""), ev });
+      if (event) hits.push({ timestamp: String(record.timestamp ?? ""), event });
     }
   }
-  hits.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+  hits.sort((first, second) =>
+    first.timestamp < second.timestamp ? -1 : first.timestamp > second.timestamp ? 1 : 0
+  );
   const last = hits.at(-1);
-  if (!last || last.ev === "cleared") return "";
-  return last.ev === "archived" && prompted > last.ts ? "archived?" : last.ev;
+  if (!last || last.event === "cleared") return "";
+  return last.event === "archived" && prompted > last.timestamp ? "archived?" : last.event;
 }
 
 /** A prompt a person sent that came through the queue, as one from Remote Control does. */
-function queuedByPerson(r: Record<string, unknown>): boolean {
-  const origin = r.origin as { kind?: unknown } | undefined;
-  return r.type === "user" && r.promptSource === "queued" && origin?.kind === "human";
+function queuedByPerson(record: Record<string, unknown>): boolean {
+  const origin = record.origin as { kind?: unknown } | undefined;
+  return record.type === "user" && record.promptSource === "queued" && origin?.kind === "human";
 }
 
 /** The `/rc` pill, if it is on screen: anchored to end of line, where the pill sits. */
-export function rcPill(pane: string): string {
+export function remoteControlPill(pane: string): string {
   let pill = "";
   for (const line of pane.split("\n")) {
-    const m = /^.*(\/rc(?: [a-z]+)?)(?:…)?\s*$/.exec(line);
-    if (m) pill = m[1]!;
+    const match = /^.*(\/rc(?: [a-z]+)?)(?:…)?\s*$/.exec(line);
+    if (match) pill = match[1]!;
   }
   return pill;
 }
@@ -724,18 +864,25 @@ export function rcPill(pane: string): string {
  * TLS connections became 15, against a 3-17 spread across healthy sessions. The RC transport
  * shares its host with the ordinary API pool, so there is nothing to threshold on.
  */
-export function rcStatus(
-  exec: Exec,
-  accts: Accounts,
-  reg: Registry,
-  pid: string | undefined,
-  tmuxSession?: string
-): RemoteState {
+export function remoteControlState({
+  exec,
+  accounts,
+  registry,
+  pid,
+  tmuxSession,
+}: {
+  exec: Exec;
+  accounts: Accounts;
+  registry: Registry;
+  pid: string | undefined;
+  tmuxSession?: string;
+}): RemoteState {
   if (!pid) return "-";
-  const { sessionId, startedAt } = reg.sessionRec(pid);
-  const ev = sessionId ? rcTranscriptEvent(accts, sessionId, startedAt) : "";
-  if (ev === "archived" || ev === "archived?" || ev === "auth" || ev === "failed") return ev;
-  const pill = tmuxSession ? rcPill(capturePane(exec, tmuxSession)) : "";
+  const { sessionId, startedAt } = registry.sessionRecord(pid);
+  const event = sessionId ? transcriptEvent({ accounts, sessionId, startedMs: startedAt }) : "";
+  if (event === "archived" || event === "archived?" || event === "auth" || event === "failed")
+    return event;
+  const pill = tmuxSession ? remoteControlPill(capturePane({ exec, target: tmuxSession })) : "";
   switch (pill) {
     case "/rc failed":
       return "failed";
@@ -747,7 +894,7 @@ export function rcStatus(
     case "/rc active":
       return "active";
     default:
-      return ev === "active" ? "active" : "?";
+      return event === "active" ? "active" : "?";
   }
 }
 
@@ -762,28 +909,34 @@ const VERSION = /^[0-9]+(\.[0-9]+)+$/;
  * Desktop pane has no tmux, so fall back to the `version` its transcript records carry — the last
  * one is written by the running process.
  */
-export function sessionVersion(
-  exec: Exec,
-  accts: Accounts,
-  reg: Registry,
-  pid: string | undefined,
-  tmuxSession?: string
-): string | null {
+export function sessionVersion({
+  exec,
+  accounts,
+  registry,
+  pid,
+  tmuxSession,
+}: {
+  exec: Exec;
+  accounts: Accounts;
+  registry: Registry;
+  pid: string | undefined;
+  tmuxSession?: string;
+}): string | null {
   if (!pid) return null;
-  const v = tmuxSession ? paneCommand(exec, tmuxSession) : "";
-  if (VERSION.test(v)) return v;
-  const f = transcriptOf(accts, reg.sessionRec(pid).sessionId);
-  if (!f) return "";
-  const size = fs.statSync(f).size;
-  const fd = fs.openSync(f, "r");
+  const version = tmuxSession ? paneCommand({ exec, target: tmuxSession }) : "";
+  if (VERSION.test(version)) return version;
+  const file = transcriptOf({ accounts, sessionId: registry.sessionRecord(pid).sessionId });
+  if (!file) return "";
+  const size = statSync(file).size;
+  const fileDescriptor = openSync(file, "r");
   try {
-    const len = Math.min(size, 65536);
-    const buf = Buffer.alloc(len);
-    fs.readSync(fd, buf, 0, len, size - len);
-    const all = [...buf.toString("utf8").matchAll(/"version":"([^"]*)"/g)];
+    const length = Math.min(size, 65536);
+    const buffer = Buffer.alloc(length);
+    readSync(fileDescriptor, buffer, 0, length, size - length);
+    const all = [...buffer.toString("utf8").matchAll(/"version":"([^"]*)"/g)];
     return all.at(-1)?.[1] ?? "";
   } finally {
-    fs.closeSync(fd);
+    closeSync(fileDescriptor);
   }
 }
 
@@ -792,14 +945,15 @@ export function sessionVersion(
  * versions/<ver>, so readlink answers without spawning claude; `--version` covers a binary that
  * is not laid out that way.
  */
-export function installedVersion(exec: Exec, claudeBin: string): string {
-  let v: string;
+export function installedVersion({ exec, claudeBin }: { exec: Exec; claudeBin: string }): string {
+  let version: string;
   try {
-    v = path.basename(fs.readlinkSync(claudeBin));
+    version = basename(readlinkSync(claudeBin));
   } catch {
-    v = "";
+    version = "";
   }
-  if (VERSION.test(v)) return v;
-  v = (output(exec, claudeBin, ["--version"]) ?? "").trim().split(/\s+/)[0] ?? "";
-  return v || "-";
+  if (VERSION.test(version)) return version;
+  version =
+    (output({ exec, command: claudeBin, args: ["--version"] }) ?? "").trim().split(/\s+/)[0] ?? "";
+  return version || "-";
 }
