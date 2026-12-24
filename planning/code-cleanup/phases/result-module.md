@@ -6,9 +6,9 @@
 
 - [ ] `result.ts`: `ok`, `err`, `Ok`, `Err`, `Result`, `fromThrowable`, `safeTry`, and the synchronous methods the code uses.
   Start from `map`, `mapErr`, `andThen`, `orElse`, `match`, `isOk`, `isErr`, `unwrapOr` and `Result.combine`.
-- [ ] A short header comment, with the detail in `.ai/stack.md` for us and each skill's `MAINTAINING.md` for others: this is neverthrow's interface, which version, what is left out, and the rule in decision 0002.
+- [ ] A one-line header comment, with the detail in `.ai/stack.md` for us and each skill's `MAINTAINING.md` for others: this is neverthrow's interface, which version, what is left out, and the rule in decision 0002.
   It carries neverthrow's MIT notice if any of its source or types are copied.
-- [ ] neverthrow as a dev dependency, used only by the tests:
+- [ ] neverthrow as a dev dependency, used by `bin/` directly and by the tests:
   - one behaviour suite run against both modules;
   - a type test that our signatures match its own.
 - [ ] One copy each in `branch-review`, `planning` and `spawn`, with a test that they are identical.
@@ -19,6 +19,7 @@
 ## When to use which
 
 - **Return a `Result`** for a refusal the person can act on, or an outcome the caller branches on.
+- **Never write a union by hand where a `Result` belongs**, such as `{ ok: true } | { ok: false; reason }`, in new code as much as in converted code.
 - **Throw** for what nobody handles, such as a missing binary or an unreadable disk; [the review calibration](../../../.ai/review-calibration.md) already says to let those throw.
 - **Errors are typed objects** with a `reason` code, not strings, so no caller parses a message to learn what happened.
 - **Chain with `andThen`** when each step needs only the last one's value; use `safeTry` when a step needs several earlier ones, instead of nesting.
