@@ -79,3 +79,9 @@ No open questions remain.
 - [0007 — No comments by default](decisions/0007-no-comments-by-default.md) — read before writing a comment, or keeping one.
 - [0008 — One type parameter may be `T`; several get descriptive names](decisions/0008-generic-type-names.md) — read when naming a type parameter, `Result`'s included.
 - [0009 — Named imports everywhere](decisions/0009-named-imports-everywhere.md) — read when writing or converting an import.
+
+## Local Branch Reviews
+
+- **Phases 1 and 2 review** — branch `code-cleanup`
+  - Ran against base `553310a` at 2026-12-24 09:43 (head was `b0f2f9d`), findings in `code-cleanup-phases-1-2-code-review.md`.
+  - 0 High · 0 Medium · 4 Low — one test assertion that cannot fail, one gap between a convention and its lint, and names the renaming left wrong or stale.
