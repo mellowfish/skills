@@ -85,3 +85,9 @@ No open questions remain.
 - **Phases 1 and 2 review** — branch `code-cleanup`
   - Ran against base `553310a` at 2026-12-24 09:43 (head was `b0f2f9d`), findings in `code-cleanup-phases-1-2-code-review.md`.
   - 0 High · 0 Medium · 4 Low — one test assertion that cannot fail, one gap between a convention and its lint, and names the renaming left wrong or stale.
+  - Resolved at 2026-12-24 13:42.
+  - Resolution notes:
+    - The tmux-failure rollback test now checks the branch the start really creates (finding 1).
+    - The lint refuses every namespace import and a built-in's default import however it is spelled; the convention says what it cannot see (finding 2).
+    - Renamed the names that said the wrong thing, after a search of every name the branch changed, which found one more in the fake git (finding 3).
+    - Updated a comment and test labels that used names from before the renaming (finding 4).

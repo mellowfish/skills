@@ -30,6 +30,7 @@ ESLint enforces the rules marked *(lint)*.
 - **A type predicate that needs several parameters** becomes a function returning the narrowed value or `null`, since `value is Type` can narrow only a positional parameter.
 - **Named exports and imports only** *(lint)*, Node's built-ins included: `import { join } from "node:path"`.
   The exceptions are a tool's config file that must export a default, and a package that offers nothing but one.
+  The lint cannot tell what a package offers, so check before importing its default.
 - **Import another folder's code through its `index.ts`** when it has one: what the index leaves out is internal on purpose.
   A test of one of those internals imports its file directly.
 - **Classes put public methods first**, then the private ones they rely on.

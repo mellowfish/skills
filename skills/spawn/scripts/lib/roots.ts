@@ -236,8 +236,8 @@ export const allFolders = (config: Config) =>
   readRoots(config).flatMap((root) => foldersUnder({ config, root }));
 
 /**
- * The root a folder sits under, within that root's depth, as `{root, rel}`; the deepest root wins
- * when roots nest.
+ * The root a folder sits under, within that root's depth, as `{root, relativePath}`; the deepest
+ * root wins when roots nest.
  */
 export function rootOf({
   config,

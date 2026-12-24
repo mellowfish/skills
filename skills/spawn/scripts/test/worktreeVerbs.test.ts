@@ -216,21 +216,21 @@ describe("resume", () => {
   });
 
   it("--kind narrows --all to one kind", async () => {
-    const twoAccounts = () => {
+    const machineWithBothKinds = () => {
       const machine = makeMachine({ roster: "alpha\tAlpha\n" });
       machine.repo({ name: "alpha" });
       machine.repo({ name: "api" });
       machine.worktree({ repoName: "api", label: "one" });
       return machine;
     };
-    const machine = twoAccounts();
+    const machine = machineWithBothKinds();
     await machine.sessions({ argv: ["resume", "--all", "--kind", "worktree"] });
     expect(machine.launches().map((call) => call.args[3])).toEqual(["wts-one"]);
-    const personalMachine = twoAccounts();
-    await personalMachine.sessions({ argv: ["resume", "--all", "--kind", "primary"] });
-    expect(personalMachine.launches().map((call) => call.args[3])).toEqual(["ps-alpha"]);
-    expect(await personalMachine.sessions({ argv: ["resume", "--all", "--kind", "nope"] })).toBe(1);
-    expect(personalMachine.io.stderr).toMatch(/--kind takes primary or worktree, not 'nope'/);
+    const primaryMachine = machineWithBothKinds();
+    await primaryMachine.sessions({ argv: ["resume", "--all", "--kind", "primary"] });
+    expect(primaryMachine.launches().map((call) => call.args[3])).toEqual(["ps-alpha"]);
+    expect(await primaryMachine.sessions({ argv: ["resume", "--all", "--kind", "nope"] })).toBe(1);
+    expect(primaryMachine.io.stderr).toMatch(/--kind takes primary or worktree, not 'nope'/);
   });
 
   it("does not mistake a worktree for a repo when sweeping, nor list the main checkout as linked", async () => {

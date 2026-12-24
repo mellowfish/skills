@@ -533,9 +533,7 @@ describe("list", () => {
     machine.live({ repo: "alpha" });
     await machine.sessions(["list", "--json", "--available"]);
     const rows = JSON.parse(machine.io.stdout);
-    expect(
-      rows.map((repo: { folder: string; state: string }) => [repo.folder, repo.state])
-    ).toEqual([
+    expect(rows.map((row: { folder: string; state: string }) => [row.folder, row.state])).toEqual([
       ["alpha", "up"],
       ["beta", "down"],
       ["gamma", "down"],
@@ -554,7 +552,7 @@ describe("list", () => {
     machine.live({ repo: "alpha" });
     await machine.sessions(["list", "--json", "--available"]);
     const rows = JSON.parse(machine.io.stdout) as { folder: string; state: string }[];
-    expect(rows.filter((repo) => repo.folder.endsWith("alpha"))).toEqual([
+    expect(rows.filter((row) => row.folder.endsWith("alpha"))).toEqual([
       expect.objectContaining({ folder: "code:alpha", state: "up" }),
       expect.objectContaining({ folder: "wikis:alpha", state: "down" }),
     ]);

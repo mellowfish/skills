@@ -35,8 +35,11 @@ Take the settled ones first, [1](#1-the-tmux-failure-rollback-test-checks-a-bran
 - **Severity:** Low
 - **Effort:** Extra-small
 - **Decision:** None needed — assert on `"x"` instead of `"claude/x"`
-- **Status:** Open
+- **Status:** Fixed
 - **Where:** [worktreeStart.test.ts](../../../skills/spawn/scripts/test/worktreeStart.test.ts) — "rolls back the worktree and branch when tmux will not start the session" (line 421)
+
+**Resolution:** The test now asserts that `x` is gone, in [worktreeStart.test.ts](../../../skills/spawn/scripts/test/worktreeStart.test.ts).
+With the launch step's `rollbackStart` temporarily handed an empty branch, the corrected assertion failed.
 
 The test runs `start --dir api --label x` with no `sessions.branchPrefix`, so `startWorktree` creates branch `x`.
 The assertion that `claude/x` is absent therefore passes whether or not the rollback deleted anything.
@@ -56,8 +59,12 @@ The weak assertion predates this branch; it is a one-word fix worth having befor
 - **Severity:** Low
 - **Effort:** Small
 - **Decision:** widen the selector to every namespace import and to built-ins without `node:`, or have the convention say which imports the lint does not see
-- **Status:** Open
+- **Status:** Fixed
 - **Where:** [eslint.config.js](../../../eslint.config.js) — `UNNAMED_IMPORT` (lines 55-57); [conventions.md](../../../.ai/conventions.md) — "Named exports and imports only *(lint)*" (line 31); [eslintConfig.test.ts](../../../bin/lint/eslintConfig.test.ts) — the "imports" cases (from line 85); [onePositionalParameter.test.ts](../../../bin/lint/onePositionalParameter.test.ts) — `import parser` (line 1), and [eslint.config.js](../../../eslint.config.js) — `import tsparser` (line 3), the existing imports the convention refuses and the lint passes
+
+**Resolution:** The lint in [eslint.config.js](../../../eslint.config.js) now refuses every namespace import, and a default import from a built-in with or without `node:`, with a test case for each.
+[conventions.md](../../../.ai/conventions.md) says the lint cannot tell what a package offers, so that part is left to the writer.
+Both parser imports are now by name.
 
 The selector matches only sources starting with `node:` or `.`.
 A new script written with `import path from "path"` or `import * as ts from "typescript"`, both common forms, passes the lint, while the convention marks the whole rule as lint-enforced and neither form is one of its exceptions.
@@ -77,7 +84,7 @@ Either way, both parser imports can become `import { meta, parseForESLint } from
 - **Severity:** Low
 - **Effort:** Small
 - **Decision:** rename the sites listed, or first look through the rest of the branch's expanded names for more; the reviewers' searches covered only certain shapes
-- **Status:** Open
+- **Status:** Fixed
 - **Where:**
   - [watch.ts](../../../skills/spawn/scripts/lib/watch.ts) — `relaunched` in `keepWatching` (line 187) and `reportWatch` (lines 262-263)
   - [reap.ts](../../../skills/spawn/scripts/lib/reap.ts) — `text` in `worktreeSessionAt` (lines 555-556)
@@ -85,6 +92,10 @@ Either way, both parser imports can become `import { meta, parseForESLint } from
   - [worktreeStart.test.ts](../../../skills/spawn/scripts/test/worktreeStart.test.ts) — `unmapped` (lines 291-298 and 307-314)
   - [worktreeVerbs.test.ts](../../../skills/spawn/scripts/test/worktreeVerbs.test.ts) — `twoAccounts`, `personalMachine` (lines 219-233)
   - [primary.test.ts](../../../skills/spawn/scripts/test/primary.test.ts) — `repo` for a list row (lines 537 and 557)
+
+**Resolution:** The listed sites are renamed, mostly as suggested, and the rest of the names the branch changed were searched too rather than left to later phases.
+The search compared every declared name before and after the branch and read what each one holds.
+It found one more: `other` for a command-line argument in the fake git of [machine.ts](../../../skills/spawn/scripts/test/machine.ts), three times, now `arg`.
 
 These were expanded from a letter or two into the wrong word, on a branch whose goal is names that read as what they are.
 Nothing misbehaves.
@@ -108,8 +119,10 @@ Suggested names: `unconnected`, `session`, `worktreeOptions`, `prefixed` and `la
 - **Severity:** Low
 - **Effort:** Extra-small
 - **Decision:** None needed — change `{root, rel}` to `{root, relativePath}`, the two `describe` titles to `transcriptEvent` and `remoteControlState`, and `recs` to `records`
-- **Status:** Open
+- **Status:** Fixed
 - **Where:** [roots.ts](../../../skills/spawn/scripts/lib/roots.ts) — `rootOf` doc comment (line 239); [claudeCode.test.ts](../../../skills/spawn/scripts/test/claudeCode.test.ts) — `describe("rcTranscriptEvent")` (line 191), `describe("rcStatus")` (line 431), comment on `after` (line 571)
+
+**Resolution:** The `rootOf` comment, both `describe` titles and the comment on `after` use the current names.
 
 The renames went through identifiers only, so comments and string labels naming them were left behind.
 `rootOf` returns `{ root, relativePath }` while its comment says `{root, rel}`.

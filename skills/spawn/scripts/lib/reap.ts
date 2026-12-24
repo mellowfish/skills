@@ -552,8 +552,8 @@ function worktreeSessionAt({
   context: Context;
   dir: string;
 }): string | undefined {
-  return listSessions({ exec: context.exec, prefix: WORKTREE_PREFIX }).find((text) => {
-    const at = sessionPath({ exec: context.exec, target: text });
+  return listSessions({ exec: context.exec, prefix: WORKTREE_PREFIX }).find((session) => {
+    const at = sessionPath({ exec: context.exec, target: session });
     return at !== undefined && at !== "" && resolvedPath(at) === resolvedPath(dir);
   });
 }
