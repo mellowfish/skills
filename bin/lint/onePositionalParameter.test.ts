@@ -1,4 +1,4 @@
-import parser from "@typescript-eslint/parser";
+import { meta, parseForESLint } from "@typescript-eslint/parser";
 import { RuleTester } from "eslint";
 import type { Rule } from "eslint";
 import { describe, it } from "vitest";
@@ -7,7 +7,7 @@ import { onePositionalParameter } from "./onePositionalParameter";
 RuleTester.describe = describe;
 RuleTester.it = it;
 
-const tester = new RuleTester({ languageOptions: { parser } });
+const tester = new RuleTester({ languageOptions: { parser: { meta, parseForESLint } } });
 const errors = [{ messageId: "tooMany" }];
 
 tester.run("one-positional-parameter", onePositionalParameter as unknown as Rule.RuleModule, {

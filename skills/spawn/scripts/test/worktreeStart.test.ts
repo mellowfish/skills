@@ -288,14 +288,14 @@ describe("worktree start", () => {
       machine.prs.set("7", pr);
       await machine.sessions({ argv: ["start", "--dir", "acme-users-service", "--pr", "7"] });
       expect(machine.launches()[0]!.args[3]).toBe("wts-PROJ-628-web-app-acme-users-service-review");
-      const unmapped = makeMachine();
-      unmapped.repo({
+      const prefixed = makeMachine();
+      prefixed.repo({
         name: "acme-users-service",
         config: { "sessions.stripPrefix": "initech-\nacme-" },
       });
-      unmapped.prs.set("7", pr);
-      await unmapped.sessions({ argv: ["start", "--dir", "acme-users-service", "--pr", "7"] });
-      expect(unmapped.launches()[0]!.args[3]).toBe("wts-PROJ-628-web-app-users-service-review");
+      prefixed.prs.set("7", pr);
+      await prefixed.sessions({ argv: ["start", "--dir", "acme-users-service", "--pr", "7"] });
+      expect(prefixed.launches()[0]!.args[3]).toBe("wts-PROJ-628-web-app-users-service-review");
     });
 
     it("honours sessions.shortName, and an explicit label wins over the review label", async () => {
@@ -304,14 +304,14 @@ describe("worktree start", () => {
       machine.prs.set("499", pr);
       await machine.sessions({ argv: ["start", "--dir", "service", "--pr", "499"] });
       expect(machine.launches()[0]!.args[3]).toBe("wts-PROJ-628-web-app-svc-review");
-      const unmapped = makeMachine();
-      unmapped.repo({ name: "service" });
-      unmapped.prs.set("499", pr);
-      await unmapped.sessions({
+      const labelled = makeMachine();
+      labelled.repo({ name: "service" });
+      labelled.prs.set("499", pr);
+      await labelled.sessions({
         argv: ["start", "--dir", "service", "--pr", "499", "--label", "mine"],
       });
-      expect(unmapped.launches()[0]!.args[3]).toBe("wts-mine");
-      expect(unmapped.git("worktree", "add")[0]!.args).toContain("PROJ-628-web-app-review");
+      expect(labelled.launches()[0]!.args[3]).toBe("wts-mine");
+      expect(labelled.git("worktree", "add")[0]!.args).toContain("PROJ-628-web-app-review");
     });
 
     it("refuses a non-number, --branch/--base, a closed PR, an unreadable PR and an existing review branch", async () => {
@@ -418,7 +418,7 @@ describe("worktree start", () => {
     expect(verbs.indexOf("remove")).toBeGreaterThan(verbs.indexOf("unlock"));
     expect(machine.git("worktree", "remove")[0]!.args).toContain("--force");
     expect(machine.repos.get(repo)!.worktrees).toEqual([]);
-    expect(machine.repos.get(repo)!.branches.has("claude/x")).toBe(false);
+    expect(machine.repos.get(repo)!.branches.has("x")).toBe(false);
     expect(existsSync(join(repo, ".claude", "worktrees", "x"))).toBe(false);
   });
 

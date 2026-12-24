@@ -9,15 +9,20 @@ const LOCK = "worktree-session: live tmux session wts-x";
 
 /** A repo `api` with one locked worktree `x` on `claude/x`, and a live registered session in it. */
 function setup({
-  write = {},
+  worktreeOptions = {},
   config = {},
-}: { write?: WorktreeOptions; config?: Record<string, string> } = {}) {
+}: { worktreeOptions?: WorktreeOptions; config?: Record<string, string> } = {}) {
   const machine = makeMachine();
   const repo = machine.repo({ name: "api", config });
-  const worktree = machine.worktree({ repoName: "api", label: "x", locked: LOCK, ...write });
+  const worktree = machine.worktree({
+    repoName: "api",
+    label: "x",
+    locked: LOCK,
+    ...worktreeOptions,
+  });
   machine.live({ name: "wts-x", dir: worktree });
   const repoState = machine.repos.get(repo)!;
-  return { machine, repo, worktree, repoState, branch: write.branch ?? "claude/x" };
+  return { machine, repo, worktree, repoState, branch: worktreeOptions.branch ?? "claude/x" };
 }
 
 const ghCalls = (machine: Machine) =>
@@ -49,7 +54,7 @@ describe("reap", () => {
   });
 
   it("keeps a worktree holding work, locks it again, and leaves its branch alone", async () => {
-    const { machine, worktree, repoState, branch } = setup({ write: { dirty: true } });
+    const { machine, worktree, repoState, branch } = setup({ worktreeOptions: { dirty: true } });
     repoState.merged.add(branch);
     expect(await machine.sessions({ argv: ["reap", "--label", "x"] })).toBe(0);
     expect(machine.kills()).toHaveLength(1);
@@ -66,7 +71,7 @@ describe("reap", () => {
   });
 
   it("keeps a detached worktree whose commit no ref holds, naming the command that saves it", async () => {
-    const { machine, worktree, repoState } = setup({ write: { branch: null } });
+    const { machine, worktree, repoState } = setup({ worktreeOptions: { branch: null } });
     const sha = repoState.worktrees[0]!.head.slice(0, 7);
     const why = `(detached at ${sha}, on no branch — \`git -C ${worktree} branch <name> ${sha}\` first`;
     expect(await machine.sessions({ argv: ["reap", "--label", "x", "-n"] })).toBe(0);
@@ -88,7 +93,7 @@ describe("reap", () => {
   });
 
   it("keeps the brief, and the worktree, beside other work", async () => {
-    const { machine, worktree, repoState } = setup({ write: { dirty: true } });
+    const { machine, worktree, repoState } = setup({ worktreeOptions: { dirty: true } });
     const brief = write({
       file: join(worktree, ".claude", "session-brief.md"),
       body: "the task\n",
@@ -114,7 +119,9 @@ describe("reap", () => {
   });
 
   it("never passes --force to git, even with --force", async () => {
-    const { machine, repoState, branch } = setup({ write: { dirty: true, branch: "claude/x" } });
+    const { machine, repoState, branch } = setup({
+      worktreeOptions: { dirty: true, branch: "claude/x" },
+    });
     repoState.merged.add(branch);
     machine.agents[0]!.status = "busy";
     expect(await machine.sessions({ argv: ["reap", "--label", "x", "--force"] })).toBe(0);
@@ -197,7 +204,7 @@ describe("reap", () => {
       expect(first.machine.io.stdout).toContain("deleted branch claude/x (PR merged)");
 
       const second = setup({
-        write: { branch: "cc/x" },
+        worktreeOptions: { branch: "cc/x" },
         config: { "sessions.branchPrefix": "cc/" },
       });
       second.machine.mergedPrs.set("x", [second.repoState.tips.get("cc/x")!]);
@@ -266,7 +273,9 @@ describe("reap", () => {
     });
 
     it("ending -review always stays, merged or not", async () => {
-      const { machine, repoState, worktree } = setup({ write: { branch: "feat-api-review" } });
+      const { machine, repoState, worktree } = setup({
+        worktreeOptions: { branch: "feat-api-review" },
+      });
       repoState.merged.add("feat-api-review");
       expect(await machine.sessions({ argv: ["reap", "--label", "x"] })).toBe(0);
       expect(machine.io.stdout).toContain(`removed worktree ${worktree}`);
@@ -278,7 +287,7 @@ describe("reap", () => {
     });
 
     it("of a detached worktree is not looked for, once some ref holds its commit", async () => {
-      const { machine, worktree, repoState } = setup({ write: { branch: null } });
+      const { machine, worktree, repoState } = setup({ worktreeOptions: { branch: null } });
       machine.heldBy.set(worktree, "claude/x");
       expect(await machine.sessions({ argv: ["reap", "--label", "x"] })).toBe(0);
       expect(machine.io.stdout).toMatch(
@@ -364,10 +373,15 @@ describe("reap", () => {
 
   describe("a worktree with no session", () => {
     /** `api` with an unlocked-by-reboot worktree `x` and nothing running anywhere. */
-    function idle(write: WorktreeOptions = {}) {
+    function idle(worktreeOptions: WorktreeOptions = {}) {
       const machine = makeMachine();
       const repo = machine.repo({ name: "api" });
-      const worktree = machine.worktree({ repoName: "api", label: "x", locked: LOCK, ...write });
+      const worktree = machine.worktree({
+        repoName: "api",
+        label: "x",
+        locked: LOCK,
+        ...worktreeOptions,
+      });
       return { machine, repo, worktree, repoState: machine.repos.get(repo)! };
     }
 
@@ -501,7 +515,7 @@ describe("reap", () => {
     });
 
     it("says what each guard would keep, and fetches to judge a merged PR", async () => {
-      const dirty = setup({ write: { dirty: true } });
+      const dirty = setup({ worktreeOptions: { dirty: true } });
       await dirty.machine.sessions({ argv: ["reap", "--label", "x", "-n"] });
       expect(dirty.machine.io.stdout).toContain("would keep worktree");
       expect(dirty.machine.io.stdout).toContain(
@@ -522,7 +536,7 @@ describe("reap", () => {
       expect(pr.machine.io.stdout).toContain("would delete branch claude/x (PR merged)");
       expect(pr.machine.gitWrites()).toEqual(["fetch --quiet origin main"]);
 
-      const review = setup({ write: { branch: "y-review" } });
+      const review = setup({ worktreeOptions: { branch: "y-review" } });
       await review.machine.sessions({ argv: ["reap", "--label", "x", "-n"] });
       expect(review.machine.io.stdout).toContain(
         "would keep branch y-review (review branches stay local)"

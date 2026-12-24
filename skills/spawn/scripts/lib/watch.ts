@@ -184,7 +184,7 @@ function keepWatching({
       session: launch.session,
       remote: remoteOf({ context: now, launch }),
     }));
-    const not = states.filter((relaunched) => relaunched.remote !== "active");
+    const not = states.filter((state) => state.remote !== "active");
     watch.done = {
       at: clock.now(),
       connected: states.length - not.length,
@@ -259,6 +259,6 @@ export function reportWatch({ context, clock }: { context: Context; clock: Clock
   });
   for (const loss of watch.lost)
     sub({ context, text: `${loss.session}: ${loss.why} — ${loss.retry}` });
-  for (const relaunched of watch.done?.not ?? [])
-    sub({ context, text: `${relaunched.session}: ${relaunched.remote} when it ended` });
+  for (const unconnected of watch.done?.not ?? [])
+    sub({ context, text: `${unconnected.session}: ${unconnected.remote} when it ended` });
 }

@@ -1,7 +1,8 @@
 import js from "@eslint/js";
 import tseslint from "@typescript-eslint/eslint-plugin";
-import tsparser from "@typescript-eslint/parser";
+import { meta, parseForESLint } from "@typescript-eslint/parser";
 import globals from "globals";
+import { builtinModules } from "node:module";
 import { camelCaseFileName } from "./bin/lint/camelCaseFileName.ts";
 import { onePositionalParameter } from "./bin/lint/onePositionalParameter.ts";
 
@@ -52,9 +53,13 @@ const SINGLE_LETTER_TYPE_PARAMETER =
   "TSTypeParameter > Identifier[name=/^[^_]$/]" +
   ":not(TSTypeParameterDeclaration[params.length=1] > TSTypeParameter > Identifier[name='T'])";
 
-const UNNAMED_IMPORT =
-  "ImportDeclaration[source.value=/^(node:|\\.)/]" +
-  " > :matches(ImportDefaultSpecifier, ImportNamespaceSpecifier)";
+const NAMESPACE_IMPORT = "ImportNamespaceSpecifier";
+
+const BUILT_IN_NAMES = builtinModules.join("|").replaceAll("/", "\\/");
+
+const DEFAULT_IMPORT_OF_NAMED_EXPORTS =
+  `ImportDeclaration[source.value=/^(node:|\\.|(${BUILT_IN_NAMES})$)/]` +
+  " > ImportDefaultSpecifier";
 
 export default [
   {
@@ -67,7 +72,7 @@ export default [
   {
     files: ["**/*.ts"],
     languageOptions: {
-      parser: tsparser,
+      parser: { meta, parseForESLint },
       parserOptions: { ecmaVersion: "latest", sourceType: "module" },
       globals: globals.node,
     },
@@ -104,7 +109,8 @@ export default [
           selector: SINGLE_LETTER_TYPE_PARAMETER,
           message: "Name this with a word; only a type parameter on its own may be `T`.",
         },
-        { selector: UNNAMED_IMPORT, message: "Import what you use by name." },
+        { selector: NAMESPACE_IMPORT, message: "Import what you use by name." },
+        { selector: DEFAULT_IMPORT_OF_NAMED_EXPORTS, message: "Import what you use by name." },
       ],
       "no-restricted-exports": [
         "error",

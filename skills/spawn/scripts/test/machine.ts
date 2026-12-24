@@ -237,7 +237,7 @@ export function makeMachine(options: { accounts?: string; roster?: string } = {}
         return `${here.dirty ? " M file\n" : ""}${brief}`;
       }
       if (first === "merge-base") {
-        const branch = args.find((other) => other.startsWith("refs/heads/"))?.slice(11) ?? "";
+        const branch = args.find((arg) => arg.startsWith("refs/heads/"))?.slice(11) ?? "";
         if (args[1] === "--is-ancestor")
           return (args.at(-1) === "origin/main" ? repo?.onOrigin : repo?.merged)?.has(branch)
             ? ""
@@ -245,7 +245,7 @@ export function makeMachine(options: { accounts?: string; roster?: string } = {}
         return fail.mergeBase || !repo?.branches.has(branch) ? undefined : "base000\n";
       }
       if (first === "diff") {
-        const branch = args.find((other) => other.startsWith("refs/heads/"))?.slice(11) ?? "";
+        const branch = args.find((arg) => arg.startsWith("refs/heads/"))?.slice(11) ?? "";
         if (args[1] === "--name-only")
           return (repo?.changed.get(branch) ?? []).map((file) => `${file}\n`).join("");
         if (args[1] === "--quiet") return repo?.landed.has(branch) ? "" : undefined;
@@ -276,9 +276,7 @@ export function makeMachine(options: { accounts?: string; roster?: string } = {}
           return main ? `${here ? here.branch || "HEAD" : "main"}\n` : undefined;
       }
       if (first === "for-each-ref") {
-        const at = (args.some((other) => other.startsWith("--contains")) ? heldBy : pointsAt).get(
-          cwd
-        );
+        const at = (args.some((arg) => arg.startsWith("--contains")) ? heldBy : pointsAt).get(cwd);
         return at ? `${at}\n` : "";
       }
       if (first === "check-ref-format")

@@ -188,7 +188,7 @@ describe("hasConversation", () => {
   });
 });
 
-describe("rcTranscriptEvent", () => {
+describe("transcriptEvent", () => {
   const user = ({
     timestamp,
     promptSource,
@@ -428,7 +428,7 @@ describe("rcTranscriptEvent", () => {
   });
 });
 
-describe("rcStatus", () => {
+describe("remoteControlState", () => {
   const registry = new Registry([
     { pid: 7, account: "personal", sessionId: SESSION_ID, startedAt: STARTED },
   ]);
@@ -568,7 +568,7 @@ describe("turnSince", () => {
     type: "assistant",
     message: { stop_reason: "tool_use", content: [{ type: "tool_use", input: { command } }] },
   });
-  /** The state after `recs` land on a transcript marked while its turn was running. */
+  /** The state after `records` land on a transcript marked while its turn was running. */
   function after(...records: object[]) {
     const home = tempHome();
     const accounts = { implicit: true, list: [{ name: "", dir: home }] } as unknown as Accounts;

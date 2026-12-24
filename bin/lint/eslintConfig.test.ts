@@ -86,6 +86,12 @@ describe("imports", () => {
   it.each([
     ["a built-in's default", 'import path from "node:path"; path.join();'],
     ["a built-in's namespace", 'import * as path from "node:path"; path.join();'],
+    ["a built-in's default without `node:`", 'import path from "path"; path.join();'],
+    [
+      "a built-in subpath's default without `node:`",
+      'import fs from "fs/promises"; fs.readFile();',
+    ],
+    ["a package's namespace", 'import * as ts from "typescript"; ts.createScanner();'],
     ["our own module's default", 'import other from "./other.ts"; other();'],
   ])("refuse %s", async (_, code) => {
     expect(await brokenRules({ code })).toEqual(["no-restricted-syntax"]);
