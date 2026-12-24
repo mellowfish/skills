@@ -38,7 +38,6 @@ It fills every marked block under `planning/`; `--check` rewrites nothing and ex
 It needs Node 22.18 or later and nothing else.
 
 **Done when** the generator has run after every change to a work-item table, so the table and its blocks never disagree in a commit.
-A repo that wants this enforced can copy `scripts/work-items.ts` in and run it from its own format and check scripts.
 
 The graph colors each item by its status, so updating a Status cell and rerunning is the whole update.
 Something outside the plan is never treated as done, so an item waiting on another ticket stays out of the ready lists until its row stops naming it.
