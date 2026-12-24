@@ -5,6 +5,7 @@ A skill that keeps an agent's plans for in-flight work in one predictable shape:
 ## What it does
 
 Ask your agent to plan a piece of work, fold a shipped phase, settle an open question or close a plan out, and this skill tells it where the plan lives and what shape it takes.
+To change the skill or its generator, read [`MAINTAINING.md`](MAINTAINING.md).
 
 - **Every plan is a folder** under the repo's top-level `planning/`, named for the work's tracker ID when it has one (`ABC-142-survey-authoring-ui/`) and for a slug when it doesn't.
   Its `README.md` is the live plan, and the only file re-read every session; `phases/`, `decisions/`, `LOG.md` and `reviews/` appear as the first thing lands in each.

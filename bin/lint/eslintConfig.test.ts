@@ -1,7 +1,24 @@
 import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 
-const eslint = new ESLint();
+const eslint = new ESLint({
+  overrideConfig: {
+    files: ["**/*.ts"],
+    languageOptions: {
+      parserOptions: {
+        // The files these tests name do not exist, so no tsconfig includes them.
+        projectService: {
+          allowDefaultProject: [
+            "*.ts",
+            "skills/example/scripts/*.ts",
+            "skills/example/scripts/lib/*.ts",
+          ],
+          maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 20,
+        },
+      },
+    },
+  },
+});
 
 async function brokenRules({
   code,
@@ -121,6 +138,16 @@ describe("file names", () => {
       expect(await brokenRules({ code: "", filePath })).toEqual([]);
     }
   );
+});
+
+describe("results", () => {
+  it("refuse one that is dropped", async () => {
+    const code = `
+      import { ok } from "../../spawn/scripts/lib/result.ts";
+      ok(1);
+    `;
+    expect(await brokenRules({ code })).toEqual(["local/no-ignored-result"]);
+  });
 });
 
 describe("parameters", () => {

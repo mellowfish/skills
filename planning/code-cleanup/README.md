@@ -60,7 +60,7 @@ Counts are from the start of the work and exclude tests.
 
 - [x] **Phase 1: Conventions and lint rules** — done on this branch, in the commit that adds `bin/lint/`; choices made on the way are in the [log](LOG.md).
 - [x] **Phase 2: File names, names and parameters** — done on this branch, in the commit that renames the files; [spec](phases/names-and-parameters.md); ends the first pull request.
-- [ ] **Phase 3: The result module** — [spec](phases/result-module.md).
+- [x] **Phase 3: The result module** — done on this branch, in the commit that adds `result.ts`; [spec](phases/result-module.md); choices made on the way are in the [log](LOG.md).
 - [ ] **Phase 4: `bin/`, `branch-review` and `planning` logic** — the smaller trial; [spec](phases/logic.md).
 - [ ] **Phase 5: `spawn` logic** — [spec](phases/logic.md); ends the second pull request.
 
