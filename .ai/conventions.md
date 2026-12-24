@@ -6,4 +6,56 @@ The default agent behaviour still applies — this file only captures what is *s
 This file grows as calls get made.
 An empty section is honest; an invented one is not.
 
-Nothing yet.
+ESLint enforces the rules marked *(lint)*, except in the folders listed as `NOT_YET_CONVERTED` in `eslint.config.js`.
+Write new code there to these rules anyway.
+
+## Names
+
+- **Every name reads as a word** *(lint)*: no single letters, lambdas included, and no abbreviations of our own such as `ctx` or `cfg`.
+  `_` marks a value that is not used, and short forms everybody knows stay: `args`, `argv`, `env`, `dir`, `pid`, `cwd`.
+  A type parameter on its own may be `T`; where there are several, each gets a descriptive name.
+  Another abbreviation found in the code joins the list in `eslint.config.js`.
+- **TypeScript file names are camelCase** *(lint)*: `selfReap.ts`, `checkDocLinks.test.ts`.
+  Skill folders and the markdown in them keep their own naming.
+- **Reason codes are `SCREAMING_SNAKE_CASE`**: `ACCOUNT_UNKNOWN`, not `account-unknown`.
+  That covers error and failure reasons, even ones only printed or logged, not every fixed string.
+
+## Functions and modules
+
+- **A function takes one positional parameter, or one object of named parameters** *(lint)*, constructors, methods and callback types included.
+  - An options bag after a positional parameter counts as a second one: `run({ command, args, cwd })`, not `run(command, args, { cwd })`.
+  - An argument that is already one domain object stays positional.
+  - A list of one type ending in a rest parameter is fine: `(first: string, ...others: string[])`.
+  - A signature someone else chose keeps its shape, such as a `sort` comparator, a callback handed to a library, or a function mirroring a library's own.
+    The rule sees that for a function passed to a call or given a declared type; anywhere else, disable it on that line and say whose signature it is.
+- **A type predicate that needs several parameters** becomes a function returning the narrowed value or `null`, since `value is Type` can narrow only a positional parameter.
+- **Named exports and imports only** *(lint)*, Node's built-ins included: `import { join } from "node:path"`.
+  The exceptions are a tool's config file that must export a default, and a package that offers nothing but one.
+- **Import another folder's code through its `index.ts`** when it has one: what the index leaves out is internal on purpose.
+  A test of one of those internals imports its file directly.
+- **Classes put public methods first**, then the private ones they rely on.
+- **A fixed set of values is defined once**, and types, lookups and checks derive from it.
+  Under `skills/` that is an `as const` list, since Node can't strip an `enum`; see `stack.md`.
+  Behaviour that depends on the value is keyed by the same set, as in `Record<Status, …>`, so a new value nobody handled fails to compile.
+- **A control character in a string is written as its escape**, `"\0"` and never the raw byte, which makes git treat the whole file as binary and show no diff.
+  A file-writing tool can turn the escape into the byte, so check with `file <path>` after writing one: it should say text, not data.
+
+## Files a script saves
+
+Installed copies already have these files on disk, and an old process can still be running when an update lands.
+
+- **Renaming a key means migrating the old shape**: neither keep the old key for good nor drop it unread.
+- **A file gets a `version` when its shape changes**; one without a `version` is version 1.
+- **Only the reader knows old shapes exist**: it validates, migrates, and hands on the current shape.
+- **A version newer than the code knows is never guessed at.**
+
+## Comments
+
+**The default is no comment.**
+Rename or split until the code says it; a diff should usually leave fewer comments than it found.
+
+- **The exception is one line saying why**, never how, for something the names can't carry, such as another tool's surprising behaviour.
+- **A longer explanation goes in the docs**, with that one line pointing at it if it helps.
+  For a skill that is its own `MAINTAINING.md` or `references/`, never an `.ai/` file, which an installed copy doesn't have.
+- **Never written:** section markers in a test, a list the code already gives, and what the code used to be or will become.
+- **Cut an existing comment only after renaming and splitting its function**; until then it may be the only explanation there is.

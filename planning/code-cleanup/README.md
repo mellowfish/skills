@@ -1,6 +1,6 @@
 # Code cleanup
 
-- **Status:** Planning
+- **Status:** In flight
 
 ## Summary
 
@@ -58,10 +58,10 @@ Counts are from the start of the work and exclude tests.
 
 ## Phases
 
-- [ ] **Phase 1: Conventions and lint rules** — next; [spec](phases/conventions-and-lint.md).
-- [ ] **Phase 2: File names, names and parameters** — [spec](phases/names-and-parameters.md); ends the first pull request.
+- [x] **Phase 1: Conventions and lint rules** — done on this branch, in the commit that adds `bin/lint/`; choices made on the way are in the [log](LOG.md).
+- [ ] **Phase 2: File names, names and parameters** — next; [spec](phases/names-and-parameters.md); ends the first pull request.
 - [ ] **Phase 3: The result module** — [spec](phases/result-module.md).
-- [ ] **Phase 4: `branch-review` and `planning` logic** — the smaller trial; [spec](phases/logic.md).
+- [ ] **Phase 4: `bin/`, `branch-review` and `planning` logic** — the smaller trial; [spec](phases/logic.md).
 - [ ] **Phase 5: `spawn` logic** — [spec](phases/logic.md); ends the second pull request.
 
 ## Open questions
@@ -74,5 +74,8 @@ No open questions remain.
 - [0002 — Our own result module, with neverthrow's exact interface](decisions/0002-neverthrow-interface.md) — read before touching `result.ts` or returning a failure.
 - [0003 — Renamed keys are migrated, and changed files get a version](decisions/0003-migrate-saved-files.md) — read before changing a key in any file a script writes.
 - [0004 — The author's TypeScript conventions apply here](decisions/0004-typescript-conventions.md) — read when writing `.ai/conventions.md`, naming a file, or adding an error reason or a fixed set of values.
-- [0005 — Naming and decomposition before comments](decisions/0005-naming-before-comments.md) — read before writing, keeping or cutting a comment.
+- [0005 — Naming and decomposition before comments](decisions/0005-naming-before-comments.md) — read before keeping or cutting a comment; 0007 tightens it.
 - [0006 — The work-items script is not offered for copying](decisions/0006-no-copying-work-items.md) — read when converting `work-items.ts`, or when someone asks to run it in CI.
+- [0007 — No comments by default](decisions/0007-no-comments-by-default.md) — read before writing a comment, or keeping one.
+- [0008 — One type parameter may be `T`; several get descriptive names](decisions/0008-generic-type-names.md) — read when naming a type parameter, `Result`'s included.
+- [0009 — Named imports everywhere](decisions/0009-named-imports-everywhere.md) — read when writing or converting an import.

@@ -26,6 +26,10 @@
 
 ## How
 
+- Built-ins imported whole become named imports as each folder is converted, by decision 0009: 112 in all, tests included.
+  No test patches `fs`, so that is safe.
+- The exemption list is `NOT_YET_CONVERTED` in `eslint.config.js`; the refused abbreviations are listed beside it.
+- The abbreviation rule matches whole names only, so `wtPath`, `cfgFor` and `HookCtx` pass it and have to be found by hand.
 - Rename through the TypeScript language service, never by search and replace: `s` and `r` mean different things a few lines apart, and strings, shell flags and help text must not move.
 - Keep renames and signature changes in separate passes, with typecheck and that skill's tests after each.
 

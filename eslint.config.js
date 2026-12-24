@@ -2,6 +2,66 @@ import js from "@eslint/js";
 import tseslint from "@typescript-eslint/eslint-plugin";
 import tsparser from "@typescript-eslint/parser";
 import globals from "globals";
+import { camelCaseFileName } from "./bin/lint/camelCaseFileName.ts";
+import { onePositionalParameter } from "./bin/lint/onePositionalParameter.ts";
+
+const NOT_YET_CONVERTED = [
+  "bin/*.ts",
+  "skills/branch-review/**",
+  "skills/planning/**",
+  "skills/spawn/**",
+];
+
+const REFUSED_ABBREVIATIONS = [
+  "acct",
+  "accts",
+  "br",
+  "cands",
+  "cfg",
+  "cmd",
+  "conf",
+  "cont",
+  "ctx",
+  "cur",
+  "def",
+  "det",
+  "ev",
+  "fmt",
+  "idx",
+  "msg",
+  "occ",
+  "opts",
+  "pred",
+  "prev",
+  "prim",
+  "rec",
+  "recs",
+  "reg",
+  "rel",
+  "seg",
+  "sel",
+  "sess",
+  "sib",
+  "st",
+  "wt",
+  "wts",
+].flatMap((short) => [short, short.charAt(0).toUpperCase() + short.slice(1)]);
+
+// `id-length` misses the names TypeScript adds.
+const SINGLE_LETTER_TYPE_NAME =
+  ":matches(TSCallSignatureDeclaration, TSConstructorType, TSConstructSignatureDeclaration, " +
+  "TSDeclareFunction, TSEmptyBodyFunctionExpression, TSEnumDeclaration, TSEnumMember, " +
+  "TSFunctionType, TSIndexSignature, TSInterfaceDeclaration, TSMappedType, TSMethodSignature, " +
+  "TSNamedTupleMember, TSPropertySignature, TSTypeAliasDeclaration)" +
+  " > Identifier[name=/^[^_]$/]";
+
+const SINGLE_LETTER_TYPE_PARAMETER =
+  "TSTypeParameter > Identifier[name=/^[^_]$/]" +
+  ":not(TSTypeParameterDeclaration[params.length=1] > TSTypeParameter > Identifier[name='T'])";
+
+const UNNAMED_IMPORT =
+  "ImportDeclaration[source.value=/^(node:|\\.)/]" +
+  " > :matches(ImportDefaultSpecifier, ImportNamespaceSpecifier)";
 
 export default [
   {
@@ -30,5 +90,53 @@ export default [
       ],
       "@typescript-eslint/no-explicit-any": "error",
     },
+  },
+  {
+    files: ["**/*.ts"],
+    ignores: NOT_YET_CONVERTED,
+    plugins: {
+      local: {
+        rules: {
+          "camel-case-file-name": camelCaseFileName,
+          "one-positional-parameter": onePositionalParameter,
+        },
+      },
+    },
+    rules: {
+      "id-length": ["error", { min: 2, exceptions: ["_"] }],
+      "id-denylist": ["error", ...REFUSED_ABBREVIATIONS],
+      "no-restricted-syntax": [
+        "error",
+        { selector: SINGLE_LETTER_TYPE_NAME, message: "Name this with a word, not a letter." },
+        {
+          selector: SINGLE_LETTER_TYPE_PARAMETER,
+          message: "Name this with a word; only a type parameter on its own may be `T`.",
+        },
+        { selector: UNNAMED_IMPORT, message: "Import what you use by name." },
+      ],
+      "no-restricted-exports": [
+        "error",
+        {
+          restrictDefaultExports: {
+            direct: true,
+            named: true,
+            defaultFrom: true,
+            namedFrom: true,
+            namespaceFrom: true,
+          },
+        },
+      ],
+      "local/camel-case-file-name": "error",
+      "local/one-positional-parameter": "error",
+    },
+  },
+  {
+    files: ["**/*.config.ts"],
+    rules: { "no-restricted-exports": "off" },
+  },
+  {
+    // It copies neverthrow's signatures.
+    files: ["skills/**/result.ts"],
+    rules: { "local/one-positional-parameter": "off" },
   },
 ];

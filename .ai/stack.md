@@ -25,6 +25,7 @@ Update this file when a choice changes, and record *why* for the non-obvious one
   The cost is a Node floor (22.18 or later, where stripping is on by default) and three rules for scripts under `skills/` only: no runtime dependencies, only erasable TypeScript (no `enum`, parameter properties or namespaces), and relative imports that spell out `.ts`.
   `skills/tsconfig.json` enforces them, with `erasableSyntaxOnly` and `nodenext` resolution, and the root `tsconfig.json` leaves `skills/` to it.
 - **Everything outside `skills/` is ordinary TypeScript.** `bin/` and any other local script run from a checkout under `tsx`, so the skill-script rules never reach them; enums and the rest stay available.
+  The exception is the rules in `bin/lint/`: `eslint.config.js` imports them through Node's own type stripping, so they too use only erasable syntax.
 - **Strict from day one**, including `noUncheckedIndexedAccess`: there is no legacy code to migrate, so loosening later is cheaper than tightening.
 
 ## Still open
