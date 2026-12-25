@@ -40,3 +40,17 @@ Choices made while building, open to revisiting at review.
 
 - **`bin/` imports neverthrow itself**, not a copy of our module.
   The copies exist because an installed skill has no `node_modules`; `bin/` only ever runs from a checkout, and the interface is the same.
+
+- **The signatures are compared as text**, parsed from neverthrow's type file with parameter and type parameter names numbered, instead of by assignability.
+  neverthrow's classes carry async methods ours lack, so the two types never match as a whole, and a check in one direction lets a loosened signature through.
+
+- **`Result.combine`'s return type is written more simply than neverthrow's**, whose version is some forty lines of recursive types.
+  A tuple and a list are checked to infer the same as neverthrow's.
+  For an empty literal list neverthrow infers `unknown[]` and ours `never[]`, which nothing here relies on.
+
+- **The lint rule reads types**, so linting now loads the TypeScript project and takes about twice as long, some six seconds.
+  It also covers a callback that returns a `Result` to a caller ignoring it, as `forEach` does, and refuses `void` as a way out.
+
+- **`no-redeclare` is off for TypeScript**: it reports overloads, and a type sharing a value's name, as duplicates, and the compiler already checks real ones.
+
+- **`planning` gained a `MAINTAINING.md`**, to hold what the module is and neverthrow's notice.

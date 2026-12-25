@@ -4,6 +4,7 @@ import { meta, parseForESLint } from "@typescript-eslint/parser";
 import globals from "globals";
 import { builtinModules } from "node:module";
 import { camelCaseFileName } from "./bin/lint/camelCaseFileName.ts";
+import { noIgnoredResult } from "./bin/lint/noIgnoredResult.ts";
 import { onePositionalParameter } from "./bin/lint/onePositionalParameter.ts";
 
 const REFUSED_ABBREVIATIONS = [
@@ -73,7 +74,7 @@ export default [
     files: ["**/*.ts"],
     languageOptions: {
       parser: { meta, parseForESLint },
-      parserOptions: { ecmaVersion: "latest", sourceType: "module" },
+      parserOptions: { ecmaVersion: "latest", sourceType: "module", projectService: true },
       globals: globals.node,
     },
     plugins: { "@typescript-eslint": tseslint },
@@ -82,6 +83,8 @@ export default [
       // The compiler already checks every file lint does, and this rule cannot see
       // type-only names, so it only produces false positives on TypeScript.
       "no-undef": "off",
+      // It mistakes overloads, and a type sharing a value's name, for duplicates.
+      "no-redeclare": "off",
       "@typescript-eslint/no-unused-vars": [
         "error",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
@@ -95,6 +98,7 @@ export default [
       local: {
         rules: {
           "camel-case-file-name": camelCaseFileName,
+          "no-ignored-result": noIgnoredResult,
           "one-positional-parameter": onePositionalParameter,
         },
       },
@@ -125,6 +129,7 @@ export default [
         },
       ],
       "local/camel-case-file-name": "error",
+      "local/no-ignored-result": "error",
       "local/one-positional-parameter": "error",
     },
   },
@@ -135,6 +140,10 @@ export default [
   {
     // It copies neverthrow's signatures.
     files: ["skills/**/result.ts"],
-    rules: { "local/one-positional-parameter": "off" },
+    rules: {
+      "local/one-positional-parameter": "off",
+      "@typescript-eslint/no-explicit-any": "off",
+      "@typescript-eslint/no-unused-vars": "off",
+    },
   },
 ];

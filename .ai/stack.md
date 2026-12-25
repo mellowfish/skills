@@ -7,16 +7,17 @@ Update this file when a choice changes, and record *why* for the non-obvious one
 
 ## Locked
 
-| Layer         | Choice                                                             |
-| ------------- | ------------------------------------------------------------------ |
-| Runtime       | Node, ESM (`"type": "module"`)                                     |
-| Language      | TypeScript, strict                                                 |
-| Repo tools    | `bin/` run with `tsx`                                              |
-| Skill scripts | Node's built-in type stripping (`node script.ts`), no dependencies |
-| Tests         | Vitest                                                             |
-| Code format   | Prettier, with sorted imports                                      |
-| Lint          | ESLint flat config with `@typescript-eslint`                       |
-| Markdown      | textlint (one sentence per line) then remark (normalization)       |
+| Layer         | Choice                                                               |
+| ------------- | -------------------------------------------------------------------- |
+| Runtime       | Node, ESM (`"type": "module"`)                                       |
+| Language      | TypeScript, strict                                                   |
+| Repo tools    | `bin/` run with `tsx`                                                |
+| Skill scripts | Node's built-in type stripping (`node script.ts`), no dependencies   |
+| Failures      | neverthrow's `Result`: the package in `bin/`, our own copy in skills |
+| Tests         | Vitest                                                               |
+| Code format   | Prettier, with sorted imports                                        |
+| Lint          | ESLint flat config with `@typescript-eslint`                         |
+| Markdown      | textlint (one sentence per line) then remark (normalization)         |
 
 ## Why — the calls worth not relitigating
 
@@ -24,6 +25,11 @@ Update this file when a choice changes, and record *why* for the non-obvious one
   `npx tsx` would work, but it downloads an unpinned package on every run, which is a supply-chain exposure for strangers installing from a public repo.
   The cost is a Node floor (22.18 or later, where stripping is on by default) and three rules for scripts under `skills/` only: no runtime dependencies, only erasable TypeScript (no `enum`, parameter properties or namespaces), and relative imports that spell out `.ts`.
   `skills/tsconfig.json` enforces them, with `erasableSyntaxOnly` and `nodenext` resolution, and the root `tsconfig.json` leaves `skills/` to it.
+- **Skills carry their own `result.ts`, with neverthrow's exact interface.**
+  A skill can't import the package, for the reason above, nor another skill's file, since a folder can be copied on its own; so `branch-review`, `planning` and `spawn` each hold the same file.
+  Keeping to neverthrow's interface means there is nothing new to learn and nothing to argue about when a method is missing.
+  neverthrow itself is a dev dependency: `bin/` may use it directly, and the tests hold our copy to it.
+  `bin/result.test.ts` runs one suite against both and checks that the copies are identical; `bin/resultSignatures.test.ts` compares every signature.
 - **Everything outside `skills/` is ordinary TypeScript.** `bin/` and any other local script run from a checkout under `tsx`, so the skill-script rules never reach them; enums and the rest stay available.
   The exception is the rules in `bin/lint/`: `eslint.config.js` imports them through Node's own type stripping, so they too use only erasable syntax.
 - **Strict from day one**, including `noUncheckedIndexedAccess`: there is no legacy code to migrate, so loosening later is cheaper than tightening.
