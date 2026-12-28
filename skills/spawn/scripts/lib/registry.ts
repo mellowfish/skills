@@ -1,17 +1,14 @@
-/**
- * The session registry: every session the harness knows, read once per run. How it is read is the
- * harness's; looking a session up by pid or directory, and telling who holds a checkout, are not.
- */
-import type { Accounts } from "./accounts.ts";
-import { type Config, OUR_PREFIXES } from "./config.ts";
-import type { Exec } from "./exec.ts";
-import type { Harness } from "./harness/index.ts";
-import { type Pane, agentPaneAt, isOurs, ownSessionOf } from "./tmux.ts";
-import { resolvedPath } from "./worktreeSupport.ts";
+import { type Accounts } from "./accounts.ts";
+import { type Config } from "./config.ts";
+import { type Exec } from "./exec.ts";
+import { type Harness } from "./harness/index.ts";
+import { isOurs } from "./names.ts";
+import { resolvedPath } from "./paths.ts";
+import { type Pane, agentPaneAt, ownSessionOf } from "./tmux.ts";
 
-/** One session the harness reports, tagged with the account it was read from. */
+/** One session the harness reports. */
 export interface Agent {
-  pid: number | string;
+  pid?: string;
   account: string;
   sessionId?: string;
   startedAt?: number;
@@ -19,23 +16,12 @@ export interface Agent {
   waitingFor?: string;
   name?: string;
   cwd?: string;
-  [field: string]: unknown;
 }
 
-const samePid = ({ agent, pid }: { agent: Agent; pid: string }) => String(agent.pid) === pid;
-
-/**
- * Every account's sessions in one list, so a lookup by pid or cwd finds a session whichever
- * account it is on. Read once per run — the registry is a snapshot, not a live view.
- */
+/** A snapshot of every account's sessions, not a live view. */
 export class Registry {
   readonly agents: Agent[];
 
-  /**
-   * Each cwd is resolved to its real path here, once, so a folder named through a symlink — a root
-   * registered by its link, a child linked under one — still matches the physical cwd the harness
-   * reports.
-   */
   constructor(agents: Agent[]) {
     this.agents = agents.map((agent) =>
       agent.cwd ? { ...agent, cwd: resolvedPath(agent.cwd) } : agent
@@ -55,14 +41,10 @@ export class Registry {
   }
 
   byPid(pid: string | undefined): Agent | undefined {
-    return pid ? this.agents.find((agent) => samePid({ agent, pid })) : undefined;
+    return pid ? this.agents.find((agent) => agent.pid === pid) : undefined;
   }
 
-  /**
-   * Whether the harness knows this pid at all — a different question from its status: an entry can
-   * carry `waitingFor` while `status` is still absent. A stop guard needs registration, or it
-   * refuses sessions it could kill cleanly.
-   */
+  /** Not the same as having a status: a registered session may have none yet. */
   isRegistered(pid: string | undefined): boolean {
     return this.byPid(pid) !== undefined;
   }
@@ -75,46 +57,29 @@ export class Registry {
     return this.byPid(pid)?.account;
   }
 
-  /** The session id and start time (ms) of a live pid; empty and 0 when unregistered. */
-  sessionRecord(pid: string | undefined): { sessionId: string; startedAt: number } {
+  sessionRecord(pid: string | undefined): { sessionId?: string; startedAt: number } {
     const agent = this.byPid(pid);
-    return { sessionId: agent?.sessionId ?? "", startedAt: Number(agent?.startedAt ?? 0) || 0 };
+    return { sessionId: agent?.sessionId, startedAt: agent?.startedAt ?? 0 };
   }
 
-  /**
-   * Sessions whose cwd IS this directory, other than `exceptPid`.
-   *
-   * Matching on cwd rather than tmux state is what sees a session this tool did not start — a
-   * desktop app's pane has no tmux session at all, and starting a second session in the same
-   * directory is the thing a sweep must never do.
-   */
+  /** By directory, which also finds a desktop app's pane, where there is no tmux session. */
   inCwd({ dir, exceptPid }: { dir: string; exceptPid?: string }): Agent[] {
     const resolved = resolvedPath(dir);
     return this.agents.filter(
-      (agent) => agent.cwd === resolved && (!exceptPid || !samePid({ agent, pid: exceptPid }))
+      (agent) => agent.cwd === resolved && (!exceptPid || agent.pid !== exceptPid)
     );
   }
 }
 
-/** A session running in a checkout without one of ours having been started there. */
+/** A session running in a checkout where none of ours was started. */
 export interface Occupant {
-  pid: string;
-  /** Its display name, or the tmux session it runs in when it is not registered yet. */
+  pid?: string;
   name: string;
-  /**
-   * Set when it is one of our own sessions that moved here — a `ps-` primary that entered one of
-   * its worktrees — rather than a desktop pane or a stranger's tmux. Its session name.
-   */
+  /** Its session, when it is one of ours that moved here. */
   ours?: string;
 }
 
-/**
- * Who holds a checkout no session of ours was started in, or undefined. The registry by cwd first,
- * which sees a desktop pane; then a harness tmux pane sitting there, which sees one too new to be
- * registered. A stranger wins over one of ours when both are there: it is the one to warn about.
- * `except` names a session of ours that is allowed there — the one being reaped — so only another
- * occupant counts.
- */
+/** Who holds a checkout; a stranger before one of ours, and never `except`. */
 export function occupantAt({
   exec,
   registry,
@@ -130,53 +95,34 @@ export function occupantAt({
   table: Pane[];
   except?: string;
 }): Occupant | undefined {
-  const found = registry
+  const registered = registry
     .inCwd({ dir })
-    .map((agent) => {
-      const pid = String(agent.pid);
-      return {
-        pid,
-        name: agent.name ?? "-",
-        ours: ownSessionOf({ exec, pid, prefixes: OUR_PREFIXES, table }),
-      };
-    })
+    .map(({ pid, name = "-" }) => ({ pid, name, ours: ownSessionOf({ exec, pid, table }) }))
     .filter((occupant) => except === undefined || occupant.ours !== except);
-  const hit = found.find((occupant) => !occupant.ours) ?? found[0];
+  const hit = registered.find((occupant) => !occupant.ours) ?? registered[0];
   if (hit) return hit;
-  const pane = agentPaneAt({ exec, dir, harness, table, except });
-  if (!pane) return undefined;
-  return {
-    pid: table.find((candidate) => candidate.session === pane)?.pid ?? "",
-    name: pane,
-    ours: isOurs({ session: pane, prefixes: OUR_PREFIXES }) ? pane : undefined,
-  };
+  // The registry does not know a session for its first few seconds; its pane is there at once.
+  const session = agentPaneAt({ exec, dir, harness, table, except });
+  if (!session) return undefined;
+  const pid = table.find((pane) => pane.session === session)?.pid;
+  return { pid, name: session, ours: isOurs(session) ? session : undefined };
 }
 
-/**
- * The status with its reason, for display: `waiting(dialog open)`, `idle(cleared)`.
- *
- * `waiting` alone is ambiguous: it covers "idle, ready for a message" and "parked on a modal
- * nobody is there to answer", so the harness's own reason goes with it. `cleared` joins the reason
- * when the session was cleared and not prompted since: restarting it loses nothing but the
- * process. Display only — branch on `status()`.
- */
+/** For display only: `waiting(dialog open)`, `idle(cleared)`. */
 export function statusDetail({
   status,
   agent,
   cleared,
 }: {
   status: string;
-  agent: Agent | undefined;
+  agent: Pick<Agent, "waitingFor"> | undefined;
   cleared: boolean;
 }): string {
-  const why = [agent?.waitingFor ?? "", cleared ? "cleared" : ""].filter(Boolean).join(",");
+  const why = [agent?.waitingFor, cleared && "cleared"].filter(Boolean).join(",");
   return why ? `${status}(${why})` : status;
 }
 
-/**
- * A version for display: `-` with nothing running, `?` when running but unreadable, and a
- * trailing `*` when it differs from the installed build — which only a restart moves onto.
- */
+/** `-` with nothing running, `?` when unreadable, and a `*` on a build a restart would change. */
 export function versionColumn({
   version,
   installed,

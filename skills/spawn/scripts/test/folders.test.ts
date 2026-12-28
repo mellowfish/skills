@@ -2,10 +2,19 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { run } from "../lib/cli.ts";
-import { branchAt, gitRepos, nameFor, resolveFolder } from "../lib/folders.ts";
+import { gitRepos, nameFor, resolveFolder } from "../lib/folders.ts";
+import { branchAt } from "../lib/git.ts";
 import { addRoot, foldersUnder, readRoots, rootOf } from "../lib/roots.ts";
-import { rosterUpsert } from "../lib/roster.ts";
-import { configFor, fakeExec, tempHome, write } from "./helpers.ts";
+import {
+  configFor,
+  fakeExec,
+  openRoster,
+  placesFor,
+  refusalOf,
+  succeed,
+  tempHome,
+  write,
+} from "./helpers.ts";
 
 /**
  * A home with two roots: `code` (repos, one org folder two levels down) and `wikis` (folders with
@@ -32,7 +41,7 @@ function world() {
 describe("roots", () => {
   it("finds folders to each root's depth, never inside one, never dotted", () => {
     const { config, code } = world();
-    const [codeRoot] = readRoots(config);
+    const [codeRoot] = succeed(readRoots(config));
     expect(foldersUnder({ config, root: codeRoot! }).map((found) => found.relativePath)).toEqual([
       "acme/shared",
       "acme/web",
@@ -42,11 +51,13 @@ describe("roots", () => {
     expect(
       foldersUnder({ config, root: { ...codeRoot!, depth: 1 } }).map((found) => found.relativePath)
     ).toEqual(["api", "notes"]);
-    expect(rootOf({ config, dir: join(code, "acme", "web") })).toMatchObject({
+    expect(rootOf({ ...placesFor(config), dir: join(code, "acme", "web") })).toMatchObject({
       root: { name: "code" },
       relativePath: "acme/web",
     });
-    expect(rootOf({ config, dir: join(code, "api", "packages", "core") })).toBeUndefined();
+    expect(
+      rootOf({ ...placesFor(config), dir: join(code, "api", "packages", "core") })
+    ).toBeUndefined();
   });
 
   it("add, list and remove through the verb, replacing a root of the same name", async () => {
@@ -81,7 +92,7 @@ describe("roots", () => {
     expect(await sessions(["roots"])).toBe(0);
     expect(io.stdout).toBe('code  ~/notes\nwikis ~/notes (depth 2) label "Wiki"\n');
     expect(await sessions(["roots", "remove", "code"])).toBe(0);
-    expect(readRoots(config).map((root) => root.name)).toEqual(["wikis"]);
+    expect(succeed(readRoots(config)).map((root) => root.name)).toEqual(["wikis"]);
 
     // -n checks and reports, and writes nothing.
     const before = readFileSync(config.rootsFile, "utf8");
@@ -120,97 +131,119 @@ describe("roots", () => {
 
   it("refuses a root whose name would not type as <root>:<name>", () => {
     const { config } = world();
-    expect(() => addRoot({ config, name: "a:b", path: "/", cwd: "/" })).toThrow(/not a usable/);
+    expect(refusalOf(addRoot({ config, name: "a:b", path: "/", cwd: "/" }))).toMatch(
+      /not a usable/
+    );
   });
 });
 
 describe("resolveFolder", () => {
   it("takes a path, root or not, a <root>:<name> and a unique bare name", () => {
     const { home, config, code, wikis } = world();
-    expect(resolveFolder({ config, typed: "~/elsewhere/solo" }).dir).toBe(
-      join(home, "elsewhere", "solo")
+    expect(
+      succeed(resolveFolder({ context: placesFor(config), typed: "~/elsewhere/solo" })).dir
+    ).toBe(join(home, "elsewhere", "solo"));
+    expect(
+      succeed(resolveFolder({ context: { ...placesFor(config), cwd: code }, typed: "./api" })).dir
+    ).toBe(join(code, "api"));
+    expect(succeed(resolveFolder({ context: placesFor(config), typed: "wikis:notes" })).dir).toBe(
+      join(wikis, "notes")
     );
-    expect(resolveFolder({ config, typed: "./api", cwd: code }).dir).toBe(join(code, "api"));
-    expect(resolveFolder({ config, typed: "wikis:notes" }).dir).toBe(join(wikis, "notes"));
-    expect(resolveFolder({ config, typed: "code:acme/web" }).dir).toBe(join(code, "acme", "web"));
-    expect(resolveFolder({ config, typed: "code:web" }).dir).toBe(join(code, "acme", "web"));
-    expect(resolveFolder({ config, typed: "recipes" }).dir).toBe(join(wikis, "recipes"));
-    expect(resolveFolder({ config, typed: "acme/shared" }).dir).toBe(join(code, "acme", "shared"));
+    expect(succeed(resolveFolder({ context: placesFor(config), typed: "code:acme/web" })).dir).toBe(
+      join(code, "acme", "web")
+    );
+    expect(succeed(resolveFolder({ context: placesFor(config), typed: "code:web" })).dir).toBe(
+      join(code, "acme", "web")
+    );
+    expect(succeed(resolveFolder({ context: placesFor(config), typed: "recipes" })).dir).toBe(
+      join(wikis, "recipes")
+    );
+    expect(succeed(resolveFolder({ context: placesFor(config), typed: "acme/shared" })).dir).toBe(
+      join(code, "acme", "shared")
+    );
   });
 
   it("finds a folder off every root by name once it is on the roster, by folder or session name", () => {
     const { home, config } = world();
     const solo = join(home, "elsewhere", "solo");
-    rosterUpsert({ file: config.rosterFile, entry: { dir: solo, session: "ps-mine" } });
-    expect(resolveFolder({ config, typed: "solo" })).toMatchObject({
+    openRoster(config.rosterFile).upsert({ dir: solo, session: "ps-mine" });
+    expect(succeed(resolveFolder({ context: placesFor(config), typed: "solo" }))).toMatchObject({
       dir: solo,
       entry: { session: "ps-mine" },
     });
-    expect(resolveFolder({ config, typed: "mine" }).dir).toBe(solo);
-    expect(resolveFolder({ config, typed: "ps-mine" }).dir).toBe(solo);
+    expect(succeed(resolveFolder({ context: placesFor(config), typed: "mine" })).dir).toBe(solo);
+    expect(succeed(resolveFolder({ context: placesFor(config), typed: "ps-mine" })).dir).toBe(solo);
   });
 
   it("refuses an ambiguous name with the forms to choose from", () => {
     const { config, code } = world();
-    expect(() => resolveFolder({ config, typed: "notes" })).toThrow(
+    expect(refusalOf(resolveFolder({ context: placesFor(config), typed: "notes" }))).toMatch(
       /'notes' names 2 folders — pick one: code:notes, wikis:notes/
     );
     // Each form offered finds its folder: a path under the root beats a name deeper down.
     mkdirSync(join(code, "web", ".git"), { recursive: true });
-    expect(() => resolveFolder({ config, typed: "web" })).toThrow(
+    expect(refusalOf(resolveFolder({ context: placesFor(config), typed: "web" }))).toMatch(
       /pick one: code:acme\/web, code:web/
     );
-    expect(resolveFolder({ config, typed: "code:web" }).dir).toBe(join(code, "web"));
-    expect(resolveFolder({ config, typed: "code:acme/web" }).dir).toBe(join(code, "acme", "web"));
+    expect(succeed(resolveFolder({ context: placesFor(config), typed: "code:web" })).dir).toBe(
+      join(code, "web")
+    );
+    expect(succeed(resolveFolder({ context: placesFor(config), typed: "code:acme/web" })).dir).toBe(
+      join(code, "acme", "web")
+    );
   });
 
   it("refuses a name found nowhere, suggesting its path", () => {
     const { config } = world();
-    expect(() => resolveFolder({ config, typed: "solo" })).toThrow(
+    expect(refusalOf(resolveFolder({ context: placesFor(config), typed: "solo" }))).toMatch(
       /no folder named 'solo' on the roster or under the roots \(code, wikis\) — give its path \(--dir \.\/solo/
     );
     const bare = configFor({ home: tempHome() });
-    expect(() => resolveFolder({ config: bare, typed: "api" })).toThrow(
+    expect(refusalOf(resolveFolder({ context: placesFor(bare), typed: "api" }))).toMatch(
       /under a root \(none are registered — `sessions setup --root <name>=<path>` adds one\)/
     );
   });
 
   it("refuses an unknown root, a name not under it, and a path with nothing to run in", () => {
     const { config, code } = world();
-    expect(() => resolveFolder({ config, typed: "docs:api" })).toThrow(
+    expect(refusalOf(resolveFolder({ context: placesFor(config), typed: "docs:api" }))).toMatch(
       /no root named 'docs' — the roots are code, wikis/
     );
-    expect(() => resolveFolder({ config, typed: "wikis:api" })).toThrow(
+    expect(refusalOf(resolveFolder({ context: placesFor(config), typed: "wikis:api" }))).toMatch(
       /no folder 'api' under wikis \(~\/wikis, its direct children\) holding a \.git or a CLAUDE\.md/
     );
-    expect(() => resolveFolder({ config, typed: join(code, "not-a-folder") })).toThrow(
-      /holds neither a \.git nor a CLAUDE\.md, so no session runs there/
+    expect(
+      refusalOf(resolveFolder({ context: placesFor(config), typed: join(code, "not-a-folder") }))
+    ).toMatch(/holds neither a \.git nor a CLAUDE\.md, so no session runs there/);
+    expect(refusalOf(resolveFolder({ context: placesFor(config), typed: "/no/such" }))).toMatch(
+      /no folder at \/no\/such/
     );
-    expect(() => resolveFolder({ config, typed: "/no/such" })).toThrow(/no folder at \/no\/such/);
   });
 });
 
 describe("names and repos", () => {
   it("names a folder the shortest way that finds it again", () => {
     const { home, config, code, wikis } = world();
-    expect(nameFor({ config, dir: join(code, "api") })).toBe("api");
-    expect(nameFor({ config, dir: join(wikis, "notes") })).toBe("wikis:notes");
-    expect(nameFor({ config, dir: join(code, "acme", "web") })).toBe("web");
-    expect(nameFor({ config, dir: join(home, "elsewhere", "solo") })).toBe("~/elsewhere/solo");
+    expect(nameFor({ context: placesFor(config), dir: join(code, "api") })).toBe("api");
+    expect(nameFor({ context: placesFor(config), dir: join(wikis, "notes") })).toBe("wikis:notes");
+    expect(nameFor({ context: placesFor(config), dir: join(code, "acme", "web") })).toBe("web");
+    expect(nameFor({ context: placesFor(config), dir: join(home, "elsewhere", "solo") })).toBe(
+      "~/elsewhere/solo"
+    );
   });
 
   it("knows the git repos on the roster and under the roots, and nothing else", () => {
     const { home, config, code } = world();
     const off = join(home, "off", "repo");
     mkdirSync(join(off, ".git"), { recursive: true });
-    expect(gitRepos(config).map((dir) => relative(code, dir))).toEqual([
+    expect(gitRepos(placesFor(config)).map((dir) => relative(code, dir))).toEqual([
       "acme/shared",
       "acme/web",
       "api",
       "notes",
     ]);
-    rosterUpsert({ file: config.rosterFile, entry: { dir: off, session: "ps-repo" } });
-    expect(gitRepos(config)).toContain(off);
+    openRoster(config.rosterFile).upsert({ dir: off, session: "ps-repo" });
+    expect(gitRepos(placesFor(config))).toContain(off);
   });
 
   it("reads a branch; - with no git; ? when there is nothing to read", () => {

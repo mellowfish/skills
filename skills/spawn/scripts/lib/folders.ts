@@ -1,182 +1,132 @@
-/**
- * Finding a folder from what a caller typed for `--dir`: a path, a `<root>:<name>`, or a bare
- * name looked up on the roster and under the roots. Never a filesystem sweep, and never a guess:
- * a bare name that matches more than one folder is refused with the qualified forms to choose
- * from, since a wrong guess starts or stops the wrong session.
- */
-import { existsSync } from "node:fs";
-import { basename, join } from "node:path";
-import { type Config, PRIMARY_PREFIX, SessionsError } from "./config.ts";
-import { type Exec, output } from "./exec.ts";
-import {
-  allFolders,
-  expandPath,
-  foldersUnder,
-  isDir,
-  isFolder,
-  readRoots,
-  rootOf,
-} from "./roots.ts";
-import { type RosterEntry, readRoster, rosterByDir, rosterDirs } from "./roster.ts";
-import { resolvedPath } from "./worktreeSupport.ts";
+import { basename } from "node:path";
+import { type Places } from "./context.ts";
+import { isMainCheckout } from "./git.ts";
+import { PRIMARY_PREFIX } from "./names.ts";
+import { expandPath, isDir, resolvedPath, samePath, tilde, uniqueByPath } from "./paths.ts";
+import { type Refusal, refuse } from "./refusal.ts";
+import { type Result, ok } from "./result.ts";
+import { allFolders, foldersUnder, isFolder, rootOf } from "./roots.ts";
+import { type RosterEntry } from "./roster.ts";
 
 export interface Folder {
   dir: string;
-  /** Its roster entry, when it has one. */
   entry?: RosterEntry;
 }
 
-/** What is read as a path rather than a name: `~`, `.`, `..` and anything under them, or `/…`. */
-const PATHLIKE = /^(~|\.|\/)/;
-
-/** A path shortened under the home directory, for messages. */
-export const tilde = ({ config, path }: { config: Config; path: string }) =>
-  path === config.home
-    ? "~"
-    : path.startsWith(`${config.home}/`)
-      ? `~/${path.slice(config.home.length + 1)}`
-      : path;
-
-function byPath({ config, typed, cwd }: { config: Config; typed: string; cwd: string }): Folder {
-  const dir = expandPath({ config, path: typed, cwd });
-  const entry = rosterByDir({ file: config.rosterFile, dir });
-  if (entry) return { dir, entry };
-  if (!isDir(dir)) throw new SessionsError(`no folder at ${dir}`);
-  if (!isFolder({ config, dir }))
-    throw new SessionsError(
-      `${dir} holds neither a .git nor a ${config.harness.marker}, so no session runs there`
-    );
-  return { dir };
+interface Typed {
+  context: Places;
+  typed: string;
 }
 
-/**
- * The folder a caller named. A roster entry is found by name or path even when its folder has gone, so a
- * session started there can still be stopped; a verb that launches checks the folder is there.
- */
-export function resolveFolder({
-  config,
-  typed,
-  cwd = process.cwd(),
-}: {
-  config: Config;
-  typed: string;
-  cwd?: string;
-}): Folder {
-  if (!typed) throw new SessionsError("--dir needs a folder's name or path");
-  if (PATHLIKE.test(typed)) return byPath({ config, typed, cwd });
-  const roots = readRoots(config);
-  const colon = typed.indexOf(":");
-  if (colon > 0) {
-    const rootName = typed.slice(0, colon);
-    const name = typed.slice(colon + 1);
-    const root = roots.find((root) => root.name === rootName);
-    if (!root)
-      throw new SessionsError(
-        `no root named '${rootName}' — ${roots.length ? `the roots are ${roots.map((root) => root.name).join(", ")}` : "none are registered (`sessions roots add <name> <path>`)"}`
-      );
-    // A path under the root names one folder, so it wins over a folder of that name deeper down:
-    // `code:web` is ~/code/web even beside ~/code/acme/web, which is `code:acme/web`.
-    const under = foldersUnder({ config, root });
-    const exact = under.filter((found) => found.relativePath === name);
-    const hits = exact.length ? exact : under.filter((found) => basename(found.dir) === name);
-    if (!hits.length)
-      throw new SessionsError(
-        `no folder '${name}' under ${root.name} (${tilde({ config, path: root.path })}, ${root.depth === 1 ? "its direct children" : `${root.depth} levels down`}) holding a .git or a ${config.harness.marker}`
-      );
-    if (hits.length > 1)
-      throw new SessionsError(
-        `'${typed}' names ${hits.length} folders — pick one: ${hits.map((found) => `${root.name}:${found.relativePath}`).join(", ")}`
-      );
-    const dir = hits[0]!.dir;
-    return { dir, entry: rosterByDir({ file: config.rosterFile, dir }) };
-  }
+type FoundFolder = Result<Folder, Refusal>;
 
-  const roster = readRoster(config.rosterFile);
-  const hits = new Map<string, { dir: string; form: string; entry?: RosterEntry }>();
-  for (const entry of roster)
+const PATHLIKE = /^(~|\.|\/)/;
+
+function byPath({ context: { config, cwd, roster }, typed }: Typed): FoundFolder {
+  const dir = expandPath({ config, path: typed, cwd });
+  const entry = roster.byDir(dir);
+  if (entry) return ok({ dir, entry });
+  if (!isDir(dir)) return refuse({ reason: "FOLDER_NOT_THERE", dir });
+  return isFolder({ config, dir })
+    ? ok({ dir })
+    : refuse({ reason: "NOT_A_SESSION_FOLDER", dir, marker: config.harness.marker });
+}
+
+function underRoot({
+  context: { config, roots, roster },
+  typed,
+  rootName,
+  name,
+}: Typed & { rootName: string; name: string }): FoundFolder {
+  const root = roots.find((candidate) => candidate.name === rootName);
+  if (!root)
+    return refuse({ reason: "ROOT_UNKNOWN", name: rootName, known: roots.map(({ name }) => name) });
+  const under = foldersUnder({ config, root });
+  // `code:web` is ~/code/web even beside ~/code/acme/web, which is `code:acme/web`.
+  const exact = under.filter((found) => found.relativePath === name);
+  const hits = exact.length ? exact : under.filter((found) => basename(found.dir) === name);
+  const [hit, ...others] = hits;
+  if (!hit)
+    return refuse({
+      reason: "FOLDER_NOT_UNDER_ROOT",
+      name,
+      root: root.name,
+      path: tilde({ config, path: root.path }),
+      depth: root.depth,
+      marker: config.harness.marker,
+    });
+  if (others.length) {
+    const forms = hits.map((found) => `${root.name}:${found.relativePath}`);
+    return refuse({ reason: "FOLDER_AMBIGUOUS", typed, forms });
+  }
+  return ok({ dir: hit.dir, entry: roster.byDir(hit.dir) });
+}
+
+function named({ context: { config, roots, roster }, typed }: Typed) {
+  const hits = new Map<string, Folder & { form: string }>();
+  for (const entry of roster.primaries())
     if (
-      basename(entry.dir) === typed ||
-      entry.session === typed ||
+      [basename(entry.dir), entry.session].includes(typed) ||
       entry.session === `${PRIMARY_PREFIX}-${typed}`
     )
       hits.set(resolvedPath(entry.dir), {
         dir: entry.dir,
-        form: tilde({ config, path: entry.dir }),
         entry,
+        form: tilde({ config, path: entry.dir }),
       });
-  for (const found of allFolders(config))
-    if (found.relativePath === typed || basename(found.dir) === typed) {
+  for (const found of allFolders({ config, roots }))
+    if ([found.relativePath, basename(found.dir)].includes(typed)) {
       const key = resolvedPath(found.dir);
-      const previous = hits.get(key);
-      hits.set(key, {
-        dir: previous?.dir ?? found.dir,
-        form: `${found.root.name}:${found.relativePath}`,
-        entry: previous?.entry,
-      });
+      const form = `${found.root.name}:${found.relativePath}`;
+      hits.set(key, { dir: found.dir, ...hits.get(key), form });
     }
-  if (!hits.size)
-    throw new SessionsError(
-      `no folder named '${typed}' on the roster or under ${roots.length ? `the roots (${roots.map((root) => root.name).join(", ")})` : "a root (none are registered — `sessions setup --root <name>=<path>` adds one)"} — give its path (--dir ./${typed} or --dir ~/…/${typed}), and once started it is found by name until it is stopped`
-    );
-  if (hits.size > 1)
-    throw new SessionsError(
-      `'${typed}' names ${hits.size} folders — pick one: ${[...hits.values()].map((hit) => hit.form).join(", ")}`
-    );
-  const hit = [...hits.values()][0]!;
-  return { dir: hit.dir, entry: hit.entry };
+  return [...hits.values()];
 }
 
-/**
- * The shortest thing to type for `--dir` that finds this folder again: its bare name, else its
- * `<root>:<name>`, else its path.
- */
-export function nameFor({ config, dir }: { config: Config; dir: string }): string {
-  const under = rootOf({ config, dir });
+function byName({ context, typed }: Typed): FoundFolder {
+  const hits = named({ context, typed });
+  const [hit, ...others] = hits;
+  if (!hit)
+    return refuse({
+      reason: "FOLDER_UNKNOWN",
+      typed,
+      roots: context.roots.map((root) => root.name),
+    });
+  if (others.length)
+    return refuse({ reason: "FOLDER_AMBIGUOUS", typed, forms: hits.map(({ form }) => form) });
+  return ok({ dir: hit.dir, entry: hit.entry });
+}
+
+/** Never a guess: a wrong one starts or stops the wrong session. The folder itself may be gone. */
+export function resolveFolder({ context, typed }: Typed): FoundFolder {
+  if (!typed) return refuse({ reason: "DIR_EMPTY" });
+  if (PATHLIKE.test(typed)) return byPath({ context, typed });
+  const colon = typed.indexOf(":");
+  if (colon <= 0) return byName({ context, typed });
+  const [rootName, name] = [typed.slice(0, colon), typed.slice(colon + 1)];
+  return underRoot({ context, typed, rootName, name });
+}
+
+/** The shortest thing to type for `--dir` that finds this folder again. */
+export function nameFor({ context, dir }: { context: Places; dir: string }): string {
+  const under = rootOf({ roots: context.roots, dir });
   const forms = [basename(dir), ...(under ? [`${under.root.name}:${under.relativePath}`] : [])];
-  for (const form of forms) {
-    try {
-      if (resolvedPath(resolveFolder({ config, typed: form, cwd: "/" }).dir) === resolvedPath(dir))
-        return form;
-    } catch {
-      // not this one
-    }
-  }
-  return tilde({ config, path: dir });
+  const findsIt = (typed: string) =>
+    resolveFolder({ context: { ...context, cwd: "/" }, typed }).match(
+      (found) => samePath(found.dir, dir),
+      () => false
+    );
+  return forms.find(findsIt) ?? tilde({ config: context.config, path: dir });
 }
 
-/** `--dir <name>`, for retry and move hints. */
-export const dirFlag = ({ config, dir }: { config: Config; dir: string }) => {
-  const name = nameFor({ config, dir });
-  return `--dir ${/^[A-Za-z0-9_.:/~-]+$/.test(name) ? name : `'${name.replace(/'/g, `'\\''`)}'`}`;
-};
-
-/**
- * The git main checkouts the tool knows of — on the roster or under a root — whose linked
- * worktrees are the worktree sessions' targets. `.git` a directory, not a worktree's link file.
- */
-export function gitRepos(config: Config): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  const dirs = [...rosterDirs(config.rosterFile), ...allFolders(config).map((found) => found.dir)];
-  for (const dir of dirs) {
-    const key = resolvedPath(dir);
-    if (seen.has(key) || !isDir(join(dir, ".git"))) continue;
-    seen.add(key);
-    out.push(dir);
-  }
-  return out;
+export function dirFlag({ context, dir }: { context: Places; dir: string }): string {
+  const name = nameFor({ context, dir });
+  const plain = /^[A-Za-z0-9_.:/~-]+$/.test(name);
+  return `--dir ${plain ? name : `'${name.replace(/'/g, `'\\''`)}'`}`;
 }
 
-/** The branch checked out in a directory, `?` when it cannot be read, `-` with no git at all. */
-export function branchAt({ exec, dir }: { exec: Exec; dir: string | undefined }): string {
-  if (!dir || !existsSync(dir)) return "?";
-  if (!existsSync(join(dir, ".git"))) return "-";
-  return (
-    output({
-      exec,
-      command: "git",
-      args: ["rev-parse", "--abbrev-ref", "HEAD"],
-      cwd: dir,
-    })?.trim() || "?"
-  );
+/** The main checkouts on the roster or under a root. */
+export function gitRepos({ config, roots, roster }: Places): string[] {
+  const dirs = [...roster.dirs(), ...allFolders({ config, roots }).map((found) => found.dir)];
+  return uniqueByPath({ items: dirs.filter(isMainCheckout), pathOf: (dir) => dir });
 }

@@ -1,10 +1,10 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type Context } from "../lib/primary.ts";
-import { readRoster } from "../lib/roster.ts";
-import { assertWorktreeSession, planStopWorktrees } from "../lib/worktree.ts";
-import { jsonl, write } from "./helpers.ts";
+import { type Context } from "../lib/context.ts";
+import { assertWorktreeSession } from "../lib/names.ts";
+import { planStopWorktrees } from "../lib/worktreeRestart.ts";
+import { jsonl, readRoster, write } from "./helpers.ts";
 import { makeMachine } from "./machine.ts";
 
 const map = (home: string) => `personal\t${home}/.claude\nwork\t${home}/.claude-work\n`;

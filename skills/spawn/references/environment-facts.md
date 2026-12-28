@@ -81,6 +81,21 @@ A fact may have moved on a later build; when one seems wrong, check it against t
     Launching the cut-off sessions again brought them back on the same ids, and they stayed connected.
     Until it is cut off, such a session reads `active` like any other, and nothing in its transcript was found to tell it apart.
     The watch after `restart --all` and `resume --all` is built on these numbers.
+16. **In a folder nobody has opened in Claude, a session can wait at a prompt or run without its imports, and neither shows.**
+    Trust is looked for from the folder upwards, stopping short of the home folder, whose own trust covers nothing below it; so a worktree inside a trusted checkout needs no entry of its own.
+    A repo inside another trusted repo is not covered: 2.1.358 asked about one on 2026-12-29, and `start`, which looks at every folder above, gave no warning.
+    With no trust, the session sits at "Do you trust this folder?" before reading its brief, unregistered and out of Remote Control's reach, as one did for three days until 2026-10-23.
+    `start` only warns, since trusting a folder is the person's call.
+    A `CLAUDE.md` that imports from outside the repo needs `hasClaudeMdExternalIncludesApproved` in `.claude.json` for that exact folder, read once as the process starts; without it the imports are skipped and nothing says so.
+    So it is set before each worktree launch.
+17. **A session has two names, and a forwarded flag can swallow the prompt.**
+    `--remote-control` sets the name the app lists and `--name` the one `claude agents --json`, `/resume` and the terminal title show; with only the first, the second is the folder's name plus a random suffix, and neither can look up the other.
+    A flag that takes several values, such as `--add-dir`, takes a prompt after it as one more, and the session comes up connected and idle with no task; hence the `--` before every prompt.
+18. **`CLAUDE_CONFIG_DIR=~/.claude` is not the default account.**
+    With the variable unset Claude reads `~/.claude.json`; set, it reads `$CLAUDE_CONFIG_DIR/.claude.json`, a separate and logged-out install that shares the folder.
+    On 2026-09-26 `claude auth status` reported the login with it unset and `loggedIn: false` with it set.
+19. **tmux starts a session whose folder is missing in the home directory, and reports success.**
+    So a restart checks that the folder is there before it kills anything, whatever `--force` says.
 
 A related trap when inspecting leftovers by hand: because the worktree lives *inside* the main repo, git run in a leftover directory whose `.git` link is gone answers for the main checkout, so `git status` there reports the main repo's files.
 A leftover directory tells you nothing about the branch it held — read `git worktree list`.

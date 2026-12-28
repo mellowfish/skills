@@ -3,20 +3,16 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { type Accounts, loadAccounts } from "../lib/accounts.ts";
 import {
-  hasConversation,
-  installedVersion,
   remoteControlPill,
   remoteControlState,
-  sessionCleared,
-  sessionVersion,
   transcriptEvent,
-  transcriptOf,
-  turnMark,
-  turnSince,
-} from "../lib/harness/claudeCode.ts";
+} from "../lib/harness/remoteControl.ts";
+import { hasConversation, sessionCleared, transcriptOf } from "../lib/harness/transcripts.ts";
+import { turnMark, turnSince } from "../lib/harness/turns.ts";
+import { installedVersion, sessionVersion } from "../lib/harness/versions.ts";
 import { Registry, statusDetail, versionColumn } from "../lib/registry.ts";
 import { runsSelfReap } from "../lib/selfReap.ts";
-import { configFor, fakeExec, jsonl, tempHome, write } from "./helpers.ts";
+import { configFor, fakeExec, jsonl, succeed, tempHome, write } from "./helpers.ts";
 
 const SESSION_ID = "11111111-2222-3333-4444-555555555555";
 const STARTED = Date.parse("2026-11-19T10:00:00Z");
@@ -25,7 +21,7 @@ function makeMachine(map = "personal\t~/.claude\nwork\t~/work-claude\n") {
   const home = tempHome();
   write({ file: join(home, ".config", "sessions", "accounts"), body: map });
   const config = configFor({ home, env: { CLAUDE_CONFIG_DIR: "/inherited" } });
-  return { home, config, accounts: loadAccounts(config) };
+  return { home, config, accounts: succeed(loadAccounts(config)) };
 }
 
 function transcript({
@@ -67,8 +63,8 @@ describe("Registry", () => {
     );
     const registry = Registry.load({ exec, config, accounts });
     expect(registry.agents).toEqual([
-      { pid: 1, cwd: "/a", status: "idle", account: "personal" },
-      { pid: 2, cwd: "/b", account: "work" },
+      { pid: "1", cwd: "/a", status: "idle", account: "personal" },
+      { pid: "2", cwd: "/b", account: "work" },
     ]);
     expect(exec.calls.map((call) => call.args)).toEqual([
       ["agents", "--json"],
@@ -85,17 +81,40 @@ describe("Registry", () => {
     expect(Registry.load({ exec, config, accounts }).agents).toEqual([]);
   });
 
+  it("reads a field of the wrong type as absent, and still sees who holds a folder", () => {
+    const { config } = makeMachine();
+    const accounts = {
+      implicit: true,
+      file: "",
+      list: [{ name: "default", dir: "/x" }],
+    } as Accounts;
+    const reported = [
+      { cwd: "/r", status: 3, startedAt: "soon" },
+      null,
+      "x",
+      { pid: "8", name: 1 },
+    ];
+    const exec = fakeExec(() => JSON.stringify(reported));
+    const registry = Registry.load({ exec, config, accounts });
+    expect(registry.agents).toEqual([
+      { cwd: "/r", account: "default" },
+      { pid: "8", account: "default" },
+    ]);
+    expect(registry.inCwd({ dir: "/r" })).toHaveLength(1);
+    expect(registry.status("8")).toBe("unknown");
+  });
+
   it("looks up by pid as a string, and by cwd excluding one pid", () => {
     const registry = new Registry([
       {
-        pid: 10,
+        pid: "10",
         account: "a",
         cwd: "/r",
         sessionId: SESSION_ID,
         startedAt: STARTED,
         waitingFor: "x",
       },
-      { pid: 11, account: "b", cwd: "/r", status: "busy" },
+      { pid: "11", account: "b", cwd: "/r", status: "busy" },
     ]);
     expect(registry.status("10")).toBe("unknown");
     expect(registry.isRegistered("10")).toBe(true);
@@ -103,8 +122,10 @@ describe("Registry", () => {
     expect(registry.status("11")).toBe("busy");
     expect(registry.accountOf("11")).toBe("b");
     expect(registry.sessionRecord("10")).toEqual({ sessionId: SESSION_ID, startedAt: STARTED });
-    expect(registry.sessionRecord("99")).toEqual({ sessionId: "", startedAt: 0 });
-    expect(registry.inCwd({ dir: "/r", exceptPid: "10" }).map((agent) => agent.pid)).toEqual([11]);
+    expect(registry.sessionRecord("99")).toEqual({ sessionId: undefined, startedAt: 0 });
+    expect(registry.inCwd({ dir: "/r", exceptPid: "10" }).map((agent) => agent.pid)).toEqual([
+      "11",
+    ]);
     expect(statusDetail({ status: "waiting", agent: registry.byPid("10"), cleared: true })).toBe(
       "waiting(x,cleared)"
     );
@@ -330,7 +351,7 @@ describe("transcriptEvent", () => {
         sessionId: SESSION_ID,
         startedMs: Date.parse("2026-11-19T10:06:00Z"),
       })
-    ).toBe("");
+    ).toBeUndefined();
   });
 
   it("classifies archive, auth and other failures, and lets /remote-control clear a banner", () => {
@@ -361,7 +382,9 @@ describe("transcriptEvent", () => {
         })
       ),
     });
-    expect(transcriptEvent({ accounts, sessionId: SESSION_ID, startedMs: STARTED })).toBe("");
+    expect(
+      transcriptEvent({ accounts, sessionId: SESSION_ID, startedMs: STARTED })
+    ).toBeUndefined();
   });
 
   it("ignores a banner quoted in a non-system record", () => {
@@ -375,7 +398,9 @@ describe("transcriptEvent", () => {
         content: "Remote Control disconnected",
       }),
     });
-    expect(transcriptEvent({ accounts, sessionId: SESSION_ID, startedMs: STARTED })).toBe("");
+    expect(
+      transcriptEvent({ accounts, sessionId: SESSION_ID, startedMs: STARTED })
+    ).toBeUndefined();
   });
 
   it("follows the bridge into sibling transcripts written since launch", () => {
@@ -430,7 +455,7 @@ describe("transcriptEvent", () => {
 
 describe("remoteControlState", () => {
   const registry = new Registry([
-    { pid: 7, account: "personal", sessionId: SESSION_ID, startedAt: STARTED },
+    { pid: "7", account: "personal", sessionId: SESSION_ID, startedAt: STARTED },
   ]);
   const pane = (text: string) =>
     fakeExec((call) =>
@@ -496,7 +521,7 @@ describe("remoteControlState", () => {
   });
 
   it("reads the pill only at end of line", () => {
-    expect(remoteControlPill("ran /rc earlier today\n")).toBe("");
+    expect(remoteControlPill("ran /rc earlier today\n")).toBeUndefined();
     expect(remoteControlPill("logo   /rc\nbody\n")).toBe("/rc");
     expect(remoteControlPill("a /rc connecting\nb /rc failed\n")).toBe("/rc failed");
   });
@@ -504,7 +529,7 @@ describe("remoteControlState", () => {
 
 describe("versions", () => {
   const registry = new Registry([
-    { pid: 7, account: "personal", sessionId: SESSION_ID, startedAt: STARTED },
+    { pid: "7", account: "personal", sessionId: SESSION_ID, startedAt: STARTED },
   ]);
 
   it("reads a tmux pane's process title, else the transcript's last version", () => {

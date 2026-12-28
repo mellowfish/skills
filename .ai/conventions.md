@@ -33,7 +33,7 @@ ESLint enforces the rules marked *(lint)*.
   The lint cannot tell what a package offers, so check before importing its default.
 - **Import another folder's code through its `index.ts`** when it has one: what the index leaves out is internal on purpose.
   A test of one of those internals imports its file directly.
-- **A function is at most 40 lines** *(lint)*, blank lines and comments not counted; tests are exempt, and so is `spawn` until its long functions are split.
+- **A function is at most 40 lines** *(lint)*, blank lines and comments not counted; tests are exempt, and so is `spawn`'s fake machine.
 - **Classes put public methods first**, then the private ones they rely on.
 - **A fixed set of values is defined once**, and types, lookups and checks derive from it.
   Under `skills/` that is an `as const` list, since Node can't strip an `enum`; see `stack.md`.
@@ -50,7 +50,7 @@ ESLint enforces the rules marked *(lint)*.
 - **Throw** for what nobody handles, such as a missing binary or an unreadable disk.
 - **An error is a typed object with a `reason` code**, never a string, so no caller reads a message to learn what happened.
 - **An error becomes words in one place**, with one message per `reason`, so a reason nobody handled fails to compile; the script's entry picks the exit code.
-  Where there are many, write a table of messages and derive the error type from it, as `branch-review`'s `refusal.ts` does.
+  Where there are many, write a table of messages and derive the error type from it, as `refusal.ts` in `branch-review` and `spawn` does.
 - **Chain with `andThen`** when each step needs only the last one's value, and use `safeTry` when a step needs several earlier ones.
 - **A returned `Result` is never ignored** *(lint)*, whether by a bare call, `void`, or a callback whose caller ignores what it returns.
   One kept in a variable and never checked passes, if the variable is read at all.

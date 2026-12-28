@@ -62,7 +62,7 @@ Counts are from the start of the work and exclude tests.
 - [x] **Phase 2: File names, names and parameters** — done on this branch, in the commit that renames the files; [spec](phases/names-and-parameters.md); ends the first pull request.
 - [x] **Phase 3: The result module** — done on this branch, in the commit that adds `result.ts`; [spec](phases/result-module.md); choices made on the way are in the [log](LOG.md).
 - [x] **Phase 4: `bin/`, `branch-review` and `planning` logic** — done on this branch, in the commit that splits `prepare.ts`; [spec](phases/logic.md); choices made on the way are in the [log](LOG.md).
-- [ ] **Phase 5: `spawn` logic** — [spec](phases/logic.md); ends the second pull request.
+- [x] **Phase 5: `spawn` logic** — done on this branch, in the commit that adds `spawn`'s `refusal.ts`; [spec](phases/logic.md); choices made on the way are in the [log](LOG.md); ends the second pull request.
 
 ## Open questions
 

@@ -1,259 +1,188 @@
-/**
- * Roots: named folders the tool searches for folders to run sessions in, kept in
- * `~/.config/sessions/roots`, one `name<TAB>path` line each, with optional `depth=N` and
- * `label=Text` fields after. Maintained by the `roots` verbs, so nobody edits the file by hand.
- *
- * Roots are optional: a folder given as a path always works, and once started it is on the
- * roster, so its name works from then on. There is no built-in default root.
- */
-import { type Dirent, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { type Config, SessionsError } from "./config.ts";
+import { existsSync, mkdirSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { type Config } from "./config.ts";
+import { isGit } from "./git.ts";
+import { expandPath, isDir, namesIn, readText } from "./paths.ts";
+import { type Refusal, refuse } from "./refusal.ts";
+import { Result, ok } from "./result.ts";
 import { writeFileAtomic } from "./writeFile.ts";
 
 export interface Root {
   name: string;
-  /** Absolute. */
   path: string;
   /** How many levels down folders are looked for; 1 is the root's direct children. */
   depth: number;
-  /** Prefixes the display name a folder under this root starts with: `Wiki: Notes`. */
+  /** Goes before the display name of a folder under this root: `Wiki: Notes`. */
   label?: string;
 }
 
-/** A root's name appears in `<root>:<name>` and in a scoped tmux name, so it is kept plain. */
 const NAME = /^[A-Za-z0-9_-]+$/;
+const DEPTH = /^[1-9]\d*$/;
 
-function parse({
-  file,
-  line,
-  lineNumber,
-}: {
-  file: string;
-  line: string;
-  lineNumber: number;
-}): Root {
-  const [name, dir, ...fields] = line.split("\t");
-  if (!name || !dir)
-    throw new SessionsError(
-      `${file}:${lineNumber}: expected name<TAB>path — fix it with \`sessions roots remove\` and \`roots add\``
-    );
-  const root: Root = { name, path: dir, depth: 1 };
+function parseRoot({ line, at }: { line: string; at: string }): Result<Root, Refusal> {
+  const [name, path, ...fields] = line.split("\t");
+  if (!name || !path) return refuse({ reason: "ROOT_LINE_MALFORMED", at });
+  const root: Root = { name, path, depth: 1 };
+  // A field it does not know is left alone: a newer version may have written it.
   for (const field of fields) {
-    const equalsAt = field.indexOf("=");
-    const key = field.slice(0, equalsAt);
-    const value = field.slice(equalsAt + 1);
-    if (key === "depth" && /^[1-9]\d*$/.test(value)) root.depth = Number(value);
-    else if (key === "label" && value) root.label = value;
-    // An unknown field is left alone: a newer version may have written it.
+    const [, key, value = ""] = /^([^=]*)=(.*)$/.exec(field) ?? [];
+    if (key === "depth" && DEPTH.test(value)) root.depth = Number(value);
+    if (key === "label" && value) root.label = value;
   }
-  return root;
+  return ok(root);
 }
 
-export function readRoots(config: Config): Root[] {
-  let text: string;
-  try {
-    text = readFileSync(config.rootsFile, "utf8");
-  } catch {
-    return [];
-  }
-  return text
-    .split("\n")
-    .map((line, index) => [line, index + 1] as const)
-    .filter(([line]) => line.trim() !== "" && !line.startsWith("#"))
-    .map(([line, lineNumber]) => parse({ file: config.rootsFile, line, lineNumber }));
+export function readRoots({ rootsFile }: Pick<Config, "rootsFile">): Result<Root[], Refusal> {
+  const lines = (readText(rootsFile) ?? "").split("\n").map((line, index) => ({
+    line,
+    at: `${rootsFile}:${index + 1}`,
+  }));
+  return Result.combine(
+    lines.filter(({ line }) => line.trim() !== "" && !line.startsWith("#")).map(parseRoot)
+  );
 }
+
+const lineFor = ({ name, path, depth, label }: Root) =>
+  [name, path, depth !== 1 && `depth=${depth}`, label && `label=${label}`]
+    .filter(Boolean)
+    .join("\t");
 
 function writeRoots({ config, roots }: { config: Config; roots: Root[] }) {
   mkdirSync(dirname(config.rootsFile), { recursive: true });
-  const line = (root: Root) =>
-    [
-      root.name,
-      root.path,
-      ...(root.depth !== 1 ? [`depth=${root.depth}`] : []),
-      ...(root.label ? [`label=${root.label}`] : []),
-    ].join("\t");
+  const sorted = [...roots].sort((first, second) => first.name.localeCompare(second.name));
   writeFileAtomic({
     file: config.rootsFile,
-    content: [...roots]
-      .sort((first, second) => first.name.localeCompare(second.name))
-      .map((root) => `${line(root)}\n`)
-      .join(""),
+    content: sorted.map((root) => `${lineFor(root)}\n`).join(""),
   });
 }
 
-/** `~/x` and relative paths, made absolute. */
-export function expandPath({
-  config,
-  path,
-  cwd,
-}: {
-  config: Config;
-  path: string;
-  cwd: string;
-}): string {
-  if (path === "~") return config.home;
-  if (path.startsWith("~/")) return join(config.home, path.slice(2));
-  return resolve(cwd, path);
-}
-
-/** Add a root, or replace the one of that name. Returns whether one was replaced. A dry run checks
- * everything and writes nothing. */
-export function addRoot({
-  config,
-  ...options
-}: {
-  config: Config;
+export interface NewRoot {
   name: string;
   path: string;
   depth?: string;
   label?: string;
-  cwd: string;
-  dry?: boolean;
-}): { root: Root; replaced?: Root } {
-  if (!NAME.test(options.name))
-    throw new SessionsError(
-      `roots add: '${options.name}' is not a usable root name — letters, digits, - and _ only, since it is typed as <root>:<name>`
-    );
-  const dir = expandPath({ config, path: options.path, cwd: options.cwd });
-  if (!isDir(dir)) throw new SessionsError(`roots add: ${dir} is not a directory`);
-  let depth = 1;
-  if (options.depth !== undefined) {
-    if (!/^[1-9]\d*$/.test(options.depth))
-      throw new SessionsError(
-        `roots add: --depth takes a whole number from 1, not '${options.depth}'`
-      );
-    depth = Number(options.depth);
-  }
-  if (options.label !== undefined && (options.label.trim() === "" || /[\t\n]/.test(options.label)))
-    throw new SessionsError("roots add: --label needs some text, and no tabs or newlines");
-  const roots = readRoots(config);
-  const replaced = roots.find((root) => root.name === options.name);
-  const root: Root = {
-    name: options.name,
-    path: dir,
-    depth,
-    ...(options.label ? { label: options.label } : {}),
-  };
-  if (!options.dry)
-    writeRoots({ config, roots: [...roots.filter((root) => root.name !== options.name), root] });
-  return { root, replaced };
+}
+
+function checkRoot({
+  config,
+  cwd,
+  name,
+  path: typed,
+  depth = "1",
+  label,
+}: { config: Config; cwd: string } & NewRoot): Result<Root, Refusal> {
+  if (!NAME.test(name)) return refuse({ reason: "ROOT_NAME_INVALID", name });
+  const path = expandPath({ config, path: typed, cwd });
+  if (!isDir(path)) return refuse({ reason: "ROOT_NOT_A_DIRECTORY", dir: path });
+  if (!DEPTH.test(depth)) return refuse({ reason: "ROOT_DEPTH_INVALID", depth });
+  if (label !== undefined && (label.trim() === "" || /[\t\n]/.test(label)))
+    return refuse({ reason: "ROOT_LABEL_INVALID" });
+  return ok({ name, path, depth: Number(depth), ...(label && { label }) });
+}
+
+export function addRoot({
+  config,
+  dry = false,
+  ...options
+}: { config: Config; cwd: string; dry?: boolean } & NewRoot): Result<
+  { root: Root; replaced: boolean },
+  Refusal
+> {
+  return checkRoot({ config, ...options }).andThen((root) =>
+    readRoots(config).map((roots) => {
+      const others = roots.filter((other) => other.name !== root.name);
+      if (!dry) writeRoots({ config, roots: [...others, root] });
+      return { root, replaced: others.length < roots.length };
+    })
+  );
 }
 
 export function removeRoot({
   config,
   name,
-  dry = false,
+  dry,
 }: {
   config: Config;
   name: string;
-  dry?: boolean;
-}): Root {
-  const roots = readRoots(config);
-  const hit = roots.find((root) => root.name === name);
-  if (!hit)
-    throw new SessionsError(
-      `roots remove: no root named '${name}' — ${roots.length ? `it has: ${roots.map((root) => root.name).join(", ")}` : "none are registered"}`
-    );
-  if (!dry) writeRoots({ config, roots: roots.filter((root) => root.name !== name) });
-  return hit;
+  dry: boolean;
+}): Result<Root, Refusal> {
+  return readRoots(config).andThen((roots): Result<Root, Refusal> => {
+    const removed = roots.find((root) => root.name === name);
+    if (!removed)
+      return refuse({ reason: "ROOT_NOT_REGISTERED", name, known: roots.map((root) => root.name) });
+    if (!dry) writeRoots({ config, roots: roots.filter((root) => root !== removed) });
+    return ok(removed);
+  });
 }
 
-export function isDir(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Whether a session can run in `dir`: it holds a `.git` (a repo, or a linked worktree) or the
- * harness's marker file.
- */
-export function isFolder({ config, dir }: { config: Config; dir: string }): boolean {
-  return (
-    isDir(dir) && (existsSync(join(dir, ".git")) || existsSync(join(dir, config.harness.marker)))
-  );
-}
-
-/** Whether `dir` is a git checkout: what the branch column and the worktree verbs need. */
-export const isGit = (dir: string) => existsSync(join(dir, ".git"));
-
-/** Undotted child directories in name order, following links. */
-function subdirs(dir: string): string[] {
-  let entries: Dirent[];
-  try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  return entries
-    .filter((entry) => !entry.name.startsWith("."))
-    .filter(
-      (entry) => entry.isDirectory() || (entry.isSymbolicLink() && isDir(join(dir, entry.name)))
-    )
-    .map((entry) => entry.name)
-    .sort();
-}
+/** Whether a session can run in `dir`. */
+export const isFolder = ({
+  config,
+  dir,
+}: {
+  config: Pick<Config, "harness">;
+  dir: string;
+}): boolean => isDir(dir) && (isGit(dir) || existsSync(join(dir, config.harness.marker)));
 
 export interface Found {
   dir: string;
   root: Root;
-  /** The folder's path under its root: its name there, `org/api` below depth 1. */
+  /** Its path under the root: `org/api` below depth 1. */
   relativePath: string;
 }
 
-/**
- * The folders under a root, by bounded walk to its depth. A folder is not searched inside, so a
- * monorepo's packages with their own marker file stay part of it, and dotted directories are
- * skipped, so a worktree inside a repo never shows up as a folder of its own.
- */
-export function foldersUnder({ config, root }: { config: Config; root: Root }): Found[] {
-  const out: Found[] = [];
-  const walk = ({
-    dir,
-    relativePath,
-    depth,
-  }: {
-    dir: string;
-    relativePath: string;
-    depth: number;
-  }) => {
-    for (const name of subdirs(dir)) {
-      const path = join(dir, name);
-      const childPath = relativePath ? `${relativePath}/${name}` : name;
-      if (isFolder({ config, dir: path })) out.push({ dir: path, root, relativePath: childPath });
-      else if (depth < root.depth) walk({ dir: path, relativePath: childPath, depth: depth + 1 });
-    }
-  };
-  walk({ dir: root.path, relativePath: "", depth: 1 });
-  return out;
+/** Skips dotted folders, and never looks inside a folder it found. */
+export function foldersUnder({
+  config,
+  root,
+}: {
+  config: Pick<Config, "harness">;
+  root: Root;
+}): Found[] {
+  const walk = ({ dir, depth }: { dir: string; depth: number }): Found[] =>
+    namesIn(dir)
+      .filter((name) => !name.startsWith("."))
+      .map((name) => join(dir, name))
+      .filter(isDir)
+      .flatMap((path) => {
+        if (isFolder({ config, dir: path }))
+          return [{ dir: path, root, relativePath: relative(root.path, path) }];
+        return depth < root.depth ? walk({ dir: path, depth: depth + 1 }) : [];
+      });
+  return walk({ dir: root.path, depth: 1 });
 }
 
-/** Every folder under every root. */
-export const allFolders = (config: Config) =>
-  readRoots(config).flatMap((root) => foldersUnder({ config, root }));
-
-/**
- * The root a folder sits under, within that root's depth, as `{root, relativePath}`; the deepest
- * root wins when roots nest.
- */
-export function rootOf({
+export const allFolders = ({
   config,
+  roots,
+}: {
+  config: Pick<Config, "harness">;
+  roots: Root[];
+}): Found[] => roots.flatMap((root) => foldersUnder({ config, root }));
+
+function pathUnder({ root, dir }: { root: Root; dir: string }): string | undefined {
+  const path = relative(root.path, dir);
+  if (!path || path.startsWith("..") || isAbsolute(path)) return undefined;
+  const parts = path.split(sep);
+  const reachable = parts.length <= root.depth && !parts.some((part) => part.startsWith("."));
+  return reachable ? parts.join("/") : undefined;
+}
+
+/** The deepest root wins when roots nest. */
+export function rootOf({
+  roots,
   dir,
 }: {
-  config: Config;
+  roots: Root[];
   dir: string;
 }): { root: Root; relativePath: string } | undefined {
-  let best: { root: Root; relativePath: string } | undefined;
-  for (const root of readRoots(config)) {
-    const relativePath = relative(root.path, dir);
-    if (!relativePath || relativePath.startsWith("..") || isAbsolute(relativePath)) continue;
-    const parts = relativePath.split(sep);
-    if (parts.length > root.depth || parts.some((part) => part.startsWith("."))) continue;
-    if (!best || root.path.length > best.root.path.length)
-      best = { root, relativePath: parts.join("/") };
-  }
-  return best;
+  return roots
+    .flatMap((root) => {
+      const relativePath = pathUnder({ root, dir });
+      return relativePath === undefined ? [] : [{ root, relativePath }];
+    })
+    .reduce<{ root: Root; relativePath: string } | undefined>(
+      (best, found) => (!best || found.root.path.length > best.root.path.length ? found : best),
+      undefined
+    );
 }

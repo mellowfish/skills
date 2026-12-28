@@ -21,19 +21,34 @@ Unlike `branch-review`, nothing here needs the plugin: the folder copied into a 
   It prefers the command because an allow rule matches the start of a command, and the skill's folder sits in a plugin cache path that changes with every update.
 - **A plugin `bin/` folder was rejected.** Claude Code puts it on the Bash tool's `PATH` only, never the person's shell or tmux, and since every plugin here has the repo root as its source, a `bin/` would reach every plugin's users.
 - **`setup --link` links the marketplace clone's launcher, not the cache copy it runs from**, since an update leaves the old cache folder behind and a link into it goes stale.
+  An update clones the marketplace afresh beside the old clone and swaps it in, so that path stays, and one that fails leaves the old clone (checked through a real install and update on 2.1.354 on 2026-12-21).
   The mapping is the harness's `stablePath`; it is the one path in the tool that depends on how Claude Code lays out plugins, so check it when an install stops linking.
   The linked command can run a newer commit than the installed skill text while an update is pending.
 - Renaming or moving the launcher breaks every link to it silently.
 
 ## The harness seam
 
-Everything specific to Claude Code sits in [`scripts/lib/harness/claudeCode.ts`](scripts/lib/harness/claudeCode.ts), behind the interface in [`scripts/lib/harness/index.ts`](scripts/lib/harness/index.ts): launch arguments, continue and resume, liveness and version from the process, the session registry, Remote Control state, transcripts and the cleared state, include approval and the trust warning, where worktrees go and how they are locked, an account's environment, and the folder marker.
+Everything specific to Claude Code sits in [`scripts/lib/harness/`](scripts/lib/harness/), behind the interface in its [`index.ts`](scripts/lib/harness/index.ts), with a module for each concern: launch arguments, continue and resume, liveness and version from the process, the session registry, Remote Control state, transcripts and the cleared state, include approval and the trust warning, where worktrees go and how they are locked, an account's environment, and the folder marker.
 Only that harness ships, and there is no `--harness` flag or setting.
 
 - **Why a seam with one implementation:** a second harness is a plausible future, and drawing the line while the code was being reworked was cheap; a general abstraction built now would be a guess at its shape.
 - **Names outside the seam are neutral** — the `REMOTE` column, `agentPaneAt`, the `sessions-account` file — and output that names the process takes the harness's `name`.
 - [`scripts/lib/usage.ts`](scripts/lib/usage.ts) is the one file outside the seam allowed to name Claude, since the help describes the harness that ships.
-- [`scripts/test/seam.test.ts`](scripts/test/seam.test.ts) is the check: no module outside `harness/` and `usage.ts` names Claude in code, and none imports the Claude Code module.
+- [`scripts/test/seam.test.ts`](scripts/test/seam.test.ts) is the check: no module outside `harness/` and `usage.ts` names Claude in code, and none imports anything from it but the index.
+
+## How the scripts are laid out
+
+- **[`scripts/lib/cli.ts`](scripts/lib/cli.ts) picks the verb and is the only place that prints a refusal**, with exit code 1.
+  Each verb's flags are in [`flags.ts`](scripts/lib/flags.ts), and what it does with them in a module of its own.
+- **A refusal is an `Err` holding a reason and its details**, never a thrown error, and every reason's message sits in one table, [`refusal.ts`](scripts/lib/refusal.ts).
+  The type is derived from the table, so a reason without a message does not compile.
+  A session a pass skips, and a branch or worktree `reap` keeps, take their reasons from the same table.
+- **What nobody can act on still throws**, such as an unreadable disk or a name that breaks the prefix guard.
+  The watcher and the reaper catch everything, since nobody is there to see them fail.
+- **The machine is read once per run**, in [`context.ts`](scripts/lib/context.ts): the account map, the roots, the roster and the registry, each checked as it is read.
+  A roster write starts from the file again, so what another run wrote meanwhile is kept.
+- **A verb plans every session before it acts on one**, so whatever can refuse the whole pass does so with nothing killed.
+  [`worktreePlan.ts`](scripts/lib/worktreePlan.ts) holds everything that can refuse a worktree start, and [`worktreeStart.ts`](scripts/lib/worktreeStart.ts) what happens once the worktree exists: any refusal from there rolls it back, until the session is up.
 
 ## Design calls the code does not explain
 
@@ -97,12 +112,26 @@ The tool keeps its own guards underneath: the `ps-` and `wts-` prefixes as the a
 - **A `resume` sweep skips a worktree with no conversation on any account**, since sessions make worktrees for their own use and a blank session in each is noise.
   A transcript with no prompt and no reply is not a conversation, or one blank launch would bring the worktree back at every reboot.
   The cost is that a session started and never prompted does not come back by itself; naming it starts it.
+- **A label is cut at 80 characters**, only to keep a free-typed one from becoming a sentence; git and tmux take far longer names.
+  A PR's head branch is never cut: the cap was once 48, and one lost a word to it.
+- **The brief is copied into the worktree and named by a relative path.**
+  Pointed at the original, the first real session stalled at once on a permission to read outside its folder; the copy also survives a compaction, so a long session can read its brief again.
+- **`reap`'s guards, in the order they bite:**
+  1. A `busy` or unregistered session is left alone; `--force` overrides this guard and no other.
+  2. A worktree somebody else's session is in is left alone, whatever `--force` says.
+  3. The worktree is removed without git's `--force`, so git refuses one with uncommitted or untracked work.
+     Its lock is taken off first, since beating a lock takes `--force` twice, which would override that refusal too; a worktree that stays is locked again.
+  4. A detached worktree goes only when some ref holds its commit, since git removes a clean one without a word.
+  5. The branch goes only once its work is merged, or the person has said it may; a pushed copy is not proof, since it may since have been deleted or rewritten.
 - **`reap` takes one worktree per call, and never `--all`**: a sweep would remove every clean worktree, an open PR's included, and each worktree's work wants judging first.
   `--delete-branch` is also a person's answer about one branch, which a list of names would stretch over the rest.
   It never touches residue whose `.git` link is gone, since git run there answers for the main checkout and would read the removal as done.
 - **The brief `start` copies in is the only untracked file `reap` ignores.** Counting it kept every worktree started the way the skill says to.
   A lockfile left by `--install` still counts as work, so a repo that commits none needs it deleted first; [cleanup.md](references/cleanup.md) says how to tell.
-- **`reap --self` is two processes**, laid out at the top of [`selfReap.ts`](scripts/lib/selfReap.ts): `reap` kills before it judges, so a session running it on itself would die with nobody told what was kept.
+- **`reap --self` is two processes**, because `reap` kills before it judges, so a session running it on itself would die with nobody told what was kept.
+  The command half, [`selfReap.ts`](scripts/lib/selfReap.ts), checks and hands over through a job file.
+  The reaper, [`selfReaper.ts`](scripts/lib/selfReaper.ts), waits in a tmux session of its own for the turn to end, checks everything again and runs the ordinary `reap`; it deletes the job once the session is gone, or writes in it why not.
+  The reaper never waits for the command, so reporting back cannot hold up a reap.
   The command half checks first and stays as a background command, because its exit is the only way to say something in a session without typing into its pane, which could answer an open dialog.
 - **It reads the end of the turn from the transcript, not from `idle`**: that waiting command keeps the session `busy` ([fact 14](references/environment-facts.md)).
 - **Any new turn cancels a self-reap**, rather than reaping at the next idle, since whoever sent the message is still using the session; a slash command counts.

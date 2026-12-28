@@ -1,14 +1,11 @@
-/**
- * Work that outlives the command that asked for it: this tool run again, under an internal verb, in
- * a tmux session of its own. The session goes when the work ends.
- */
 import { envWords } from "./accounts.ts";
-import type { RunResult } from "./exec.ts";
-import type { Context } from "./primary.ts";
+import { type Context } from "./context.ts";
+import { type RunResult } from "./exec.ts";
+import { newSession } from "./tmux.ts";
 
-/** Start `sessions <args>` in the detached tmux session `name`. */
+/** Run this tool again in a tmux session of its own, which outlives the command that asks. */
 export function detach({
-  context,
+  context: { exec, config },
   name,
   cwd,
   args,
@@ -18,16 +15,12 @@ export function detach({
   cwd: string;
   args: string[];
 }): RunResult {
-  const { exec, config } = context;
-  // The tmux server's environment is whatever first started it, so what this run relies on goes
-  // along: a PATH that finds git, gh and node, where this tool's files are, and the account.
-  const { unset, set } = config.harness.accountEnv(config.harness.defaultAccountDir());
-  const own = Object.entries(config.env).flatMap(([name, value]) =>
-    value && (name === "PATH" || name.startsWith("SESSIONS_")) ? [[name, value]] : []
+  const { env, harness, launcher } = config;
+  // The tmux server's environment is whatever first started it, so what this run needs goes along.
+  const own = Object.entries(env).flatMap(([variable, value]) =>
+    value && (variable === "PATH" || variable.startsWith("SESSIONS_")) ? [[variable, value]] : []
   );
+  const { unset, set } = harness.accountEnv(harness.defaultAccountDir());
   const words = envWords({ unset, set: { ...set, ...Object.fromEntries(own) } });
-  return exec.run({
-    command: "tmux",
-    args: ["new-session", "-d", "-s", name, "-c", cwd, ...words, config.launcher, ...args],
-  });
+  return newSession({ exec, session: name, dir: cwd, argv: [...words, launcher, ...args] });
 }

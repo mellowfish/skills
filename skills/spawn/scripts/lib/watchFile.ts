@@ -1,7 +1,7 @@
-/** `watch.json`: the one watch there is, saved by the pass that starts it and by its watcher. */
-import { readFileSync } from "node:fs";
-import type { Launch } from "./report.ts";
+import { readText } from "./paths.ts";
+import { type Launch } from "./report.ts";
 import {
+  decodeJson,
   hasShape,
   isListOf,
   isNumber,
@@ -15,15 +15,14 @@ import { writeFileAtomic } from "./writeFile.ts";
 const VERSION = 2;
 
 export interface Watch {
-  /** The tmux session of the watcher this file belongs to. Never renamed: see MAINTAINING.md. */
+  /** Its tmux session. Never renamed, since an old watcher looks for it: see `MAINTAINING.md`. */
   watcher: string;
   startedAt: number;
   until: number;
   launches: Launch[];
   relaunched: string[];
-  /** Relaunches that did not take, with the command that tries again. */
+  /** Relaunches that did not take. */
   lost: { session: string; why: string; retry: string }[];
-  /** Set once it is over. */
   done?: {
     at: number;
     connected: number;
@@ -93,19 +92,13 @@ const fromV1 = ({ launches, lost, done, ...rest }: WatchV1): Watch => ({
 
 /* eslint-enable id-denylist */
 
-/** The last watch, or undefined when there is none this version can read. */
+/** The last watch, when this version can read it. */
 export function readWatch(file: string): Watch | undefined {
-  let saved: unknown;
-  try {
-    saved = JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return undefined;
-  }
-  if (!isRecord(saved)) return undefined;
+  const saved = decodeJson({ text: readText(file) ?? "", is: isRecord }).unwrapOr(undefined);
+  if (!saved) return undefined;
   const version = versionOf(saved);
   if (version === 1 && isWatchV1(saved)) return fromV1(saved);
-  if (version === VERSION && isWatch(saved)) return saved;
-  return undefined;
+  return version === VERSION && isWatch(saved) ? saved : undefined;
 }
 
 export const writeWatch = ({ file, watch }: { file: string; watch: Watch }) =>

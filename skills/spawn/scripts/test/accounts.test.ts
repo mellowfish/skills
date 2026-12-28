@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { accountEnv, applyEnv, envWords, loadAccounts, resolveAccount } from "../lib/accounts.ts";
-import { configFor, fakeExec, tempHome, write } from "./helpers.ts";
+import { configFor, fakeExec, refusalOf, succeed, tempHome, write } from "./helpers.ts";
 
 function withMap({ body, env = {} }: { body: string; env?: NodeJS.ProcessEnv }) {
   const home = tempHome();
@@ -12,12 +12,12 @@ function withMap({ body, env = {} }: { body: string; env?: NodeJS.ProcessEnv }) 
 describe("loadAccounts", () => {
   it("with no map is one implicit default account on the inherited folder", () => {
     const home = tempHome();
-    expect(loadAccounts(configFor({ home }))).toMatchObject({
+    expect(succeed(loadAccounts(configFor({ home })))).toMatchObject({
       implicit: true,
       list: [{ name: "default", dir: join(home, ".claude") }],
     });
     expect(
-      loadAccounts(configFor({ home, env: { CLAUDE_CONFIG_DIR: "/x/work" } })).list[0]!.dir
+      succeed(loadAccounts(configFor({ home, env: { CLAUDE_CONFIG_DIR: "/x/work" } }))).list[0]!.dir
     ).toBe("/x/work");
   });
 
@@ -25,7 +25,7 @@ describe("loadAccounts", () => {
     const { home, config } = withMap({
       body: "# accounts\n\npersonal\t~/.claude\r\nwork\t/x/work/\n",
     });
-    expect(loadAccounts(config)).toMatchObject({
+    expect(succeed(loadAccounts(config))).toMatchObject({
       implicit: false,
       list: [
         { name: "personal", dir: join(home, ".claude") },
@@ -41,7 +41,7 @@ describe("loadAccounts", () => {
     ["a\t/x\na\t/y\n", /:2: account 'a' is listed twice/],
     ["# only a comment\n", /lists no accounts — add one, or delete the file/],
   ])("refuses %j", (body, message) => {
-    expect(() => loadAccounts(withMap({ body }).config)).toThrow(message);
+    expect(refusalOf(loadAccounts(withMap({ body }).config))).toMatch(message);
   });
 });
 
@@ -50,7 +50,7 @@ describe("accountEnv", () => {
     const home = tempHome();
     const config = configFor({ home });
     const ae = accountEnv({
-      accounts: loadAccounts(config),
+      accounts: succeed(loadAccounts(config)),
       name: "default",
       harness: config.harness,
     });
@@ -59,7 +59,7 @@ describe("accountEnv", () => {
 
   it("unsets CLAUDE_CONFIG_DIR for ~/.claude and sets it for any other folder", () => {
     const { config } = withMap({ body: "personal\t~/.claude\nwork\t/x/work\n" });
-    const accounts = loadAccounts(config);
+    const accounts = succeed(loadAccounts(config));
     const personal = accountEnv({ accounts, name: "personal", harness: config.harness });
     expect(envWords(personal)).toEqual(["env", "-u", "CLAUDE_CONFIG_DIR"]);
     expect(
@@ -77,42 +77,40 @@ describe("accountEnv", () => {
 
 describe("resolveAccount", () => {
   const { config } = withMap({ body: "personal\t~/.claude\nwork\t/x/work\n" });
-  const accounts = loadAccounts(config);
+  const accounts = succeed(loadAccounts(config));
   const git = (value?: string) =>
     fakeExec((call) => (call.command === "git" && value ? `${value}\n` : undefined));
+
+  const chosen = (options: Parameters<typeof resolveAccount>[0]) =>
+    succeed(resolveAccount(options));
 
   it("takes --account, then remembered, then git config, then the first line", () => {
     const options = { dir: "/r", rememberedFrom: "the roster" };
     expect(
-      resolveAccount({
+      chosen({
         accounts,
         exec: git("work"),
         ...options,
         explicit: "personal",
         remembered: "work",
       })
-    ).toEqual({ ok: true, account: "personal", from: "--account" });
-    expect(
-      resolveAccount({ accounts, exec: git("personal"), ...options, remembered: "work" })
-    ).toEqual({
-      ok: true,
+    ).toEqual({ account: "personal", from: "--account" });
+    expect(chosen({ accounts, exec: git("personal"), ...options, remembered: "work" })).toEqual({
       account: "work",
       from: "the roster",
     });
-    expect(resolveAccount({ accounts, exec: git("work"), ...options })).toEqual({
-      ok: true,
+    expect(chosen({ accounts, exec: git("work"), ...options })).toEqual({
       account: "work",
       from: "git config sessions.account",
     });
-    expect(resolveAccount({ accounts, exec: git(), ...options })).toMatchObject({
-      ok: true,
+    expect(chosen({ accounts, exec: git(), ...options })).toMatchObject({
       account: "personal",
     });
   });
 
   it("asks git in the repo's directory", () => {
     const exec = git("work");
-    resolveAccount({ accounts, exec, dir: "/some/repo" });
+    chosen({ accounts, exec, dir: "/some/repo" });
     expect(exec.calls[0]!.args).toEqual([
       "-C",
       "/some/repo",
@@ -124,25 +122,19 @@ describe("resolveAccount", () => {
 
   it("refuses an unknown name rather than falling through", () => {
     const choice = resolveAccount({ accounts, exec: git("personal"), dir: "/r", explicit: "typo" });
-    expect(choice).toEqual({
-      ok: false,
-      error: `unknown account 'typo' (from --account) — ${config.accountsFile} has: personal work`,
-    });
+    expect(refusalOf(choice)).toBe(
+      `unknown account 'typo' (from --account) — ${config.accountsFile} has: personal work`
+    );
   });
 
   it("ignores a remembered account when there is no map", () => {
     const home = tempHome();
-    const implicit = loadAccounts(configFor({ home }));
-    expect(
-      resolveAccount({ accounts: implicit, exec: git(), dir: "/r", remembered: "work" })
-    ).toEqual({
-      ok: true,
+    const implicit = succeed(loadAccounts(configFor({ home })));
+    expect(chosen({ accounts: implicit, exec: git(), dir: "/r", remembered: "work" })).toEqual({
       account: "default",
       from: "no account map",
     });
-    expect(resolveAccount({ accounts: implicit, exec: git("work"), dir: "/r" })).toMatchObject({
-      ok: false,
-      error: expect.stringContaining("so the only account is 'default'"),
-    });
+    const unknown = resolveAccount({ accounts: implicit, exec: git("work"), dir: "/r" });
+    expect(refusalOf(unknown)).toContain("so the only account is 'default'");
   });
 });

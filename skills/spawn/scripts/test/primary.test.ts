@@ -3,12 +3,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { run } from "../lib/cli.ts";
 import type { Config } from "../lib/config.ts";
-import { readRoster } from "../lib/roster.ts";
 import {
   type Call,
   configFor,
   conversation,
   fakeExec,
+  readRoster,
   rosterText,
   rosterView,
   tempHome,
