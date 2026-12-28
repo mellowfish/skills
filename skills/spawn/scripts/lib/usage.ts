@@ -1,7 +1,3 @@
-/**
- * The help text. It describes the one harness that ships, in that harness's terms, so it is the one
- * file outside `harness/` that names Claude.
- */
 export const USAGE = `sessions — durable, Remote-Control-reachable Claude Code sessions in tmux, for
 folders (tmux ps-<name>) and git worktrees (tmux wts-<label>).
 

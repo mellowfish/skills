@@ -29,10 +29,10 @@ describe("the harness seam", () => {
     expect(hits).toEqual([]);
   });
 
-  it("is the only way in: nothing outside it imports the Claude Code module", () => {
+  it("is the only way in: nothing outside it imports more than its index", () => {
     const importers = readdirSync(LIB)
       .filter((name) => name.endsWith(".ts"))
-      .filter((name) => readFileSync(join(LIB, name), "utf8").includes("harness/claudeCode"));
+      .filter((name) => /harness\/(?!index\.ts)/.test(readFileSync(join(LIB, name), "utf8")));
     expect(importers).toEqual([]);
   });
 });

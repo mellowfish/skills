@@ -6,24 +6,24 @@ The same work twice: `bin/`, `branch-review` and `planning` first as the smaller
 
 ## Deliverables
 
-For each skill, done for `branch-review` and `planning`, with `spawn` left:
+For each skill:
 
-- [ ] **Boundaries:** every `JSON.parse`, and every command whose output is parsed, goes through a decoder returning a `Result` of a type the rest of the code can trust.
+- [x] **Boundaries:** every `JSON.parse`, and every command whose output is parsed, goes through a decoder returning a `Result` of a type the rest of the code can trust.
 
-- [ ] **Redundant checks removed** once the types guarantee them: `""` as "missing" becomes `undefined`, and repeated guards, casts and duplicate helpers go.
+- [x] **Redundant checks removed** once the types guarantee them: `""` as "missing" becomes `undefined`, and repeated guards, casts and duplicate helpers go.
 
-- [ ] **Refusals returned**, not thrown, and chained up to the CLI's entry.
+- [x] **Refusals returned**, not thrown, and chained up to the CLI's entry.
   That one place calls `match` and switches on the error's `reason` to pick the message and the exit code, and a reason nobody handled fails to compile.
 
-- [ ] **Long functions split** into named steps: `plan` and `assemble`; then `run`, `startWorktree`, `planResume` and `planRestartWorktrees`.
+- [x] **Long functions split** into named steps: `plan` and `assemble`; then `run`, `startWorktree`, `planResume` and `planRestartWorktrees`.
 
-- [ ] **`work-items.ts` still reports one bad row per doc**, as now.
+- [x] **`work-items.ts` still reports one bad row per doc**, as now.
   Reporting them all with `combineWithAllErrors` is a change in behaviour, for after this work.
 
-- [ ] **Comments cut last**, once a function is renamed and split, by decisions 0005 and 0007: none by default, one line of why at most.
+- [x] **Comments cut last**, once a function is renamed and split, by decisions 0005 and 0007: none by default, one line of why at most.
   A fact found nowhere else moves to `MAINTAINING.md` or `references/environment-facts.md` first, and a one-line warning stays wherever a careless edit could destroy someone's work.
 
-- [ ] **ESLint's `max-lines-per-function`** turned on once the long functions are split, so they don't grow back.
+- [x] **ESLint's `max-lines-per-function`** turned on once the long functions are split, so they don't grow back.
 
 For `bin/`, the same wherever it makes sense:
 

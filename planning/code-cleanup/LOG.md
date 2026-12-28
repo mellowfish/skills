@@ -75,3 +75,33 @@ Choices made while building, open to revisiting at review.
 - **Checked by hand:** the old and new scripts, run on the same scratch repos, gave the same output, exit codes and files: every `branch-review` subcommand and most refusals, 158 write-fence inputs, the work-items generator on good and malformed tables, and the `bin/` checks on a repo with something wrong for each to find.
 
 - **For `spawn`:** a comparison like that one is worth writing before the code changes, and the tests need only a pair of helpers, one that unwraps a success and one that returns a refusal's message.
+
+## `spawn` logic
+
+- **The account map, the roots and the roster are read once, in `context.ts`**, instead of wherever a function wanted them.
+  Reading them returns a `Result`, and passing that through every lookup would have put a `Result` on nearly every function in the skill.
+
+- **The roster became a class** holding what it read; a write starts from the file again, so two runs at once don't undo each other.
+
+- **Reasons that never reach the CLI are in the same table**: why a pass skips a session, why `reap` keeps a branch or a worktree, why a job file is refused.
+  The words are said in several places, but each reason has one message.
+
+- **The prefix guard on worktree sessions still throws**, as does an account name the map lacks once it has been resolved: only a bug gets there.
+
+- **`primary.ts`, `worktree.ts` and `worktreeSupport.ts` are gone**, split by what they do, and the Claude Code harness is a module per concern.
+  The seam test now refuses any import from `harness/` but its index.
+
+- **What differs from before:**
+  - a malformed roots, roster or names file stops every verb that needs the machine, where some, such as `stop` by path, never got as far as reading it;
+  - a roster line whose `session`, `name` or `account` is not text is refused as malformed;
+  - the keys of a `list --json` row come in another order.
+
+- **Checked by comparison:** the old and new code, run in one process on the tests' fake machine, gave the same output, exit codes, saved files and state-changing commands for 334 commands, most refusals among them.
+  It caught one slip the tests did not, the roster's order after a write, which now has a test.
+
+- **Checked against real sessions** on Claude Code 2.1.358, on a private tmux server with a roster of its own: start, list, restart, stop, resume with the conversation carried over, `reap` refusing an unregistered session and keeping unsaved work, and `reap --self` from inside the session.
+  It ran in throwaway worktrees of this repo, because Claude asked for trust in a scratch repo.
+  No bulk verb was run for real, nor the watcher.
+
+- **Found on the way, and older than this work:** the trust warning says nothing for a repo inside another trusted one, though Claude asks there ([fact 16](../../skills/spawn/references/environment-facts.md)).
+  Not fixed, since one case doesn't show where Claude stops looking.

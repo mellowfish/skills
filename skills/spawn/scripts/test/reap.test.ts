@@ -1,8 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { readRoster } from "../lib/roster.ts";
-import { write } from "./helpers.ts";
+import { readRoster, write } from "./helpers.ts";
 import { type Machine, type WorktreeOptions, makeMachine } from "./machine.ts";
 
 const LOCK = "worktree-session: live tmux session wts-x";

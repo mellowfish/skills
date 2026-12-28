@@ -1,4 +1,5 @@
-/** Checks on JSON a script saved earlier, which narrow it to the type they are written for. */
+import { type Result, err, fromThrowable, ok } from "./result.ts";
+
 type Check<Value> = (value: unknown) => value is Value;
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -29,6 +30,20 @@ export const hasShape =
     isRecord(value) &&
     Object.entries<Check<unknown>>(checks).every(([key, check]) => check(value[key]));
 
-/** The version of a saved file's shape; files from before versions existed are version 1. */
+/** Files from before versions existed are version 1. */
 export const versionOf = (saved: Record<string, unknown>): unknown =>
   saved.version === undefined ? 1 : saved.version;
+
+export interface BadJson {
+  reason: "NOT_JSON" | "WRONG_SHAPE";
+}
+
+export const parseJson = fromThrowable(
+  (text: string): unknown => JSON.parse(text),
+  (): BadJson => ({ reason: "NOT_JSON" })
+);
+
+export const decodeJson = <T>({ text, is }: { text: string; is: Check<T> }): Result<T, BadJson> =>
+  parseJson(text).andThen((value): Result<T, BadJson> =>
+    is(value) ? ok(value) : err({ reason: "WRONG_SHAPE" })
+  );

@@ -1,98 +1,98 @@
-/**
- * Named-flag parsing.
- *
- * `--flag value` and `--flag=value` both work, repeatable flags collect into a list, and a literal
- * `--` ends parsing so whatever follows passes through untouched (the harness's own args). Every
- * refusal names the fix. A text flag never takes an empty value, so an unset shell variable is caught
- * here instead of reading as the flag left out.
- */
-import { SessionsError } from "./config.ts";
+import { type Refusal, refuse } from "./refusal.ts";
+import { type Result, ok, safeTry } from "./result.ts";
 
 export interface FlagSpec {
   type: "string" | "boolean";
   repeat?: boolean;
-  /** A single-letter alias, e.g. `n` for `--dry-run`. */
+  /** A single-letter alias. */
   short?: string;
 }
 
 export type Spec = Record<string, FlagSpec>;
 
-export interface Parsed {
-  flags: Record<string, string | string[] | boolean>;
+type ValueOf<Flag extends FlagSpec> = Flag extends { type: "boolean" }
+  ? true
+  : Flag extends { repeat: true }
+    ? string[]
+    : string;
+
+export type Flags<T extends Spec> = { [Name in keyof T]?: ValueOf<T[Name]> };
+
+export interface Parsed<T extends Spec> {
+  flags: Flags<T>;
   positionals: string[];
-  /** Everything after a literal `--`. */
+  /** Everything after a literal `--`, for the harness. */
   rest: string[];
 }
 
-export function parseArgs({
+interface Written {
+  name: string;
+  /** What followed the `=`. */
+  inline?: string;
+}
+
+interface Reading {
+  verb: string;
+  spec: Spec;
+}
+
+function readFlag({ verb, spec, word }: Reading & { word: string }): Result<Written, Refusal> {
+  const unknown = (option: string) =>
+    refuse({ reason: "UNKNOWN_OPTION", verb, option, known: Object.keys(spec) });
+  if (!word.startsWith("--")) {
+    const name = Object.keys(spec).find((flag) => spec[flag]?.short === word.slice(1));
+    return name === undefined ? unknown(word) : ok({ name });
+  }
+  const [, name = "", inline] = /^--([^=]*)(?:=([^]*))?$/.exec(word) ?? [];
+  return Object.hasOwn(spec, name) ? ok({ name, inline }) : unknown(`--${name}`);
+}
+
+/** An empty value is refused: an unset shell variable must not read as the flag left out. */
+function readValue({
+  verb,
+  spec,
+  written: { name: flag, inline },
+  next,
+}: Reading & { written: Written; next: string | undefined }): Result<string | true, Refusal> {
+  if (spec[flag]?.type === "boolean")
+    return inline === undefined
+      ? ok<string | true, Refusal>(true)
+      : refuse({ reason: "FLAG_TAKES_NO_VALUE", verb, flag });
+  const value = inline ?? (next?.startsWith("-") ? undefined : next);
+  if (value === undefined) return refuse({ reason: "FLAG_NEEDS_VALUE", verb, flag });
+  return value === "" ? refuse({ reason: "FLAG_EMPTY", verb, flag }) : ok(value);
+}
+
+const isFlag = (word: string) => word.startsWith("--") || /^-[A-Za-z]$/.test(word);
+
+export function parseArgs<T extends Spec>({
   argv,
   spec,
   verb,
 }: {
   argv: string[];
-  spec: Spec;
+  spec: T;
   verb: string;
-}): Parsed {
-  const flags: Parsed["flags"] = {};
-  const positionals: string[] = [];
-  const byShort = new Map(
-    Object.entries(spec)
-      .filter(([, flagSpec]) => flagSpec.short)
-      .map(([name, flagSpec]) => [flagSpec.short!, name])
-  );
-  const known = () =>
-    Object.keys(spec)
-      .map((name) => `--${name}`)
-      .join(", ") || "none";
-
-  for (let index = 0; index < argv.length; index++) {
-    const arg = argv[index]!;
-    if (arg === "--") return { flags, positionals, rest: argv.slice(index + 1) };
-    let name: string;
-    let inline: string | undefined;
-    if (arg.startsWith("--")) {
-      const equalsAt = arg.indexOf("=");
-      name = equalsAt < 0 ? arg.slice(2) : arg.slice(2, equalsAt);
-      inline = equalsAt < 0 ? undefined : arg.slice(equalsAt + 1);
-    } else if (/^-[A-Za-z]$/.test(arg)) {
-      const long = byShort.get(arg.slice(1));
-      if (!long) throw new SessionsError(`${verb}: unknown option ${arg} — it takes: ${known()}`);
-      name = long;
-    } else {
-      positionals.push(arg);
-      continue;
+}): Result<Parsed<T>, Refusal> {
+  return safeTry<Parsed<T>, Refusal>(function* () {
+    const flags: Record<string, string | string[] | true> = {};
+    const positionals: string[] = [];
+    const end = argv.indexOf("--");
+    const words = end < 0 ? [...argv] : argv.slice(0, end);
+    for (let word = words.shift(); word !== undefined; word = words.shift()) {
+      if (!isFlag(word)) {
+        positionals.push(word);
+        continue;
+      }
+      const written = yield* readFlag({ verb, spec, word });
+      const { name, inline } = written;
+      const value = yield* readValue({ verb, spec, written, next: words[0] });
+      if (value !== true && inline === undefined) words.shift();
+      if (spec[name]?.repeat) flags[name] = [flags[name] ?? [], String(value)].flat() as string[];
+      else if (name in flags) return refuse({ reason: "FLAG_TWICE", verb, flag: name });
+      else flags[name] = value;
     }
-    const flagSpec = spec[name];
-    if (!flagSpec)
-      throw new SessionsError(`${verb}: unknown option --${name} — it takes: ${known()}`);
-    let value: string | boolean;
-    if (flagSpec.type === "boolean") {
-      if (inline !== undefined)
-        throw new SessionsError(`${verb}: --${name} takes no value — pass it bare`);
-      value = true;
-    } else if (inline !== undefined) {
-      value = inline;
-    } else {
-      const next = argv[index + 1];
-      if (next === undefined || next.startsWith("-"))
-        throw new SessionsError(
-          `${verb}: --${name} needs a value — --${name} <value>, or --${name}=<value> for one that starts with -`
-        );
-      value = next;
-      index++;
-    }
-    // An empty value is refused rather than read as absent: `--account "$UNSET"` falling back to
-    // the default account, or `--base ""` to the default base, is a silent wrong target.
-    if (value === "")
-      throw new SessionsError(`${verb}: --${name} is empty — give it a value, or leave it out`);
-    if (flagSpec.repeat) {
-      const previous = flags[name];
-      flags[name] = [...(Array.isArray(previous) ? previous : []), String(value)];
-    } else if (name in flags) {
-      throw new SessionsError(`${verb}: --${name} given twice — pass it once`);
-    } else {
-      flags[name] = value;
-    }
-  }
-  return { flags, positionals, rest: [] };
+    // `spec` decides what each flag holds, which the loop cannot show the compiler.
+    return ok({ flags: flags as Flags<T>, positionals, rest: end < 0 ? [] : argv.slice(end + 1) });
+  });
 }

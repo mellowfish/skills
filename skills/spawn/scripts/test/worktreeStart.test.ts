@@ -1,9 +1,8 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { readRoster } from "../lib/roster.ts";
-import { sanitizeLabel, timestampLabel } from "../lib/worktreeSupport.ts";
-import { write } from "./helpers.ts";
+import { sanitizeLabel, timestampLabel } from "../lib/labels.ts";
+import { readRoster, write } from "./helpers.ts";
 import { makeMachine } from "./machine.ts";
 
 const LOCK = (session: string) => `worktree-session: live tmux session ${session}`;

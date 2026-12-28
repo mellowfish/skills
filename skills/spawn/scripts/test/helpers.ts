@@ -9,7 +9,32 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { type Config, loadConfig } from "../lib/config.ts";
+import { type Places } from "../lib/context.ts";
 import type { Exec, RunOptions, RunResult } from "../lib/exec.ts";
+import { type Refusal, describeRefusal } from "../lib/refusal.ts";
+import { type Result } from "../lib/result.ts";
+import { readRoots } from "../lib/roots.ts";
+import { Roster } from "../lib/roster.ts";
+
+export function succeed<T>(result: Result<T, Refusal>): T {
+  if (result.isErr()) throw new Error(`refused: ${describeRefusal(result.error)}`);
+  return result.value;
+}
+
+export function refusalOf(result: Result<unknown, Refusal>): string {
+  if (result.isOk()) throw new Error("expected a refusal");
+  return describeRefusal(result.error);
+}
+
+export const openRoster = (file: string) => succeed(Roster.open(file));
+export const readRoster = (file: string) => openRoster(file).primaries();
+
+/** The roots and the roster as they are on disk now. */
+export const placesFor = (config: Config): Places => ({
+  config,
+  roots: succeed(readRoots(config)),
+  roster: openRoster(config.rosterFile),
+});
 
 export function tempHome(): string {
   return realpathSync(mkdtempSync(join(tmpdir(), "sessions-")));

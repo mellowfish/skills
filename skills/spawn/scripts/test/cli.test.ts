@@ -3,8 +3,9 @@ import { symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseArgs } from "../lib/args.ts";
-import { USAGE, run } from "../lib/cli.ts";
-import { tempHome } from "./helpers.ts";
+import { run } from "../lib/cli.ts";
+import { USAGE } from "../lib/usage.ts";
+import { refusalOf, succeed, tempHome } from "./helpers.ts";
 
 function capture() {
   const io = {
@@ -25,11 +26,13 @@ describe("parseArgs", () => {
 
   it("takes --flag value, --flag=value, repeats, short aliases and a passthrough after --", () => {
     expect(
-      parseArgs({
-        argv: ["--dir", "api", "--label=a", "--label", "b", "-n", "--", "--add-dir", "x"],
-        spec,
-        verb: "start",
-      })
+      succeed(
+        parseArgs({
+          argv: ["--dir", "api", "--label=a", "--label", "b", "-n", "--", "--add-dir", "x"],
+          spec,
+          verb: "start",
+        })
+      )
     ).toEqual({
       flags: { dir: "api", label: ["a", "b"], "dry-run": true },
       positionals: [],
@@ -38,7 +41,7 @@ describe("parseArgs", () => {
   });
 
   it("takes a value that starts with - in the --flag=value form", () => {
-    expect(parseArgs({ argv: ["--dir=- fix it"], spec, verb: "start" }).flags).toEqual({
+    expect(succeed(parseArgs({ argv: ["--dir=- fix it"], spec, verb: "start" })).flags).toEqual({
       dir: "- fix it",
     });
   });
@@ -54,7 +57,7 @@ describe("parseArgs", () => {
     [["--dry-run=yes"], /--dry-run takes no value — pass it bare/],
     [["-x"], /unknown option -x/],
   ])("refuses %j naming the fix", (argv, message) => {
-    expect(() => parseArgs({ argv, spec, verb: "start" })).toThrow(message);
+    expect(refusalOf(parseArgs({ argv, spec, verb: "start" }))).toMatch(message);
   });
 });
 

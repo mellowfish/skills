@@ -1,19 +1,14 @@
-/**
- * The ordering of a bulk pass: `--all` works both kinds of session as one run, in the order `list`
- * shows them — grouped by folder, the primary first, then its worktrees.
- */
+import { type Context } from "./context.ts";
 import { type Kind, listAll } from "./list.ts";
-import type { Context } from "./primary.ts";
+import { resolvedPath } from "./paths.ts";
+import { type Refusal } from "./refusal.ts";
 import { type Planned, type VerbInfo, info, runPass } from "./report.ts";
-import type { Clock } from "./selfReap.ts";
+import { type Result } from "./result.ts";
+import { type Clock } from "./selfReap.ts";
 import { startWatch } from "./watch.ts";
-import { resolvedPath } from "./worktreeSupport.ts";
 
-/**
- * Put plans in `list` order. A plan is placed by its checkout directory, else by its session name;
- * one `list` does not show — a stale roster entry — goes last, in the order it came.
- */
-export function inListOrder({
+/** What `list` does not show, such as a stale roster entry, goes last. */
+function inListOrder({
   context,
   plans,
   kind,
@@ -23,52 +18,48 @@ export function inListOrder({
   kind?: Kind;
 }): Planned[] {
   if (plans.length < 2) return plans;
-  const rows = listAll({ context, available: false, kind, disconnected: false });
+  const rows = listAll({ context, options: { kind, available: false, disconnected: false } });
   const byDir = new Map<string, number>();
   const bySession = new Map<string, number>();
-  rows.forEach((row, index) => {
-    if (!byDir.has(resolvedPath(row.dir))) byDir.set(resolvedPath(row.dir), index);
-    if (!bySession.has(row.session)) bySession.set(row.session, index);
-  });
-  const at = (plan: Planned) =>
-    (plan.dir ? byDir.get(resolvedPath(plan.dir)) : undefined) ??
-    bySession.get(plan.session) ??
-    Infinity;
+  for (const [index, { dir, session }] of [...rows.entries()].reverse()) {
+    byDir.set(resolvedPath(dir), index);
+    bySession.set(session, index);
+  }
+  const positionOf = ({ dir, session }: Planned) =>
+    (dir ? byDir.get(resolvedPath(dir)) : undefined) ?? bySession.get(session) ?? rows.length;
   return plans
-    .map((plan, index) => ({ plan, index, position: at(plan) }))
-    .sort((first, second) =>
-      first.position === second.position
-        ? first.index - second.index
-        : first.position < second.position
-          ? -1
-          : 1
-    )
-    .map((placed) => placed.plan);
+    .map((plan) => ({ plan, position: positionOf(plan) }))
+    .sort((first, second) => first.position - second.position)
+    .map(({ plan }) => plan);
 }
 
-/**
- * Run a verb's plans as one pass and return the exit code. `note` is said once, before the first
- * headline, and only when there is something to act on. `watch` is the clock, on the bulk
- * passes that have what they launched watched.
- */
+export interface PassOptions {
+  dry: boolean;
+  /** Put the plans in `list` order. */
+  ordered?: boolean;
+  kind?: Kind;
+  /** Said once, before the first session. */
+  note?: string;
+  /** Has what the pass launches watched for late archives. */
+  watch?: Clock;
+}
+
+/** Run a verb's plans as one pass, and return the exit code. */
 export function runVerb({
   context,
   verb,
   plans,
-  ...options
+  options: { dry, ordered, kind, note, watch },
 }: {
   context: Context;
   verb: VerbInfo;
   plans: Planned[];
-  dry: boolean;
-  ordered?: boolean;
-  kind?: Kind;
-  note?: string;
-  watch?: Clock;
-}): number {
-  const ordered = options.ordered ? inListOrder({ context, plans, kind: options.kind }) : plans;
-  if (options.note && ordered.length) info({ context, text: options.note });
-  const ok = runPass({ context, verb, plans: ordered, ...options });
-  if (!options.dry && options.watch) startWatch({ context, clock: options.watch });
-  return ok ? 0 : 1;
+  options: PassOptions;
+}): Result<number, Refusal> {
+  const inOrder = ordered ? inListOrder({ context, plans, kind }) : plans;
+  if (note && inOrder.length) info({ context, text: note });
+  return runPass({ context, verb, plans: inOrder, dry }).map((succeeded) => {
+    if (!dry && watch) startWatch({ context, clock: watch });
+    return succeeded ? 0 : 1;
+  });
 }

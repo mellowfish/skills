@@ -1,197 +1,182 @@
-/**
- * The roster: the folders MEANT to have a primary session, as JSON Lines, one object per folder:
- * `{"dir": …, "session": "ps-…", "name": …, "account": …}`. A reader ignores keys it does not
- * know, so a field can be added without breaking one.
- *
- * It exists because a reboot leaves no session and no tmux server, so nothing in memory can say
- * what was running; `resume` reads it and puts them all back. Kept as a real file rather than
- * derived, because every derivable answer is wrong at exactly the moment it matters: live
- * sessions are gone after a reboot, the folders under the roots are far more than are wanted,
- * and the harness's own session records are subject to its cleanup.
- *
- * A repo whose only sessions are worktree sessions has a line too, `{"dir": …, "primary": false}`
- * with no `session`, so `resume --all` finds its worktrees after a reboot when no root reaches it.
- * It is written when a worktree session starts there or is first seen running, kept by `stop`
- * while the repo has worktrees,
- * and dropped by `reap` with its last one. Every reader of primary entries skips it.
- *
- * `session` is recorded rather than derived from the folder, so it can be renamed without losing
- * the session. `account` is written only when there is an account map; an entry without one
- * remembers nothing, and the folder's default applies.
- *
- * Other local tooling may read it; change the path or a key's meaning with care.
- */
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import type { Accounts } from "./accounts.ts";
-import { type Config, PRIMARY_PREFIX, SessionsError, WORKTREE_PREFIX, sanitize } from "./config.ts";
-import type { Exec } from "./exec.ts";
-import type { Registry } from "./registry.ts";
+import { type Context, type Places } from "./context.ts";
+import { repoOfWorktree, worktreesOf } from "./git.ts";
+import { PRIMARY_PREFIX, sanitize } from "./names.ts";
+import { isDir, readText, samePath } from "./paths.ts";
+import { type Refusal, describeRefusal } from "./refusal.ts";
+import { Result, ok, safeTry } from "./result.ts";
 import { isFolder, rootOf } from "./roots.ts";
-import { listSessions, panePid, sessionPath } from "./tmux.ts";
-import { repoOfWorktree, resolvedPath, worktreesOf } from "./worktreeSupport.ts";
+import { decodeJson, isOptional, isRecord, isString } from "./shape.ts";
+import { panePid, primarySessions, sessionPath, worktreeSessions } from "./tmux.ts";
 import { writeFileAtomic } from "./writeFile.ts";
 
-export interface RosterEntry {
+interface Line {
   dir: string;
-  session: string;
-  /** Present, and false, only on a line kept for a repo's worktrees (`readLines`). */
-  primary?: false;
-  /** The display name it last ran under. */
+  session?: string;
+  /** False on a line kept only for a repo's worktrees. */
+  primary?: unknown;
   name?: string;
   account?: string;
 }
 
-function readJsonl<T extends { dir: string }>(file: string): T[] {
-  let text: string;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch {
-    return [];
-  }
-  const out: T[] = [];
-  text.split("\n").forEach((line, index) => {
-    if (line.trim() === "") return;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      parsed = undefined;
-    }
-    // A line that cannot be read would be dropped by the next write, so it stops the run instead.
-    if (!parsed || typeof parsed !== "object" || typeof (parsed as T).dir !== "string")
-      throw new SessionsError(
-        `${file}:${index + 1} is not a roster line — fix or delete that line`
-      );
-    out.push(parsed as T);
-  });
-  return out;
+export interface RosterEntry extends Line {
+  session: string;
 }
 
-/** Rewrites the file whole; see `writeFileAtomic`. */
-function writeJsonl({
-  file,
-  records,
-}: {
-  file: string;
-  records: { dir: string; [field: string]: unknown }[];
-}) {
+export interface RosterChange {
+  dir: string;
+  session?: string;
+  name?: string;
+  account?: string;
+}
+
+const isText = isOptional(isString);
+
+const isLine = (value: unknown): value is Line =>
+  isRecord(value) &&
+  isString(value.dir) &&
+  isText(value.session) &&
+  isText(value.name) &&
+  isText(value.account);
+
+const isPrimaryEntry = (line: Line): line is RosterEntry =>
+  line.session !== undefined && line.primary !== false;
+
+/** A line that cannot be read stops the run, since the next write would drop it. */
+function readLines(file: string): Result<Line[], Refusal> {
+  const lines = (readText(file) ?? "")
+    .split("\n")
+    .map((text, index) => ({ text, at: `${file}:${index + 1}` }))
+    .filter(({ text }) => text.trim() !== "");
+  return Result.combine(
+    lines.map(({ text, at }) =>
+      decodeJson({ text, is: isLine }).mapErr((): Refusal => ({
+        reason: "ROSTER_LINE_MALFORMED",
+        at,
+      }))
+    )
+  );
+}
+
+/** Returns the lines in the order it wrote them. */
+function writeLines({ file, lines }: { file: string; lines: Line[] }): Line[] {
   mkdirSync(dirname(file), { recursive: true });
-  const sorted = [...records].sort((first, second) => first.dir.localeCompare(second.dir));
-  writeFileAtomic({
-    file,
-    content: sorted.map((record) => `${JSON.stringify(record)}\n`).join(""),
-  });
+  const sorted = [...lines].sort((first, second) => first.dir.localeCompare(second.dir));
+  writeFileAtomic({ file, content: sorted.map((line) => `${JSON.stringify(line)}\n`).join("") });
+  return sorted;
 }
 
-const same = ({ first, second }: { first: string; second: string }) =>
-  resolvedPath(first) === resolvedPath(second);
+const lineFor = ({ lines, dir }: { lines: Line[]; dir: string }) =>
+  lines.find((line) => samePath(line.dir, dir));
+const linesBut = ({ lines, dir }: { lines: Line[]; dir: string }) =>
+  lines.filter((line) => !samePath(line.dir, dir));
 
-/** Every line, worktree-only ones included; every write starts from this, so none is dropped. */
-const readLines = (file: string) =>
-  readJsonl<{ dir: string; session?: string; primary?: false }>(file);
+/** Kept apart from the roster, which forgets a folder's name when its session is stopped. */
+const namesFile = (rosterFile: string) => join(dirname(rosterFile), "names.jsonl");
 
-/** The folders meant to have a primary session. */
-export function readRoster(file: string): RosterEntry[] {
-  return readJsonl<RosterEntry>(file).filter(
-    (entry) => typeof entry.session === "string" && entry.primary !== false
-  );
-}
+/** The folders meant to have a session; no other record of them survives a reboot. */
+export class Roster {
+  readonly file: string;
+  private lines: Line[];
+  private names: Line[];
 
-/** Every folder on the roster, a repo kept only for its worktrees included. */
-export const rosterDirs = (file: string) => readLines(file).map((entry) => entry.dir);
+  constructor({ file, lines, names }: { file: string; lines: Line[]; names: Line[] }) {
+    this.file = file;
+    this.lines = lines;
+    this.names = names;
+  }
 
-/** Whether a folder has a line kept only for its worktrees. */
-export const rosterKeepsOnlyWorktrees = ({ file, dir }: { file: string; dir: string }) =>
-  readLines(file).some(
-    (entry) => same({ first: entry.dir, second: dir }) && entry.primary === false
-  );
-
-/**
- * Keep a repo on the roster for its worktrees, without a primary session. A folder that already
- * has a primary entry keeps it as it is, and one already kept is left alone.
- */
-export function rosterKeepForWorktrees({ file, dir }: { file: string; dir: string }) {
-  const all = readLines(file);
-  const previous = all.find((other) => same({ first: other.dir, second: dir }));
-  if (previous && (previous.primary === false || typeof previous.session === "string")) return;
-  writeJsonl({ file, records: [...all, { dir, primary: false as const }] });
-}
-
-export const rosterByDir = ({ file, dir }: { file: string; dir: string }) =>
-  readRoster(file).find((entry) => same({ first: entry.dir, second: dir }));
-
-export const rosterBySession = ({ file, session }: { file: string; session: string }) =>
-  readRoster(file).find((entry) => entry.session === session);
-
-/**
- * Add or replace a folder's entry. A field left undefined keeps what the entry already had, which
- * lets a rename be captured without forgetting the account, and a map-less run write none.
- */
-export function rosterUpsert({
-  file,
-  entry,
-}: {
-  file: string;
-  entry: { dir: string; session?: string; name?: string; account?: string };
-}) {
-  const all = readLines(file);
-  const found = all.find((other) => same({ first: other.dir, second: entry.dir }));
-  // A line kept only for worktrees becomes a primary entry: nothing of it carries over.
-  const previous = found?.primary === false ? undefined : (found as RosterEntry | undefined);
-  const session = entry.session ?? previous?.session;
-  if (!session) throw new Error(`roster: no session name for ${entry.dir}`);
-  const name = entry.name || previous?.name;
-  const account = entry.account || previous?.account;
-  const next: RosterEntry = {
-    ...previous,
-    dir: entry.dir,
-    session,
-    ...(name ? { name } : {}),
-    ...(account ? { account } : {}),
-  };
-  writeJsonl({
-    file,
-    records: [...all.filter((other) => !same({ first: other.dir, second: entry.dir })), next],
-  });
-  if (name) {
-    const names = namesFile(file);
-    writeJsonl({
-      file: names,
-      records: [
-        ...readJsonl<{ dir: string; name: string }>(names).filter(
-          (other) => !same({ first: other.dir, second: entry.dir })
-        ),
-        { dir: entry.dir, name },
-      ],
+  static open(file: string): Result<Roster, Refusal> {
+    return safeTry<Roster, Refusal>(function* () {
+      const lines = yield* readLines(file);
+      const names = yield* readLines(namesFile(file));
+      return ok(new Roster({ file, lines, names }));
     });
   }
-}
 
-/**
- * Every display name a folder's session has had, beside the roster and never pruned. The roster
- * cannot hold it: `stop` takes a folder off the roster, and the harness may drop a session's
- * record when its process exits, so after a stop nothing else would remember a name set in the
- * app, and the next resume would launch under the default instead.
- */
-export const namesFile = (rosterFile: string) => join(dirname(rosterFile), "names.jsonl");
+  primaries(): RosterEntry[] {
+    return this.lines.filter(isPrimaryEntry);
+  }
 
-/** Take a folder off the roster, whichever kind of line it has. */
-export function rosterForget({ file, dir }: { file: string; dir: string }) {
-  writeJsonl({
-    file,
-    records: readLines(file).filter((other) => !same({ first: other.dir, second: dir })),
-  });
-}
+  dirs(): string[] {
+    return this.lines.map((line) => line.dir);
+  }
 
-/** Rename a session on the roster, if it is there. */
-export function rosterRename({ file, from, to }: { file: string; from: string; to: string }) {
-  const all = readLines(file);
-  if (!all.some((entry) => entry.session === from)) return;
-  writeJsonl({
-    file,
-    records: all.map((entry) => (entry.session === from ? { ...entry, session: to } : entry)),
-  });
+  byDir(dir: string): RosterEntry | undefined {
+    return this.primaries().find((entry) => samePath(entry.dir, dir));
+  }
+
+  bySession(session: string): RosterEntry | undefined {
+    return this.primaries().find((entry) => entry.session === session);
+  }
+
+  keepsOnlyWorktrees(dir: string): boolean {
+    return lineFor({ lines: this.lines, dir })?.primary === false;
+  }
+
+  nameOf(dir: string): string | undefined {
+    return this.byDir(dir)?.name || lineFor({ lines: this.names, dir })?.name;
+  }
+
+  /** A field left out keeps what the entry had. */
+  upsert({ dir, ...change }: RosterChange) {
+    this.rewrite((lines) => {
+      const found = lineFor({ lines, dir });
+      const previous = found?.primary === false ? undefined : found;
+      const session = change.session ?? previous?.session;
+      if (!session) throw new Error(`roster: no session name for ${dir}`);
+      const name = change.name || previous?.name;
+      const account = change.account || previous?.account;
+      if (name) this.rememberName({ dir, name });
+      const next = {
+        ...previous,
+        dir,
+        session,
+        ...(name && { name }),
+        ...(account && { account }),
+      };
+      return [...linesBut({ lines, dir }), next];
+    });
+  }
+
+  /** So `resume --all` finds a repo's worktrees when no root reaches it. */
+  keepForWorktrees(dir: string) {
+    const kept = lineFor({ lines: this.lines, dir });
+    if (kept && (kept.primary === false || kept.session !== undefined)) return;
+    this.rewrite((lines) => [...linesBut({ lines, dir }), { dir, primary: false }]);
+  }
+
+  forget(dir: string) {
+    this.rewrite((lines) => linesBut({ lines, dir }));
+  }
+
+  rename({ from, to }: { from: string; to: string }) {
+    if (!this.lines.some((line) => line.session === from)) return;
+    this.rewrite((lines) =>
+      lines.map((line) => (line.session === from ? { ...line, session: to } : line))
+    );
+  }
+
+  private rememberName({ dir, name }: { dir: string; name: string }) {
+    const file = namesFile(this.file);
+    const others = linesBut({ lines: this.reread(file), dir });
+    this.names = writeLines({ file, lines: [...others, { dir, name }] });
+  }
+
+  private rewrite(change: (lines: Line[]) => Line[]) {
+    this.lines = writeLines({ file: this.file, lines: change(this.reread(this.file)) });
+  }
+
+  /** Every write starts from the file, so what another run wrote meanwhile is kept. */
+  private reread(file: string): Line[] {
+    return readLines(file).match(
+      (lines) => lines,
+      (refusal) => {
+        throw new Error(describeRefusal(refusal));
+      }
+    );
+  }
 }
 
 /** `api-gateway` → "Api Gateway". */
@@ -199,118 +184,84 @@ export const titleCase = (text: string) =>
   text
     .split(/[-_.\s]+/)
     .filter(Boolean)
-    .map((word) => word[0]!.toUpperCase() + word.slice(1))
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(" ");
 
-/**
- * The name a folder's first start takes: its name in title case, prefixed by its root's label
- * when it has one. A session scoped apart from another folder of the same name
- * (`ps-code-acme-web`) carries its scope too, as `Code Acme: Web`, so the two differ where Remote
- * Control lists them and not only in tmux; under a labelled root the label stands for the root. Only a fallback — a name set in the app wins from then on.
- */
+/** `code-acme` in `ps-code-acme-web`, less a labelled root's own name, which the label gives. */
+function scopeOf({
+  dir,
+  session = "",
+  labelledRoot,
+}: {
+  dir: string;
+  session?: string;
+  labelledRoot?: string;
+}): string {
+  const scope =
+    new RegExp(`^${PRIMARY_PREFIX}-(.+)-${sanitize(basename(dir))}$`).exec(session)?.[1] ?? "";
+  if (labelledRoot === undefined) return scope;
+  const root = sanitize(labelledRoot);
+  return scope === root || scope.startsWith(`${root}-`) ? scope.slice(root.length + 1) : scope;
+}
+
 export function defaultName({
-  config,
+  roots,
+  dir,
+  session,
+}: Pick<Places, "roots"> & { dir: string; session?: string }): string {
+  const root = rootOf({ roots, dir })?.root;
+  const scope = scopeOf({ dir, session, labelledRoot: root?.label && root.name });
+  const title = titleCase(basename(dir)) || basename(dir);
+  return [root?.label, scope && titleCase(scope), title].filter(Boolean).join(": ");
+}
+
+/** The harness's record comes first, since a rename in the app lands there at once. */
+export function rememberedName({
+  context: { config, accounts, roster, roots },
   dir,
   session,
 }: {
-  config: Config;
+  context: Pick<Context, "accounts"> & Places;
   dir: string;
   session?: string;
 }): string {
-  let title = titleCase(basename(dir)) || basename(dir);
-  const scoped = new RegExp(`^${PRIMARY_PREFIX}-(.+)-${sanitize(basename(dir))}$`).exec(
-    session ?? ""
-  );
-  const root = rootOf({ config, dir })?.root;
-  const label = root?.label;
-  // A label already names the root, so the scope keeps only what lies below it.
-  let scope = scoped?.[1] ?? "";
-  if (
-    label &&
-    root &&
-    (scope === sanitize(root.name) || scope.startsWith(`${sanitize(root.name)}-`))
-  )
-    scope = scope.slice(sanitize(root.name).length + 1);
-  if (scope) title = `${titleCase(scope)}: ${title}`;
-  return label ? `${label}: ${title}` : title;
-}
-
-/**
- * What to call a folder's primary session: the harness's record first, since a rename lands there
- * immediately; then the roster, which survives the harness's cleanup; then the names it has had;
- * then the default. This keeps a name stable across a stop/start or a reboot.
- */
-export function rememberedName({
-  config,
-  accounts,
-  dir,
-  session,
-}: {
-  config: Config;
-  accounts: Accounts;
-  dir: string;
-  session?: string;
-}) {
   return (
     config.harness.recordedName({ accounts, dir, prefix: PRIMARY_PREFIX }) ||
-    rosterByDir({ file: config.rosterFile, dir })?.name ||
-    readJsonl<{ dir: string; name: string }>(namesFile(config.rosterFile)).find((other) =>
-      same({ first: other.dir, second: dir })
-    )?.name ||
-    defaultName({ config, dir, session })
+    roster.nameOf(dir) ||
+    defaultName({ roots, dir, session })
   );
 }
 
-/**
- * Refresh the roster from what is live, so a rename made in the UI is captured, and a session
- * renamed with tmux by hand is found again by its folder.
- *
- * UPSERT ONLY — it must never remove a folder for having no live session. After a reboot nothing
- * is live, so a sync that pruned would erase the roster on the one occasion it exists to serve.
- * Removal is `stop`'s job alone.
- */
-export function rosterSync({
-  exec,
-  config,
-  accounts,
-  registry,
-}: {
-  exec: Exec;
-  config: Config;
-  accounts: Accounts;
-  registry: Registry;
-}) {
-  const live = listSessions({ exec, prefix: PRIMARY_PREFIX });
+type Machine = Pick<Context, "exec" | "config" | "accounts" | "registry" | "roster">;
+
+function syncPrimaries({ exec, config, accounts, registry, roster }: Machine) {
+  const live = primarySessions(exec);
   for (const session of live) {
-    const roster = readRoster(config.rosterFile);
     const at = sessionPath({ exec, target: session });
-    const entry =
-      roster.find((entry) => entry.session === session) ??
-      (at
-        ? roster.find(
-            (entry) => same({ first: entry.dir, second: at }) && !live.includes(entry.session)
-          )
-        : undefined);
+    const renamedByHand = () =>
+      roster
+        .primaries()
+        .find((entry) => at && samePath(entry.dir, at) && !live.includes(entry.session));
+    const entry = roster.bySession(session) ?? renamedByHand();
     const agent = registry.byPid(panePid({ exec, target: session }));
-    // No name to be had — live but not registered yet, or the query failed. Leave the name
-    // alone: falling back to the folder's would overwrite a remembered display name with it.
-    if (!entry && (!agent?.name || !at || !isFolder({ config, dir: at }))) continue;
-    rosterUpsert({
-      file: config.rosterFile,
-      entry: {
-        dir: entry?.dir ?? at,
-        session,
-        name: agent?.name,
-        // The account it actually runs on is remembered too, so a resume brings it back there.
-        account: accounts.implicit ? undefined : agent?.account,
-      },
-    });
+    const isNew = agent?.name && at && isFolder({ config, dir: at });
+    const dir = entry?.dir ?? (isNew ? at : undefined);
+    if (dir === undefined) continue;
+    const account = accounts.implicit ? undefined : agent?.account;
+    roster.upsert({ dir, session, name: agent?.name, account });
   }
-  // A worktree session started before its repo was kept here, or by hand, is kept from now on.
-  for (const session of listSessions({ exec, prefix: WORKTREE_PREFIX })) {
+}
+
+function syncWorktrees({ exec, roster }: Machine) {
+  for (const session of worktreeSessions(exec)) {
     const at = sessionPath({ exec, target: session });
-    const repo = at && existsSync(at) ? repoOfWorktree({ exec, dir: at }) : undefined;
-    if (repo && worktreesOf({ exec, repo }).length)
-      rosterKeepForWorktrees({ file: config.rosterFile, dir: repo });
+    const repo = at && isDir(at) ? repoOfWorktree({ exec, dir: at }) : undefined;
+    if (repo && worktreesOf({ exec, repo }).length) roster.keepForWorktrees(repo);
   }
+}
+
+/** Never removes: after a reboot nothing is live, which is when the roster is needed. */
+export function rosterSync(machine: Machine) {
+  syncPrimaries(machine);
+  syncWorktrees(machine);
 }

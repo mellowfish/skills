@@ -2,23 +2,21 @@ import { mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync } from 
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadAccounts } from "../lib/accounts.ts";
-import { recordedName } from "../lib/harness/claudeCode.ts";
+import { recordedName } from "../lib/harness/agents.ts";
 import { Registry } from "../lib/registry.ts";
-import {
-  defaultName,
-  readRoster,
-  rememberedName,
-  rosterDirs,
-  rosterForget,
-  rosterKeepForWorktrees,
-  rosterKeepsOnlyWorktrees,
-  rosterRename,
-  rosterSync,
-  rosterUpsert,
-  titleCase,
-} from "../lib/roster.ts";
+import { Roster, defaultName, rememberedName, rosterSync, titleCase } from "../lib/roster.ts";
 import { agentPaneAt, hasSession, isLive, listSessions, panes } from "../lib/tmux.ts";
-import { configFor, fakeExec, tempHome, write } from "./helpers.ts";
+import {
+  configFor,
+  fakeExec,
+  openRoster,
+  placesFor,
+  readRoster,
+  refusalOf,
+  succeed,
+  tempHome,
+  write,
+} from "./helpers.ts";
 
 const CLAUDE = "/home/.local/bin/claude";
 const harness = configFor({ home: "/home", env: { SESSIONS_CLAUDE: CLAUDE } }).harness;
@@ -66,7 +64,7 @@ describe("a folder named through a symlink", () => {
   const viaLink = join(link, "api");
 
   it("still matches the registry's and tmux's physical cwd", () => {
-    const registry = new Registry([{ pid: 1, account: "", cwd: real }]);
+    const registry = new Registry([{ pid: "1", account: "", cwd: real }]);
     expect(registry.inCwd({ dir: viaLink })).toHaveLength(1);
     const exec = fakeExec(({ command, args }) => {
       if (command === "tmux" && args[0] === "list-panes") return `${real}\t10\tscratch\n`;
@@ -89,17 +87,19 @@ describe("a folder named through a symlink", () => {
 describe("roster", () => {
   it("upserts keeping a remembered account, forgets, and stays sorted by folder", () => {
     const file = join(tempHome(), "state", "roster.jsonl");
-    rosterUpsert({ file, entry: { dir: "/r/zeta", session: "ps-zeta", name: "Zeta" } });
-    rosterUpsert({
-      file,
-      entry: { dir: "/r/alpha", session: "ps-alpha", name: "Alpha", account: "work" },
+    openRoster(file).upsert({ dir: "/r/zeta", session: "ps-zeta", name: "Zeta" });
+    openRoster(file).upsert({
+      dir: "/r/alpha",
+      session: "ps-alpha",
+      name: "Alpha",
+      account: "work",
     });
-    rosterUpsert({ file, entry: { dir: "/r/alpha", name: "Alpha renamed" } });
+    openRoster(file).upsert({ dir: "/r/alpha", name: "Alpha renamed" });
     expect(readFileSync(file, "utf8")).toBe(
       '{"dir":"/r/alpha","session":"ps-alpha","name":"Alpha renamed","account":"work"}\n' +
         '{"dir":"/r/zeta","session":"ps-zeta","name":"Zeta"}\n'
     );
-    rosterForget({ file, dir: "/r/zeta" });
+    openRoster(file).forget("/r/zeta");
     expect(readRoster(file)).toEqual([
       { dir: "/r/alpha", session: "ps-alpha", name: "Alpha renamed", account: "work" },
     ]);
@@ -115,8 +115,8 @@ describe("roster", () => {
       file: join(tempHome(), "roster.jsonl"),
       body: '{"dir":"/r/a","session":"ps-a","later":{"extra":1}}\n',
     });
-    rosterUpsert({ file, entry: { dir: "/r/a", name: "A" } });
-    rosterRename({ file, from: "ps-a", to: "ps-code-a" });
+    openRoster(file).upsert({ dir: "/r/a", name: "A" });
+    openRoster(file).rename({ from: "ps-a", to: "ps-code-a" });
     expect(readRoster(file)).toEqual([
       { dir: "/r/a", session: "ps-code-a", later: { extra: 1 }, name: "A" },
     ]);
@@ -124,18 +124,18 @@ describe("roster", () => {
 
   it("keeps a repo for its worktrees apart from the primaries, until a primary start takes it over", () => {
     const file = join(tempHome(), "roster.jsonl");
-    rosterKeepForWorktrees({ file, dir: "/r/wt" });
-    rosterUpsert({ file, entry: { dir: "/r/a", session: "ps-a" } });
-    rosterKeepForWorktrees({ file, dir: "/r/a" }); // a primary entry is left as it is
+    openRoster(file).keepForWorktrees("/r/wt");
+    openRoster(file).upsert({ dir: "/r/a", session: "ps-a" });
+    openRoster(file).keepForWorktrees("/r/a"); // a primary entry is left as it is
     expect(readRoster(file)).toEqual([{ dir: "/r/a", session: "ps-a" }]);
-    expect(rosterDirs(file)).toEqual(["/r/a", "/r/wt"]);
-    expect(rosterKeepsOnlyWorktrees({ file, dir: "/r/wt" })).toBe(true);
-    rosterUpsert({ file, entry: { dir: "/r/wt", session: "ps-wt" } });
+    expect(openRoster(file).dirs()).toEqual(["/r/a", "/r/wt"]);
+    expect(openRoster(file).keepsOnlyWorktrees("/r/wt")).toBe(true);
+    openRoster(file).upsert({ dir: "/r/wt", session: "ps-wt" });
     expect(readRoster(file)).toEqual([
       { dir: "/r/a", session: "ps-a" },
       { dir: "/r/wt", session: "ps-wt" },
     ]);
-    expect(rosterKeepsOnlyWorktrees({ file, dir: "/r/wt" })).toBe(false);
+    expect(openRoster(file).keepsOnlyWorktrees("/r/wt")).toBe(false);
   });
 
   it("refuses a line it cannot read rather than dropping it on the next write", () => {
@@ -143,13 +143,13 @@ describe("roster", () => {
       file: join(tempHome(), "roster.jsonl"),
       body: '{"dir":"/r/a","session":"ps-a"}\nalpha\tAlpha\n',
     });
-    expect(() => readRoster(file)).toThrow(/roster\.jsonl:2 is not a roster line/);
+    expect(refusalOf(Roster.open(file))).toMatch(/roster\.jsonl:2 is not a roster line/);
   });
 
   it("names a folder from Claude's newest ps- record, then the roster, then the names it had, then its own", () => {
     const home = tempHome();
     const config = configFor({ home });
-    const accounts = loadAccounts(config);
+    const accounts = succeed(loadAccounts(config));
     const recordFile = ({ name, record }: { name: string; record: object }) =>
       write({ file: join(home, ".claude", "sessions", name), body: JSON.stringify(record) });
     recordFile({
@@ -169,15 +169,20 @@ describe("roster", () => {
     expect(
       recordedName({ dirs: [join(home, ".claude", "sessions")], repoDir: "/r/docs", prefix: "ps" })
     ).toBe("Docs: General");
-    expect(rememberedName({ config, accounts, dir: "/r/docs" })).toBe("Docs: General");
-    rosterUpsert({
-      file: config.rosterFile,
-      entry: { dir: "/r/api", session: "ps-api", name: "API (CLI)" },
-    });
-    expect(rememberedName({ config, accounts, dir: "/r/api" })).toBe("API (CLI)");
-    rosterForget({ file: config.rosterFile, dir: "/r/api" });
-    expect(rememberedName({ config, accounts, dir: "/r/api" })).toBe("API (CLI)");
-    expect(rememberedName({ config, accounts, dir: "/r/api-gateway" })).toBe("Api Gateway");
+    expect(rememberedName({ context: { ...placesFor(config), accounts }, dir: "/r/docs" })).toBe(
+      "Docs: General"
+    );
+    openRoster(config.rosterFile).upsert({ dir: "/r/api", session: "ps-api", name: "API (CLI)" });
+    expect(rememberedName({ context: { ...placesFor(config), accounts }, dir: "/r/api" })).toBe(
+      "API (CLI)"
+    );
+    openRoster(config.rosterFile).forget("/r/api");
+    expect(rememberedName({ context: { ...placesFor(config), accounts }, dir: "/r/api" })).toBe(
+      "API (CLI)"
+    );
+    expect(
+      rememberedName({ context: { ...placesFor(config), accounts }, dir: "/r/api-gateway" })
+    ).toBe("Api Gateway");
   });
 
   it("defaults a name to the folder's in title case, behind its root's label", () => {
@@ -187,18 +192,20 @@ describe("roster", () => {
     write({ file: config.rootsFile, body: `wikis\t${join(home, "wikis")}\tlabel=Wiki\n` });
     expect(titleCase("api-gateway")).toBe("Api Gateway");
     expect(titleCase("docs.v2")).toBe("Docs V2");
-    expect(defaultName({ config, dir: join(home, "wikis", "team_notes") })).toBe(
+    expect(defaultName({ ...placesFor(config), dir: join(home, "wikis", "team_notes") })).toBe(
       "Wiki: Team Notes"
     );
-    expect(defaultName({ config, dir: join(home, "elsewhere", "web") })).toBe("Web");
+    expect(defaultName({ ...placesFor(config), dir: join(home, "elsewhere", "web") })).toBe("Web");
     // Scoped apart from another `web`, the scope shows where Remote Control lists it.
     const web = join(home, "code", "acme", "web");
-    expect(defaultName({ config, dir: web, session: "ps-code-acme-web" })).toBe("Code Acme: Web");
-    expect(defaultName({ config, dir: web, session: "ps-web" })).toBe("Web");
-    expect(defaultName({ config, dir: web, session: "ps-shop" })).toBe("Web");
+    expect(defaultName({ ...placesFor(config), dir: web, session: "ps-code-acme-web" })).toBe(
+      "Code Acme: Web"
+    );
+    expect(defaultName({ ...placesFor(config), dir: web, session: "ps-web" })).toBe("Web");
+    expect(defaultName({ ...placesFor(config), dir: web, session: "ps-shop" })).toBe("Web");
     expect(
       defaultName({
-        config,
+        ...placesFor(config),
         dir: join(home, "wikis", "team_notes"),
         session: "ps-wikis-team_notes",
       })
@@ -212,21 +219,16 @@ describe("roster", () => {
       body: "personal\t~/.claude\nwork\t/x/work\n",
     });
     const config = configFor({ home });
-    const accounts = loadAccounts(config);
+    const accounts = succeed(loadAccounts(config));
     const docs = join(home, "docs");
     mkdirSync(join(docs, ".git"), { recursive: true });
-    rosterUpsert({
-      file: config.rosterFile,
-      entry: { dir: "/r/gone", session: "ps-gone", name: "Gone" },
+    openRoster(config.rosterFile).upsert({ dir: "/r/gone", session: "ps-gone", name: "Gone" });
+    openRoster(config.rosterFile).upsert({
+      dir: "/r/young",
+      session: "ps-young",
+      name: "Young name",
     });
-    rosterUpsert({
-      file: config.rosterFile,
-      entry: { dir: "/r/young", session: "ps-young", name: "Young name" },
-    });
-    rosterUpsert({
-      file: config.rosterFile,
-      entry: { dir: "/r/web", session: "ps-web", name: "Web" },
-    });
+    openRoster(config.rosterFile).upsert({ dir: "/r/web", session: "ps-web", name: "Web" });
     const at: Record<string, [string, string]> = {
       "ps-docs": ["10", docs],
       "ps-young": ["11", "/r/young"],
@@ -242,10 +244,10 @@ describe("roster", () => {
       return undefined;
     });
     const registry = new Registry([
-      { pid: 10, account: "work", name: "Docs (CLI)" },
-      { pid: 12, account: "personal", name: "Web" },
+      { pid: "10", account: "work", name: "Docs (CLI)" },
+      { pid: "12", account: "personal", name: "Web" },
     ]);
-    rosterSync({ exec, config, accounts, registry });
+    rosterSync({ ...placesFor(config), exec, accounts, registry });
     expect(readRoster(config.rosterFile)).toEqual(
       [
         { dir: "/r/gone", session: "ps-gone", name: "Gone" },
@@ -256,4 +258,32 @@ describe("roster", () => {
       ].sort((first, second) => first.dir.localeCompare(second.dir))
     );
   });
+});
+
+describe("what the roster reads and writes", () => {
+  const rosterWith = (body: string) => write({ file: join(tempHome(), "roster.jsonl"), body });
+
+  it("is in the order of the file after a write, as if it had been read again", () => {
+    const file = rosterWith("");
+    const roster = openRoster(file);
+    for (const dir of ["/r/c", "/r/a", "/r/b"])
+      roster.upsert({ dir, session: `ps-${dir.at(-1)}`, name: dir });
+    expect(roster.dirs()).toEqual(["/r/a", "/r/b", "/r/c"]);
+    expect(roster.primaries()).toEqual(readRoster(file));
+  });
+
+  it("keeps what another run wrote since it was read", () => {
+    const file = rosterWith('{"dir":"/r/a","session":"ps-a"}\n');
+    const first = openRoster(file);
+    openRoster(file).upsert({ dir: "/r/b", session: "ps-b" });
+    first.upsert({ dir: "/r/c", session: "ps-c" });
+    expect(openRoster(file).dirs()).toEqual(["/r/a", "/r/b", "/r/c"]);
+  });
+
+  it.each(['{"dir":"/r/a","session":5}', '{"dir":"/r/a","session":"ps-a","name":{}}', "[]", "{}"])(
+    "refuses %s, whose fields the rest of the code could not trust",
+    (line) => {
+      expect(refusalOf(Roster.open(rosterWith(`${line}\n`)))).toMatch(/:1 is not a roster line/);
+    }
+  );
 });

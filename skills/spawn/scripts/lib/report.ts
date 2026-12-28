@@ -1,91 +1,70 @@
-/**
- * How every verb that acts on sessions reports them — `start`, `resume`, `stop`, `restart` and
- * `reap` — in one place, so the two kinds of session (primary `ps-<repo>`, worktree `wts-<label>`)
- * cannot drift into separate dialects.
- *
- * One session is one headline, `=> <outcome> <session> (<detail>)`, with five-space sub-lines only
- * for what the headline cannot carry. A refusal is `SKIP <session> — <reason>`; a launch that fails
- * is `FAILED <session> — <what>` plus a `retry:` sub-line, and the pass carries on.
- */
-import type { Context } from "./primary.ts";
-import { hasSession } from "./tmux.ts";
+import { type Context } from "./context.ts";
+import { type Refusal } from "./refusal.ts";
+import { type Result, ok, safeTry } from "./result.ts";
+import { type NewSession, hasSession } from "./tmux.ts";
 
-export const info = ({ context, text }: { context: Context; text: string }) =>
-  context.io.out(`=> ${text}\n`);
-export const skip = ({ context, text }: { context: Context; text: string }) =>
-  context.io.err(`SKIP ${text}\n`);
-export const sub = ({ context, text }: { context: Context; text: string }) =>
-  context.io.out(`     ${text}\n`);
+type Say = { context: Pick<Context, "io">; text: string };
 
-/** What became of one target of a pass. */
+export const info = ({ context, text }: Say) => context.io.out(`=> ${text}\n`);
+export const skip = ({ context, text }: Say) => context.io.err(`SKIP ${text}\n`);
+export const sub = ({ context, text }: Say) => context.io.out(`     ${text}\n`);
+
 export type Outcome = "done" | "left" | "skipped" | "failed";
 
-/** A verb's past participle (for the footer) and whether a refusal makes the exit status 1. */
 export interface VerbInfo {
   past: string;
+  /** Whether a skipped session makes the exit status 1. */
   skipFails: boolean;
 }
 
-export const VERBS: Record<"start" | "resume" | "stop" | "restart", VerbInfo> = {
+export const PASSES = {
   start: { past: "started", skipFails: false },
   resume: { past: "resumed", skipFails: false },
   stop: { past: "stopped", skipFails: true },
   restart: { past: "restarted", skipFails: true },
-};
+} satisfies Record<string, VerbInfo>;
 
-/** One session's turn in a pass. Everything that can be checked is checked before `run` is built. */
+/** One session's turn in a pass; whatever can refuse the whole pass is checked before. */
 export interface Planned {
-  /** The tmux name, or — when none can be derived — the worktree's path. */
+  /** The tmux name, or the worktree's path when none can be derived. */
   session: string;
-  /** Where the checkout is, when known: the second key a pass is put in `list` order by. */
   dir?: string;
-  run(): Outcome;
+  run(): Result<Outcome, Refusal>;
 }
 
-/** `(a, b)`, leaving out whatever is empty; nothing at all when nothing is left. */
+/** `(a, b)`, leaving out whatever is empty. */
 export const paren = (...parts: (string | false | undefined)[]) => {
   const kept = parts.filter(Boolean);
   return kept.length ? ` (${kept.join(", ")})` : "";
 };
 
-/** A headline for a session that was acted on (or would be). */
-export function done({
-  context,
-  text,
-  details = [],
-}: {
-  context: Context;
-  text: string;
+interface Headline extends Say {
   details?: string[];
-}): Outcome {
+}
+
+function headline({ context, text, details = [] }: Headline) {
   info({ context, text });
   for (const text of details) sub({ context, text });
+}
+
+export function done(line: Headline): Outcome {
+  headline(line);
   return "done";
 }
 
-/** A headline for a session that was looked at and needs nothing — not a failure, not a success. */
-export function left({
-  context,
-  text,
-  details = [],
-}: {
-  context: Context;
-  text: string;
-  details?: string[];
-}): Outcome {
-  info({ context, text });
-  for (const text of details) sub({ context, text });
+/** Looked at, and needs nothing. */
+export function left(line: Headline): Outcome {
+  headline(line);
   return "left";
 }
 
-/** A refusal, with the command that clears it in the reason. Its sub-lines follow it to stderr. */
-export function refused({
+export function skipped({
   context,
   session,
   reason,
   details = [],
 }: {
-  context: Context;
+  context: Pick<Context, "io">;
   session: string;
   reason: string;
   details?: string[];
@@ -95,14 +74,13 @@ export function refused({
   return "skipped";
 }
 
-/** A launch that did not take. The pass goes on to the next session. */
 export function failed({
   context,
   session,
   what,
   retry,
 }: {
-  context: Context;
+  context: Pick<Context, "io">;
   session: string;
   what: string;
   retry: string;
@@ -112,77 +90,39 @@ export function failed({
   return "failed";
 }
 
-/** tmux's own words for why it refused, when it gave any. */
-export const tmuxWhy = (result: { code: number; stderr: string }) =>
-  result.stderr.trim() || `exit ${result.code}`;
-
-/** The sub-line for a restart that puts a session on another account. */
-export const moveNote = ({
-  was,
-  to,
-  continueConversation,
-}: {
-  was: string;
-  to: string;
-  continueConversation: boolean;
-}) =>
-  `account ${was} -> ${to} — shows in that account's Remote Control${continueConversation ? "; --continue finds no conversation there" : ""}`;
-
-/** A session this run launched, with what to tell the user if it does not stay up. */
-export interface Launch {
-  session: string;
+export interface Launch extends NewSession {
   /** The command that tries again. */
   retry: string;
-  /** Where it was launched and with what, so the user can run it by hand and see the harness's words. */
-  dir: string;
-  argv: string[];
 }
 
-/** Record a launch tmux accepted, for the survival check that closes the pass. */
-export function launched({ context, launch }: { context: Context; launch: Launch }) {
-  (context.launched ??= []).push(launch);
-}
-
-/** Block for `milliseconds` without a shell: the verbs are synchronous throughout. */
+/** Blocks without a shell: the verbs are synchronous throughout. */
 export function pause(milliseconds: number) {
   if (milliseconds > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
 }
 
-/**
- * Wait once for every launch recorded so far, then report each session that is already gone.
- * `tmux new-session` succeeds as soon as the command starts, so a session that exits at once — a
- * `--continue` with nothing to continue, a bad forwarded flag — used to read as resumed. One wait
- * per pass, not per launch, so `resume --all` costs the same few seconds as one resume.
- * Returns the sessions that died; the ones still up stay recorded, for `watch.ts`.
- */
+/** `tmux new-session` succeeds even when the command exits at once, so this looks again. */
 export function checkLaunches(context: Context): string[] {
-  const all = context.launched ?? [];
-  if (!all.length) return [];
-  pause(context.config.settleMs);
-  const dead = all.filter((launch) => !hasSession({ exec: context.exec, name: launch.session }));
-  context.launched = all.filter((launch) => !dead.includes(launch));
-  for (const launch of dead) {
-    context.io.out(
-      `FAILED ${launch.session} — ${context.config.harness.name} exited within ${Math.round(context.config.settleMs / 1000)}s of launch\n`
-    );
-    sub({ context, text: `retry: ${launch.retry}` });
-    sub({
-      context,
-      text: `see why: cd ${shQuote(launch.dir)} && ${launch.argv.map(shQuote).join(" ")}`,
-    });
+  const { exec, config, io, launched } = context;
+  if (!launched.length) return [];
+  pause(config.settleMs);
+  const dead = launched.filter((launch) => !hasSession({ exec, name: launch.session }));
+  context.launched = launched.filter((launch) => !dead.includes(launch));
+  const seconds = Math.round(config.settleMs / 1000);
+  for (const { session, retry, dir, argv } of dead) {
+    io.out(`FAILED ${session} — ${config.harness.name} exited within ${seconds}s of launch\n`);
+    sub({ context, text: `retry: ${retry}` });
+    sub({ context, text: `see why: cd ${shQuote(dir)} && ${argvLine(argv)}` });
   }
   return dead.map((launch) => launch.session);
 }
 
-/** POSIX single-quoting, for showing a command line; the launch itself never goes through a shell. */
 export function shQuote(text: string): string {
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`;
 }
 
-/**
- * Run a pass, in the order given, and close it with one footer when it had more than one target.
- * Returns whether the exit status should be 0.
- */
+export const argvLine = (argv: string[]) => argv.map(shQuote).join(" ");
+
+/** Whether the exit status should be 0. */
 export function runPass({
   context,
   verb,
@@ -193,22 +133,16 @@ export function runPass({
   verb: VerbInfo;
   plans: Planned[];
   dry: boolean;
-}): boolean {
-  let ok = true;
-  let count = 0;
-  for (const plan of plans) {
-    const out = plan.run();
-    if (out === "done") count++;
-    if (out === "failed" || (out === "skipped" && verb.skipFails)) ok = false;
-  }
-  const dead = dry ? [] : checkLaunches(context);
-  if (dead.length) {
-    ok = false;
-    count -= dead.length;
-  }
-  if (plans.length > 1)
-    context.io.out(
-      `--\n${count} of ${plans.length} ${dry ? `would be ${verb.past}` : verb.past}\n`
-    );
-  return ok;
+}): Result<boolean, Refusal> {
+  return safeTry<boolean, Refusal>(function* () {
+    const outcomes: Outcome[] = [];
+    for (const plan of plans) outcomes.push(yield* plan.run());
+    const dead = dry ? 0 : checkLaunches(context).length;
+    const count = outcomes.filter((outcome) => outcome === "done").length - dead;
+    if (plans.length > 1)
+      context.io.out(`--\n${count} of ${plans.length} ${dry ? "would be " : ""}${verb.past}\n`);
+    const isBad = (outcome: Outcome) =>
+      outcome === "failed" || (outcome === "skipped" && verb.skipFails);
+    return ok(!dead && !outcomes.some(isBad));
+  });
 }

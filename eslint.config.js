@@ -1,8 +1,8 @@
+import { builtinModules } from "node:module";
 import js from "@eslint/js";
 import tseslint from "@typescript-eslint/eslint-plugin";
 import { meta, parseForESLint } from "@typescript-eslint/parser";
 import globals from "globals";
-import { builtinModules } from "node:module";
 import { camelCaseFileName } from "./bin/lint/camelCaseFileName.ts";
 import { noIgnoredResult } from "./bin/lint/noIgnoredResult.ts";
 import { onePositionalParameter } from "./bin/lint/onePositionalParameter.ts";
@@ -137,8 +137,8 @@ export default [
     },
   },
   {
-    // A `describe` block is one function, and `spawn`'s long functions are not split yet.
-    files: ["**/*.test.ts", "skills/spawn/**/*.ts"],
+    // A `describe` block is one function, and so is the fake machine.
+    files: ["**/*.test.ts", "skills/spawn/scripts/test/machine.ts"],
     rules: { "max-lines-per-function": "off" },
   },
   {
