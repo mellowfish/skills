@@ -1,6 +1,4 @@
-// Installing a plugin copies this whole repo, and Claude Code then installs the root
-// `package.json`'s dependencies into that copy unless `overrides` is set. So the field
-// stays, as `{}` if need be, even once its entries are no longer needed; see `.ai/project.md`.
+// Without it, every plugin install pulls in this repo's dev dependencies; see `.ai/project.md`.
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 

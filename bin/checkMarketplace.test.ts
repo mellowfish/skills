@@ -6,6 +6,12 @@ import { brokenValues, checkMarketplace, frontmatterName, hookCommands } from ".
 
 const roots: string[] = [];
 
+const problemsIn = (root: string) =>
+  checkMarketplace(root).match(
+    (problems) => problems,
+    ({ reason }) => reason
+  );
+
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -70,35 +76,33 @@ describe("checkMarketplace", () => {
       join(root, "skills", "alpha", "SKILL.md"),
       "---\nname: alpha\ndescription: Reviews PR #1 and more\n---\n"
     );
-    expect(checkMarketplace(root)).toEqual([
+    expect(problemsIn(root)).toEqual([
       "'skills/alpha/SKILL.md' has ' #' or ': ' in its unquoted 'description', which YAML does not read whole",
     ]);
   });
 
   it("passes when the marketplace and skills/ agree", () => {
-    expect(
-      checkMarketplace(repo({ skills: { alpha: "alpha" }, listed: ["./skills/alpha"] }))
-    ).toEqual([]);
+    expect(problemsIn(repo({ skills: { alpha: "alpha" }, listed: ["./skills/alpha"] }))).toEqual(
+      []
+    );
   });
 
   it("flags a listed path with no SKILL.md", () => {
-    expect(checkMarketplace(repo({ skills: {}, listed: ["./skills/gone"] }))).toEqual([
+    expect(problemsIn(repo({ skills: {}, listed: ["./skills/gone"] }))).toEqual([
       "plugin 'p' lists './skills/gone', which has no SKILL.md",
     ]);
   });
 
   it("flags a skill folder no plugin lists", () => {
     expect(
-      checkMarketplace(
-        repo({ skills: { alpha: "alpha", beta: "beta" }, listed: ["./skills/alpha"] })
-      )
+      problemsIn(repo({ skills: { alpha: "alpha", beta: "beta" }, listed: ["./skills/alpha"] }))
     ).toEqual(["'skills/beta' is not listed by any plugin in .claude-plugin/marketplace.json"]);
   });
 
   it("flags a name that does not match its folder", () => {
-    expect(
-      checkMarketplace(repo({ skills: { alpha: "other" }, listed: ["./skills/alpha"] }))
-    ).toEqual(["'skills/alpha/SKILL.md' has name 'other', expected 'alpha'"]);
+    expect(problemsIn(repo({ skills: { alpha: "other" }, listed: ["./skills/alpha"] }))).toEqual([
+      "'skills/alpha/SKILL.md' has name 'other', expected 'alpha'",
+    ]);
   });
 
   it("passes a listed agent and a hook whose script exists", () => {
@@ -110,11 +114,11 @@ describe("checkMarketplace", () => {
     });
     agent({ root, file: "helper", name: "helper" });
     writeFileSync(join(root, "skills", "alpha", "hook.ts"), "");
-    expect(checkMarketplace(root)).toEqual([]);
+    expect(problemsIn(root)).toEqual([]);
   });
 
   it("flags a listed agent that does not exist", () => {
-    expect(checkMarketplace(withPlugin({ agents: ["./skills/alpha/agents/gone.md"] }))).toEqual([
+    expect(problemsIn(withPlugin({ agents: ["./skills/alpha/agents/gone.md"] }))).toEqual([
       "plugin 'p' lists agent './skills/alpha/agents/gone.md', which does not exist",
     ]);
   });
@@ -122,7 +126,7 @@ describe("checkMarketplace", () => {
   it("flags an agent whose name does not match its file", () => {
     const root = withPlugin({ agents: ["./skills/alpha/agents/helper.md"] });
     agent({ root, file: "helper", name: "other" });
-    expect(checkMarketplace(root)).toEqual([
+    expect(problemsIn(root)).toEqual([
       "'skills/alpha/agents/helper.md' has name 'other', expected 'helper'",
     ]);
   });
@@ -130,7 +134,7 @@ describe("checkMarketplace", () => {
   it("flags an agent file no plugin lists", () => {
     const root = withPlugin({});
     agent({ root, file: "helper", name: "helper" });
-    expect(checkMarketplace(root)).toEqual([
+    expect(problemsIn(root)).toEqual([
       "'skills/alpha/agents/helper.md' is not listed as an agent by any plugin in .claude-plugin/marketplace.json",
     ]);
   });
@@ -142,16 +146,40 @@ describe("checkMarketplace", () => {
     manifest.plugins.push({ name: "q", agents: ["./skills/alpha/agents/helper.md"] });
     writeFileSync(file, JSON.stringify(manifest));
     agent({ root, file: "helper", name: "helper" });
-    expect(checkMarketplace(root)).toEqual([
+    expect(problemsIn(root)).toEqual([
       "'skills/alpha/agents/helper.md' is listed as an agent by both 'p' and 'q'",
     ]);
   });
 
   it("flags a hook naming a missing script", () => {
     const hooks = { PreToolUse: [{ hooks: [{ command: "node ${CLAUDE_PLUGIN_ROOT}/gone.ts" }] }] };
-    expect(checkMarketplace(withPlugin({ hooks }))).toEqual([
+    expect(problemsIn(withPlugin({ hooks }))).toEqual([
       "plugin 'p' has a hook naming 'gone.ts', which does not exist",
     ]);
+  });
+});
+
+describe("a marketplace file it cannot use", () => {
+  function withFile(content: string | null): string {
+    const root = repo({ skills: {}, listed: [] });
+    const file = join(root, ".claude-plugin", "marketplace.json");
+    if (content === null) rmSync(file);
+    else writeFileSync(file, content);
+    return root;
+  }
+
+  it("says whether it is missing, not JSON, or the wrong shape", () => {
+    expect(problemsIn(withFile(null))).toBe("UNREADABLE");
+    expect(problemsIn(withFile("{"))).toBe("NOT_JSON");
+    for (const content of [
+      "[]",
+      "{}",
+      '{"plugins":[{}]}',
+      '{"plugins":[{"name":"p","skills":"./skills/a"}]}',
+      '{"plugins":[{"name":"p","agents":[1]}]}',
+    ]) {
+      expect(problemsIn(withFile(content)), content).toBe("MALFORMED");
+    }
   });
 });
 
@@ -169,7 +197,6 @@ describe("hookCommands", () => {
   });
 });
 
-/** A repo with skill `alpha` listed by plugin `p`, plus the given extra fields on `p`. */
 function withPlugin(extra: Record<string, unknown>): string {
   const root = repo({ skills: { alpha: "alpha" }, listed: ["./skills/alpha"] });
   const file = join(root, ".claude-plugin", "marketplace.json");

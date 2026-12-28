@@ -15,8 +15,10 @@ import {
   makeTempDir,
   ok,
   read,
+  refusalOf,
   runDirOf,
   sh,
+  succeed,
 } from "./helpers.ts";
 
 describe("ticketFromBranch", () => {
@@ -151,7 +153,7 @@ describe("prepare — own mode", () => {
   it("writes the run directory, manifest and changed files", () => {
     const repo = featureRepo({ branch: "abc-123-sign-in", files });
     const testHarness = harness({ cwd: repo });
-    prepare({ deps: testHarness.deps, args: {} });
+    succeed(prepare({ deps: testHarness.deps, args: {} }));
     const run = runDirOf({ repo, out: testHarness.out });
     expect(relative(repo, run)).toBe(".branch-review/20261113-1432-abc-123-sign-in");
     expect(read(repo, ".branch-review/.gitignore")).toBe("*\n");
@@ -187,9 +189,9 @@ describe("prepare — own mode", () => {
   it("collides to -2 and -3 within the same minute", () => {
     const repo = featureRepo({ branch: "abc-1-x", files });
     const testHarness = harness({ cwd: repo });
-    prepare({ deps: testHarness.deps, args: { output: "planning/o1-code-review.md" } });
-    prepare({ deps: testHarness.deps, args: { output: "planning/o2-code-review.md" } });
-    prepare({ deps: testHarness.deps, args: { output: "planning/o3-code-review.md" } });
+    succeed(prepare({ deps: testHarness.deps, args: { output: "planning/o1-code-review.md" } }));
+    succeed(prepare({ deps: testHarness.deps, args: { output: "planning/o2-code-review.md" } }));
+    succeed(prepare({ deps: testHarness.deps, args: { output: "planning/o3-code-review.md" } }));
     const runs = readdirSync(join(repo, ".branch-review")).filter((name) => name !== ".gitignore");
     expect(runs.sort()).toEqual([
       "20261113-1432-abc-1-x",
@@ -203,7 +205,7 @@ describe("prepare — own mode", () => {
     mkdirSync(join(repo, ".ai"), { recursive: true });
     writeFileSync(join(repo, ".ai/review-calibration.md"), "# cal\nhigh stakes\n");
     const testHarness = harness({ cwd: repo });
-    prepare({ deps: testHarness.deps, args: {} });
+    succeed(prepare({ deps: testHarness.deps, args: {} }));
     const run = runDirOf({ repo, out: testHarness.out });
     expect(read(run, "context/calibration.md")).toBe("# cal\nhigh stakes\n");
     expect(parseManifest(read(run, "manifest.md")).fields.calibration).toBe("filed");
@@ -230,7 +232,7 @@ describe("prepare — own mode", () => {
       ].join("\n")
     );
     const testHarness = harness({ cwd: repo });
-    prepare({ deps: testHarness.deps, args: { brief: briefFile } });
+    succeed(prepare({ deps: testHarness.deps, args: { brief: briefFile } }));
     const run = runDirOf({ repo, out: testHarness.out });
     const context = read(run, "context/brief.md");
     expect(context).toMatch(/## Settled/);
@@ -246,29 +248,37 @@ describe("prepare — own mode", () => {
   it("records no brief without one, and refuses a missing, empty or unlisted one", () => {
     const repo = featureRepo({ branch: "abc-1-x", files });
     const testHarness = harness({ cwd: repo });
-    prepare({ deps: testHarness.deps, args: {} });
+    succeed(prepare({ deps: testHarness.deps, args: {} }));
     const run = runDirOf({ repo, out: testHarness.out });
     const fields = parseManifest(read(run, "manifest.md")).fields;
     expect([fields.brief, fields.leads]).toEqual(["none", "none"]);
     expect(existsSync(join(run, "leads.md"))).toBe(false);
 
     const dir = makeTempDir();
-    expect(() =>
-      prepare({ deps: harness({ cwd: repo }).deps, args: { brief: join(dir, "nope.md") } })
-    ).toThrow(/does not exist/);
+    expect(
+      refusalOf(
+        prepare({ deps: harness({ cwd: repo }).deps, args: { brief: join(dir, "nope.md") } })
+      )
+    ).toMatch(/does not exist/);
     writeFileSync(join(dir, "empty.md"), "# Brief\n\n## Settled\n");
-    expect(() =>
-      prepare({ deps: harness({ cwd: repo }).deps, args: { brief: join(dir, "empty.md") } })
-    ).toThrow(/is empty/);
+    expect(
+      refusalOf(
+        prepare({ deps: harness({ cwd: repo }).deps, args: { brief: join(dir, "empty.md") } })
+      )
+    ).toMatch(/is empty/);
     writeFileSync(join(dir, "prose.md"), "## Leads\nthe retry looks wrong\n");
-    expect(() =>
-      prepare({ deps: harness({ cwd: repo }).deps, args: { brief: join(dir, "prose.md") } })
-    ).toThrow(/no list items/);
+    expect(
+      refusalOf(
+        prepare({ deps: harness({ cwd: repo }).deps, args: { brief: join(dir, "prose.md") } })
+      )
+    ).toMatch(/no list items/);
     for (const heading of ["## Leads:", "## Leads (from the parity pass)", "# Leads", "### Lead"]) {
       writeFileSync(join(dir, "near.md"), `${heading}\n- the retry looks wrong\n`);
-      expect(() =>
-        prepare({ deps: harness({ cwd: repo }).deps, args: { brief: join(dir, "near.md") } })
-      ).toThrow(/looks like a leads section/);
+      expect(
+        refusalOf(
+          prepare({ deps: harness({ cwd: repo }).deps, args: { brief: join(dir, "near.md") } })
+        )
+      ).toMatch(/looks like a leads section/);
     }
   });
 
@@ -281,46 +291,48 @@ describe("prepare — own mode", () => {
     commit({ repo, files: { ".ai/review-calibration.md": "# cal\nnew parity rule\n" } });
     sh(repo, "switch", "-q", "abc-1-x");
     const testHarness = harness({ cwd: repo });
-    prepare({ deps: testHarness.deps, args: { calibrationRef: "cal-update" } });
+    succeed(prepare({ deps: testHarness.deps, args: { calibrationRef: "cal-update" } }));
     const run = runDirOf({ repo, out: testHarness.out });
     expect(read(run, "context/calibration.md")).toBe("# cal\nnew parity rule\n");
     const fields = parseManifest(read(run, "manifest.md")).fields;
     expect([fields.calibration, fields["calibration-ref"]]).toEqual(["filed", "cal-update"]);
 
-    expect(() =>
-      prepare({ deps: harness({ cwd: repo }).deps, args: { calibrationRef: "no-such-ref" } })
-    ).toThrow(/does not resolve/);
-    expect(() =>
-      prepare({ deps: harness({ cwd: repo }).deps, args: { calibrationRef: "main" } })
-    ).toThrow(/has no \.ai\/review-calibration\.md/);
+    expect(
+      refusalOf(
+        prepare({ deps: harness({ cwd: repo }).deps, args: { calibrationRef: "no-such-ref" } })
+      )
+    ).toMatch(/does not resolve/);
+    expect(
+      refusalOf(prepare({ deps: harness({ cwd: repo }).deps, args: { calibrationRef: "main" } }))
+    ).toMatch(/has no \.ai\/review-calibration\.md/);
   });
 
   it("notes modified tracked files but never reviews them", () => {
     const repo = featureRepo({ branch: "abc-1-x", files });
     writeFileSync(join(repo, "src/a.ts"), "dirty\n");
     const testHarness = harness({ cwd: repo });
-    prepare({ deps: testHarness.deps, args: {} });
+    succeed(prepare({ deps: testHarness.deps, args: {} }));
     expect(testHarness.out.join("\n")).toMatch(/note: 1 modified tracked file/);
   });
 
   it("refuses with nothing written", () => {
     const repo = featureRepo({ branch: "abc-1-x", files: { "package-lock.json": "{}\n" } });
     const testHarness = harness({ cwd: repo });
-    expect(() => prepare({ deps: testHarness.deps, args: {} })).toThrow(/nothing to review/);
+    expect(refusalOf(prepare({ deps: testHarness.deps, args: {} }))).toMatch(/nothing to review/);
     expect(existsSync(join(repo, ".branch-review"))).toBe(false);
   });
 
   it("refuses when there is no commit ahead, detached HEAD, or no usable output name", () => {
     const repo = featureRepo({ branch: "abc-1-x", files });
     sh(repo, "switch", "-q", "main");
-    expect(() => prepare({ deps: harness({ cwd: repo }).deps, args: {} })).toThrow(
+    expect(refusalOf(prepare({ deps: harness({ cwd: repo }).deps, args: {} }))).toMatch(
       /no commits ahead of main/
     );
     sh(repo, "switch", "-q", "--detach", "abc-1-x");
-    expect(() => prepare({ deps: harness({ cwd: repo }).deps, args: {} })).toThrow(/detached/);
+    expect(refusalOf(prepare({ deps: harness({ cwd: repo }).deps, args: {} }))).toMatch(/detached/);
 
     const bare = featureRepo({ branch: "ü", files: { "src/a.ts": "a\n" } });
-    expect(() => prepare({ deps: harness({ cwd: bare }).deps, args: {} })).toThrow(/--output/);
+    expect(refusalOf(prepare({ deps: harness({ cwd: bare }).deps, args: {} }))).toMatch(/--output/);
     expect(existsSync(join(bare, ".branch-review"))).toBe(false);
   });
 
@@ -333,7 +345,7 @@ describe("prepare — own mode", () => {
     sh(repo, "branch", "-q", "-f", "main", stale);
     commit({ repo, files });
     const testHarness = harness({ cwd: repo });
-    prepare({ deps: testHarness.deps, args: {} });
+    succeed(prepare({ deps: testHarness.deps, args: {} }));
     const fields = parseManifest(
       read(runDirOf({ repo, out: testHarness.out }), "manifest.md")
     ).fields;
@@ -351,7 +363,7 @@ describe("prepare — own mode", () => {
     const ahead = commit({ repo, files: { "src/later.ts": "l\n" } });
     sh(repo, "update-ref", "refs/remotes/origin/main", ahead);
     sh(repo, "switch", "-q", "abc-1-x");
-    expect(() => prepare({ deps: harness({ cwd: repo }).deps, args: {} })).toThrow(
+    expect(refusalOf(prepare({ deps: harness({ cwd: repo }).deps, args: {} }))).toMatch(
       /1 commit\(s\) behind origin\/main — rebase/
     );
     expect(existsSync(join(repo, ".branch-review"))).toBe(false);
@@ -364,15 +376,17 @@ describe("prepare — own mode", () => {
       "planning/x.md",
       "planning/x-code-review.txt",
     ]) {
-      expect(() => prepare({ deps: harness({ cwd: repo }).deps, args: { output } })).toThrow(
+      expect(refusalOf(prepare({ deps: harness({ cwd: repo }).deps, args: { output } }))).toMatch(
         /merge stage can write only/
       );
     }
     expect(existsSync(join(repo, ".branch-review"))).toBe(false);
-    prepare({
-      deps: harness({ cwd: repo }).deps,
-      args: { output: "docs/planning/x-code-review-second-pass.md" },
-    });
+    succeed(
+      prepare({
+        deps: harness({ cwd: repo }).deps,
+        args: { output: "docs/planning/x-code-review-second-pass.md" },
+      })
+    );
   });
 
   it("converts an absolute --output inside the repo, warning, and refuses one outside or with ..", () => {
@@ -413,7 +427,9 @@ describe("prepare — own mode", () => {
         "planning/ABC-123-sign-in/reviews/ABC-123-code-review.md": "old\n",
       },
     });
-    expect(() => prepare({ deps: harness({ cwd: repo }).deps, args: {} })).toThrow(/-second-pass/);
+    expect(refusalOf(prepare({ deps: harness({ cwd: repo }).deps, args: {} }))).toMatch(
+      /-second-pass/
+    );
   });
 
   it("uses origin/main when there is no local main, and --base overrides", () => {
@@ -422,14 +438,16 @@ describe("prepare — own mode", () => {
     sh(repo, "update-ref", "refs/remotes/origin/main", base);
     sh(repo, "branch", "-q", "-m", "main", "trunk");
     const testHarness = harness({ cwd: repo });
-    prepare({ deps: testHarness.deps, args: {} });
+    succeed(prepare({ deps: testHarness.deps, args: {} }));
     const manifest = parseManifest(read(runDirOf({ repo, out: testHarness.out }), "manifest.md"));
     expect(manifest.fields["base-ref"]).toBe("origin/main");
     const laterHarness = harness({ cwd: repo });
-    prepare({
-      deps: laterHarness.deps,
-      args: { base: "trunk", output: "planning/x-code-review.md" },
-    });
+    succeed(
+      prepare({
+        deps: laterHarness.deps,
+        args: { base: "trunk", output: "planning/x-code-review.md" },
+      })
+    );
     expect(
       parseManifest(read(runDirOf({ repo, out: laterHarness.out }), "manifest.md")).fields[
         "base-ref"
@@ -445,7 +463,7 @@ describe("prepare — own mode", () => {
       baseFiles: { "README.md": "x\n", "planning/old.md": "o\n" },
     });
     const nestedHarness = harness({ cwd: nestedPlanRepo });
-    prepare({ deps: nestedHarness.deps, args: {} });
+    succeed(prepare({ deps: nestedHarness.deps, args: {} }));
     const nestedFields = parseManifest(
       read(runDirOf({ repo: nestedPlanRepo, out: nestedHarness.out }), "manifest.md")
     ).fields;
@@ -461,7 +479,7 @@ describe("prepare — own mode", () => {
       baseFiles: { "planning/old.md": "o\n" },
     });
     const branchHarness = harness({ cwd: branchNamedRepo });
-    prepare({ deps: branchHarness.deps, args: {} });
+    succeed(prepare({ deps: branchHarness.deps, args: {} }));
     expect(
       parseManifest(
         read(runDirOf({ repo: branchNamedRepo, out: branchHarness.out }), "manifest.md")
@@ -471,7 +489,7 @@ describe("prepare — own mode", () => {
     // none, with --output
     const noPlanRepo = featureRepo({ branch: "work", files: { "src/a.ts": "a\n" } });
     const noPlanHarness = harness({ cwd: noPlanRepo });
-    prepare({ deps: noPlanHarness.deps, args: { output: "planning/x-code-review.md" } });
+    succeed(prepare({ deps: noPlanHarness.deps, args: { output: "planning/x-code-review.md" } }));
     const noPlanFields = parseManifest(
       read(runDirOf({ repo: noPlanRepo, out: noPlanHarness.out }), "manifest.md")
     ).fields;
@@ -488,14 +506,16 @@ describe("prepare — own mode", () => {
         "planning/ABC-5-work/README.md": "# plan\n\n## Phases\n\n1. One\n",
       },
     });
-    expect(() => prepare({ deps: harness({ cwd: repo }).deps, args: {} })).toThrow(
+    expect(refusalOf(prepare({ deps: harness({ cwd: repo }).deps, args: {} }))).toMatch(
       /phased plan — pass --output planning\/ABC-5-work\/reviews\/ABC-5-phase-N-code-review\.md/
     );
     const testHarness = harness({ cwd: repo });
-    prepare({
-      deps: testHarness.deps,
-      args: { output: "planning/ABC-5-work/reviews/ABC-5-phase-1-code-review.md" },
-    });
+    succeed(
+      prepare({
+        deps: testHarness.deps,
+        args: { output: "planning/ABC-5-work/reviews/ABC-5-phase-1-code-review.md" },
+      })
+    );
     expect(
       parseManifest(read(runDirOf({ repo, out: testHarness.out }), "manifest.md")).fields[
         "findings-file"
@@ -512,7 +532,7 @@ describe("prepare — own mode", () => {
       },
     });
     const testHarness = harness({ cwd: repo });
-    prepare({ deps: testHarness.deps, args: {} });
+    succeed(prepare({ deps: testHarness.deps, args: {} }));
     const fields = parseManifest(
       read(runDirOf({ repo, out: testHarness.out }), "manifest.md")
     ).fields;
@@ -543,7 +563,7 @@ describe("prepare — own mode", () => {
     sh(repo, "switch", "-q", "-c", "abc-9-thing");
     commit({ repo, files: { "src/a.ts": "a\n", "planning/ABC-9/README.md": "p\n" } });
     const testHarness = harness({ cwd: repo });
-    prepare({ deps: testHarness.deps, args: {} });
+    succeed(prepare({ deps: testHarness.deps, args: {} }));
     const run = runDirOf({ repo, out: testHarness.out });
     const prior = readdirSync(join(run, "context/prior")).sort();
     expect(prior).toHaveLength(3);
@@ -567,10 +587,12 @@ describe("prepare — own mode", () => {
       },
     });
     const testHarness = harness({ cwd: repo });
-    prepare({
-      deps: testHarness.deps,
-      args: { output: "planning/work-code-review-second-pass.md" },
-    });
+    succeed(
+      prepare({
+        deps: testHarness.deps,
+        args: { output: "planning/work-code-review-second-pass.md" },
+      })
+    );
     const prior = readdirSync(join(runDirOf({ repo, out: testHarness.out }), "context/prior"));
     expect(prior).toEqual(["work-code-review.md"]);
   });
@@ -591,7 +613,7 @@ describe("prepare — own mode", () => {
     writeFileSync(join(runs, "20250101-0000-a-file"), "not a dir");
     // an old mtime must not matter, a fresh mtime must not save an old name
     const testHarness = harness({ cwd: repo });
-    prepare({ deps: testHarness.deps, args: {} });
+    succeed(prepare({ deps: testHarness.deps, args: {} }));
     const left = readdirSync(runs).sort();
     expect(left).toContain("20260820-1432-just-old");
     expect(left).toContain("notes");
@@ -672,10 +694,12 @@ describe("prepare — teammate mode", () => {
           )
         : pullRequest.gh(args);
     const testHarness = harness({ cwd: repo, gh });
-    prepare({
-      deps: testHarness.deps,
-      args: { pr: 42, output: "planning/ABC-7/reviews/ABC-7-pass-code-review.md" },
-    });
+    succeed(
+      prepare({
+        deps: testHarness.deps,
+        args: { pr: 42, output: "planning/ABC-7/reviews/ABC-7-pass-code-review.md" },
+      })
+    );
     const manifest = parseManifest(read(runDirOf({ repo, out: testHarness.out }), "manifest.md"));
     expect(manifest.fields["base-ref"]).toBe("origin/main");
     expect(manifest.fields.base).toBe(moved);
@@ -686,10 +710,12 @@ describe("prepare — teammate mode", () => {
     const pullRequest = teammate();
     // output path would collide with the review branch's own file; pass --output
     const testHarness = harness({ cwd: pullRequest.repo, gh: pullRequest.gh });
-    prepare({
-      deps: testHarness.deps,
-      args: { pr: 42, output: "planning/ABC-7/reviews/ABC-7-pass-code-review.md" },
-    });
+    succeed(
+      prepare({
+        deps: testHarness.deps,
+        args: { pr: 42, output: "planning/ABC-7/reviews/ABC-7-pass-code-review.md" },
+      })
+    );
     const manifest = parseManifest(
       read(runDirOf({ repo: pullRequest.repo, out: testHarness.out }), "manifest.md")
     );
@@ -717,7 +743,9 @@ describe("prepare — teammate mode", () => {
   it("writes pending-review.md when a pending review exists", () => {
     const pullRequest = teammate({ pending: true });
     const testHarness = harness({ cwd: pullRequest.repo, gh: pullRequest.gh });
-    prepare({ deps: testHarness.deps, args: { pr: 42, output: "planning/x-code-review.md" } });
+    succeed(
+      prepare({ deps: testHarness.deps, args: { pr: 42, output: "planning/x-code-review.md" } })
+    );
     const run = runDirOf({ repo: pullRequest.repo, out: testHarness.out });
     const text = read(run, "context/prior/pending-review.md");
     expect(text).toContain("PRR_1");
@@ -730,7 +758,7 @@ describe("prepare — teammate mode", () => {
     const pullRequest = teammate();
     sh(pullRequest.repo, "switch", "-q", "-c", "elsewhere");
     const testHarness = harness({ cwd: pullRequest.repo, gh: pullRequest.gh });
-    expect(() => prepare({ deps: testHarness.deps, args: { pr: 42 } })).toThrow(
+    expect(refusalOf(prepare({ deps: testHarness.deps, args: { pr: 42 } }))).toMatch(
       /alice\/abc-7-feature-review/
     );
     expect(existsSync(join(pullRequest.repo, ".branch-review"))).toBe(false);
@@ -740,7 +768,9 @@ describe("prepare — teammate mode", () => {
     const pullRequest = teammate();
     sh(pullRequest.repo, "config", "branch.alice/abc-7-feature-review.pushRemote", "origin");
     const testHarness = harness({ cwd: pullRequest.repo, gh: pullRequest.gh });
-    prepare({ deps: testHarness.deps, args: { pr: 42, output: "planning/x-code-review.md" } });
+    succeed(
+      prepare({ deps: testHarness.deps, args: { pr: 42, output: "planning/x-code-review.md" } })
+    );
     expect(testHarness.err.join("\n")).toMatch(/pushRemote is not 'no-push'/);
 
     const secondPullRequest = teammate();
@@ -754,12 +784,14 @@ describe("prepare — teammate mode", () => {
             })
           )
         : secondPullRequest.gh(args);
-    expect(() =>
-      prepare({
-        deps: harness({ cwd: secondPullRequest.repo, gh: ghMissing }).deps,
-        args: { pr: 42 },
-      })
-    ).toThrow(/git fetch/);
+    expect(
+      refusalOf(
+        prepare({
+          deps: harness({ cwd: secondPullRequest.repo, gh: ghMissing }).deps,
+          args: { pr: 42 },
+        })
+      )
+    ).toMatch(/git fetch/);
   });
 
   it("refuses when gh fails", () => {
@@ -768,6 +800,6 @@ describe("prepare — teammate mode", () => {
       cwd: pullRequest.repo,
       gh: () => ({ code: 1, stdout: "", stderr: "no auth" }),
     });
-    expect(() => prepare({ deps: testHarness.deps, args: { pr: 42 } })).toThrow(/no auth/);
+    expect(refusalOf(prepare({ deps: testHarness.deps, args: { pr: 42 } }))).toMatch(/no auth/);
   });
 });

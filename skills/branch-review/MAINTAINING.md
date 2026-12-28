@@ -77,6 +77,26 @@ That works the same in any repo, whether or not it keeps agent context in an `.a
 It stays inside the repo because the fence allows only paths under the repo root.
 `.git/` and `.claude/` were ruled out: writes there may meet Claude Code's own protections, and `.claude/` is partly committed in many repos.
 
+## How the scripts refuse
+
+A refusal is an `Err` holding a reason and its details, never a thrown error.
+Every reason and its message sit in one table, [`scripts/lib/refusal.ts`](scripts/lib/refusal.ts), and the `Refusal` type is derived from it, so a reason without a message does not compile.
+Only [`scripts/lib/cli.ts`](scripts/lib/cli.ts) prints one and picks the exit code: 1 for a refusal, 2 for an unknown subcommand.
+The write fence and `fetch` keep small tables of their own, for reasons that never reach the CLI as refusals.
+What nobody can act on, such as an unreadable disk, still throws.
+
+## What `prepare` decides, and why
+
+`prepare` works everything out first, in [`scripts/lib/plan.ts`](scripts/lib/plan.ts), and writes only once nothing can refuse any more, so a refusal leaves no half-made run behind.
+
+- **The base comes from `origin`**, refreshed first where the network allows.
+  A local copy of the default branch is whatever was last pulled; a stale one moves the merge-base back and sweeps already-merged work into the review, which once doubled a review's file count.
+- **A branch behind its base is refused, not rebased.** The stamp would record a base that is no longer current, and rewriting history is the session's call, not a script's.
+- **The planning doc is never a guess.** A ticket's doc is one named for the ticket, a branch without a ticket finds only a plan folder with exactly its name, and anything else has none, however many plans the repo holds.
+- **A phased plan needs an explicit `--output`**, since only the session knows which phase is under review, and the derived name would read as a review of the whole plan.
+- **The output path is checked against the merger's fence up front**; otherwise the merge would be the first to fail, after every reviewer had run.
+- **On a teammate's pull request, earlier passes are read from the local review branch**, because the pull request's head never holds them, and a second pass would lose every Dropped and Commented outcome.
+
 ## The `Result` module
 
 [`scripts/lib/result.ts`](scripts/lib/result.ts) is the synchronous part of [neverthrow](https://github.com/supermacro/neverthrow) 8.2.0's interface: the same names, signatures and behaviour, so anyone who knows the package can already use it.

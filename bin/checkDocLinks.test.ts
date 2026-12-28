@@ -2,8 +2,7 @@ import { posix } from "node:path";
 import { describe, expect, it } from "vitest";
 import { type Resolver, isAgentContext, isHumanDoc, scanDoc } from "./checkDocLinks";
 
-// A fake checkout: these repo paths exist, and `.ai/local/personal.md` is ignored.
-const EXISTING = new Set([
+const EXISTING_PATHS = new Set([
   "README.md",
   "AGENTS.md",
   ".ai/project.md",
@@ -22,7 +21,7 @@ const EXISTING = new Set([
 const resolver: Resolver = {
   resolve({ target, docDir }) {
     const resolved = posix.normalize(posix.join(docDir, target)).replace(/\/$/, "");
-    return EXISTING.has(resolved) ? resolved : undefined;
+    return EXISTING_PATHS.has(resolved) ? resolved : undefined;
   },
   isIgnored: (path) => path === ".ai/local/personal.md",
 };

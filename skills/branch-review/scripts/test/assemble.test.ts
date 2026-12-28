@@ -1,10 +1,11 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { assemble, parseAreas, validateAreas } from "../lib/assemble.ts";
+import { parseAreas, validateAreas } from "../lib/areas.ts";
+import { assemble } from "../lib/assemble.ts";
 import { parseManifest } from "../lib/manifest.ts";
 import { prepare } from "../lib/prepare.ts";
-import { armFence, featureRepo, harness, read, runDirOf } from "./helpers.ts";
+import { armFence, featureRepo, harness, read, refusalOf, runDirOf, succeed } from "./helpers.ts";
 
 function prepared(extraCal = false) {
   const repo = featureRepo({
@@ -22,7 +23,7 @@ function prepared(extraCal = false) {
     writeFileSync(join(repo, ".ai/review-calibration.md"), "filed calibration\n");
   }
   const testHarness = harness({ cwd: repo });
-  prepare({ deps: testHarness.deps, args: { output: "planning/out-code-review.md" } });
+  succeed(prepare({ deps: testHarness.deps, args: { output: "planning/out-code-review.md" } }));
   const run = runDirOf({ repo, out: testHarness.out });
   armFence(run);
   const writeInRun = ({ relativePath, content }: { relativePath: string; content: string }) => {
@@ -55,13 +56,13 @@ function prepared(extraCal = false) {
 describe("validateAreas", () => {
   const changed = ["a", "b", "c"];
   it("accepts a partition", () => {
-    expect(
-      validateAreas({ areas: parseAreas("## x\n- a\n- b\n## y-1\n- c\n").areas, changed })
-    ).toEqual([]);
+    expect(validateAreas({ areas: parseAreas("## x\n- a\n- b\n## y-1\n- c\n"), changed })).toEqual(
+      []
+    );
   });
   it("lists every violation", () => {
     const problems = validateAreas({
-      areas: parseAreas("## Bad_Slug\n- a\n- zzz\n## y\n- a\n- b\n## empty\n").areas,
+      areas: parseAreas("## Bad_Slug\n- a\n- zzz\n## y\n- a\n- b\n## empty\n"),
       changed,
     });
     expect(problems.join("\n")).toMatch(/slug must match/);
@@ -76,19 +77,21 @@ describe("assemble", () => {
   it("refuses until the fence stage is done", () => {
     const repo = featureRepo({ branch: "abc-5-thing", files: { "src/a.ts": "a\n" } });
     const testHarness = harness({ cwd: repo });
-    prepare({ deps: testHarness.deps, args: {} });
-    expect(() =>
-      assemble({
-        deps: harness({ cwd: repo }).deps,
-        runArg: runDirOf({ repo, out: testHarness.out }),
-      })
-    ).toThrow(/check-fence/);
+    succeed(prepare({ deps: testHarness.deps, args: {} }));
+    expect(
+      refusalOf(
+        assemble({
+          deps: harness({ cwd: repo }).deps,
+          runArg: runDirOf({ repo, out: testHarness.out }),
+        })
+      )
+    ).toMatch(/check-fence/);
   });
 
   it("refuses when inputs are missing, listing them", () => {
     const { repo, run } = prepared();
     const testHarness = harness({ cwd: repo });
-    expect(() => assemble({ deps: testHarness.deps, runArg: run })).toThrow(
+    expect(refusalOf(assemble({ deps: testHarness.deps, runArg: run }))).toMatch(
       /doomed\.md[\s\S]*settled\.md[\s\S]*areas\.md[\s\S]*cross-repo-requests\.md[\s\S]*calibration/
     );
   });
@@ -98,7 +101,7 @@ describe("assemble", () => {
     goodContext();
     writeInRun({ relativePath: "areas.md", content: "## api\n- src/api/routes.ts\n" });
     const testHarness = harness({ cwd: repo });
-    expect(() => assemble({ deps: testHarness.deps, runArg: run })).toThrow(
+    expect(refusalOf(assemble({ deps: testHarness.deps, runArg: run }))).toMatch(
       /'src\/api\/schema\.ts' is in no area/
     );
     expect(existsSync(join(run, "prompts"))).toBe(false);
@@ -108,7 +111,7 @@ describe("assemble", () => {
     const { repo, run, goodContext } = prepared(true);
     goodContext();
     const testHarness = harness({ cwd: repo });
-    assemble({ deps: testHarness.deps, runArg: run });
+    succeed(assemble({ deps: testHarness.deps, runArg: run }));
     expect(testHarness.out).toEqual(["assembled 2 area(s): api, web"]);
 
     const diff = read(run, "areas/api.diff");
@@ -141,13 +144,13 @@ describe("assemble", () => {
   it("drops a renamed area's old prompt and diff on re-assemble", () => {
     const { repo, run, writeInRun, goodContext } = prepared(true);
     goodContext();
-    assemble({ deps: harness({ cwd: repo }).deps, runArg: run });
+    succeed(assemble({ deps: harness({ cwd: repo }).deps, runArg: run }));
     const files = read(run, "changed-files.txt").trim().split("\n");
     writeInRun({
       relativePath: "areas.md",
       content: `# Areas\n\n## everything\n\n${files.map((file) => `- ${file}`).join("\n")}\n`,
     });
-    assemble({ deps: harness({ cwd: repo }).deps, runArg: run });
+    succeed(assemble({ deps: harness({ cwd: repo }).deps, runArg: run }));
     expect(readdirSync(join(run, "prompts"))).toEqual(["everything.md"]);
     expect(readdirSync(join(run, "areas"))).toEqual(["everything.diff"]);
   });
@@ -159,7 +162,7 @@ describe("assemble", () => {
       relativePath: "context/calibration.md",
       content: "derived by the context agent\n",
     });
-    assemble({ deps: harness({ cwd: repo }).deps, runArg: run });
+    succeed(assemble({ deps: harness({ cwd: repo }).deps, runArg: run }));
     expect(read(run, "prompts/web.md")).toContain(
       "## Calibration — derived by this review, not yet confirmed\nderived by the context agent"
     );
@@ -167,7 +170,7 @@ describe("assemble", () => {
     const second = prepared(true);
     second.goodContext();
     rmSync(join(second.run, "context/calibration.md"));
-    assemble({ deps: harness({ cwd: second.repo }).deps, runArg: second.run });
+    succeed(assemble({ deps: harness({ cwd: second.repo }).deps, runArg: second.run }));
     expect(read(second.run, "context/calibration.md")).toBe("filed calibration\n");
   });
 
@@ -178,14 +181,14 @@ describe("assemble", () => {
       relativePath: "context/cross-repo-requests.md",
       content: "## svc\n- checkout: /x\n- ref: HEAD\n- why: w\n",
     });
-    expect(() => assemble({ deps: harness({ cwd: repo }).deps, runArg: run })).toThrow(
+    expect(refusalOf(assemble({ deps: harness({ cwd: repo }).deps, runArg: run }))).toMatch(
       /cross-repo\/svc\.md/
     );
     writeInRun({
       relativePath: "context/cross-repo/svc.md",
       content: "# Cross-repo facts — svc\n\n- resolved: abc\n",
     });
-    assemble({ deps: harness({ cwd: repo }).deps, runArg: run });
+    succeed(assemble({ deps: harness({ cwd: repo }).deps, runArg: run }));
     expect(read(run, "prompts/api.md")).toContain(
       "## Cross-repo facts\nDo not read any sibling repo's files directly."
     );

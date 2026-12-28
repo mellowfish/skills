@@ -54,3 +54,24 @@ Choices made while building, open to revisiting at review.
 - **`no-redeclare` is off for TypeScript**: it reports overloads, and a type sharing a value's name, as duplicates, and the compiler already checks real ones.
 
 - **`planning` gained a `MAINTAINING.md`**, to hold what the module is and neverthrow's notice.
+
+## `bin/`, `branch-review` and `planning` logic
+
+- **Refusals are one table of messages, and the error type is derived from it** (`errorTable.ts` and `refusal.ts`), instead of a union and a `switch` kept in step by hand.
+  Small sets, as in `planning` and `bin/`, stay a union and a `switch`.
+
+- **`prepare.ts` became nine files**, one per thing it finds out, with `plan.ts` calling them in order and `runDirectory.ts` doing all the writing.
+
+- **The write fence returns a `Result` too**, so the hook loads two more small files on each write.
+
+- **The checks a script makes are still lists of problems**, in `validateAreas` and `checkMarketplace`: they are its answer, not a failure to do its job.
+
+- **`max-lines-per-function` is 40**, not counting blank lines and comments, and is off for tests, and for `spawn` until it is split.
+
+- **What differs from before:**
+  - a marketplace file that is missing, not JSON or the wrong shape gets a sentence and exit code 2, not a stack trace;
+  - when `gh` leaves out a pull request's head or base, `prepare` says so before checking the current branch, not after.
+
+- **Checked by hand:** the old and new scripts, run on the same scratch repos, gave the same output, exit codes and files: every `branch-review` subcommand and most refusals, 158 write-fence inputs, the work-items generator on good and malformed tables, and the `bin/` checks on a repo with something wrong for each to find.
+
+- **For `spawn`:** a comparison like that one is worth writing before the code changes, and the tests need only a pair of helpers, one that unwraps a success and one that returns a refusal's message.

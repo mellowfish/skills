@@ -8,13 +8,13 @@ export interface RepoRequest {
   errors: string[];
 }
 
-/**
- * The name of a section's facts file under `context/cross-repo/`, without `.md`: the repo's last
- * path segment, so `owner/repo` works as well as `repo`; null when that is not a safe file name.
- */
 export function factsName(repo: string): string | null {
   const name = repo.split("/").pop() ?? "";
   return /^[A-Za-z0-9._-]+$/.test(name) && name !== "." && name !== ".." ? name : null;
+}
+
+export function factsFile({ repo }: RepoRequest): string {
+  return `${factsName(repo) ?? repo}.md`;
 }
 
 const unbacktick = (text: string) => {
@@ -24,40 +24,55 @@ const unbacktick = (text: string) => {
     : trimmed;
 };
 
-/** Sections of `cross-repo-requests.md`; an empty result means "no sibling repo in scope". */
+interface Bullet {
+  request: RepoRequest;
+  line: string;
+  key: string;
+  value: string;
+}
+
+function addSearch({ request, line, value }: Omit<Bullet, "key">): void {
+  const separator = value.indexOf(" -- ");
+  const pattern = unbacktick(separator < 0 ? value : value.slice(0, separator));
+  const pathList = separator < 0 ? "" : value.slice(separator + 4);
+  if (pattern) {
+    request.grep.push({ pattern, paths: pathList.split(/\s+/).filter(Boolean).map(unbacktick) });
+  } else {
+    request.errors.push(`grep line has no pattern: ${line}`);
+  }
+}
+
+function addBullet({ request, line, key, value }: Bullet): void {
+  switch (key) {
+    case "checkout":
+      request.checkout = value.trim();
+      break;
+    case "ref":
+      request.ref = unbacktick(value);
+      break;
+    case "why":
+      request.why = value.trim();
+      break;
+    case "show":
+      request.show.push(unbacktick(value));
+      break;
+    case "grep":
+      addSearch({ request, line, value });
+      break;
+  }
+}
+
 export function parseRequests(text: string): RepoRequest[] {
-  const out: RepoRequest[] = [];
-  let current: RepoRequest | null = null;
+  const requests: RepoRequest[] = [];
   for (const line of text.split("\n")) {
-    const heading = /^## (.+?)\s*$/.exec(line);
-    if (heading?.[1]) {
-      current = { repo: heading[1].trim(), show: [], grep: [], errors: [] };
-      out.push(current);
+    const repo = /^## (.+?)\s*$/.exec(line)?.[1];
+    if (repo) {
+      requests.push({ repo: repo.trim(), show: [], grep: [], errors: [] });
       continue;
     }
-    const bullet = /^- (checkout|ref|why|show|grep):\s*(.*)$/.exec(line);
-    if (!current || !bullet) continue;
-    const key = bullet[1];
-    const value = bullet[2] ?? "";
-    if (key === "checkout") current.checkout = value.trim();
-    else if (key === "ref") current.ref = unbacktick(value);
-    else if (key === "why") current.why = value.trim();
-    else if (key === "show") current.show.push(unbacktick(value));
-    else {
-      const index = value.indexOf(" -- ");
-      const pattern = unbacktick(index < 0 ? value : value.slice(0, index));
-      const paths =
-        index < 0
-          ? []
-          : value
-              .slice(index + 4)
-              .trim()
-              .split(/\s+/)
-              .filter(Boolean)
-              .map(unbacktick);
-      if (!pattern) current.errors.push(`grep line has no pattern: ${line}`);
-      else current.grep.push({ pattern, paths });
-    }
+    const request = requests.at(-1);
+    const [, key, value = ""] = /^- (checkout|ref|why|show|grep):\s*(.*)$/.exec(line) ?? [];
+    if (request && key) addBullet({ request, line, key, value });
   }
-  return out;
+  return requests;
 }

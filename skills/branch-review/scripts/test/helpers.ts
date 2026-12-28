@@ -3,10 +3,22 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ARMED, PROBE } from "../lib/fence.ts";
+import { type Refusal, describeRefusal } from "../lib/refusal.ts";
+import { type Result } from "../lib/result.ts";
 import { checkFence } from "../lib/stages.ts";
 import { type Deps, type Exec, type ExecResult, realExec } from "../lib/types.ts";
 
 export const NOW = new Date(2026, 10, 13, 14, 32);
+
+export function succeed<T>(result: Result<T, Refusal>): T {
+  if (result.isErr()) throw new Error(`refused: ${describeRefusal(result.error)}`);
+  return result.value;
+}
+
+export function refusalOf(result: Result<unknown, Refusal>): string {
+  if (result.isOk()) throw new Error("expected a refusal");
+  return describeRefusal(result.error);
+}
 
 export function makeTempDir(): string {
   return realpathSync(mkdtempSync(join(tmpdir(), "br-test-")));
@@ -25,7 +37,6 @@ export function initRepo(): string {
   return dir;
 }
 
-/** Write (string) or delete (null) files, then commit. Returns the new HEAD sha. */
 export function commit({
   repo,
   files,
@@ -73,7 +84,6 @@ export function harness({ cwd, gh, now = NOW }: { cwd: string; gh?: GhFake; now?
 
 export const ok = (stdout: string): ExecResult => ({ code: 0, stdout, stderr: "" });
 
-/** A main branch with one commit, plus a feature branch checked out with `files` committed on it. */
 export function featureRepo({
   branch,
   files,
@@ -100,9 +110,8 @@ export function read(...segments: string[]): string {
   return readFileSync(join(...segments), "utf8");
 }
 
-/** Stand in for the hook: write the probe and the marker it would leave, then check the fence. */
 export function armFence(run: string): void {
   writeFileSync(join(run, PROBE), "probe\n");
   writeFileSync(join(run, ARMED), "armed\n");
-  checkFence({ deps: harness({ cwd: run }).deps, runArg: run });
+  succeed(checkFence({ deps: harness({ cwd: run }).deps, runArg: run }));
 }

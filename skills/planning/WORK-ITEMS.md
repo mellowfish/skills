@@ -35,6 +35,7 @@ node <skill-dir>/scripts/workItems.ts planning
 ```
 
 It fills every marked block under `planning/`; `--check` rewrites nothing and exits 1 while a block is stale.
+A malformed table exits 2, saying what to fix.
 It needs Node 22.18 or later and nothing else.
 
 **Done when** the generator has run after every change to a work-item table, so the table and its blocks never disagree in a commit.

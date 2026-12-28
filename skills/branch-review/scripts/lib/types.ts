@@ -10,14 +10,11 @@ export interface ExecResult {
 export interface ExecOptions {
   cwd?: string;
   input?: string;
-  /** Send stdout to this file instead of capturing it (large diffs never sit in memory). */
   outFile?: string;
-  /** Append to `outFile` instead of truncating it. */
   append?: boolean;
   env?: Record<string, string>;
 }
 
-/** Runs a command (git, gh) to completion. Never throws; a spawn failure is code 127. */
 export type Exec = (options: { command: string; args: string[] } & ExecOptions) => ExecResult;
 
 export interface Deps {
@@ -28,8 +25,8 @@ export interface Deps {
   err: (line: string) => void;
 }
 
-/** A reason the command cannot proceed. The CLI prints it to stderr and exits non-zero. */
-export class Refusal extends Error {}
+const COULD_NOT_START = 127;
+const MAX_OUTPUT_BYTES = 512 * 1024 * 1024;
 
 export const realExec: Exec = ({ command, args, outFile, append, cwd, input, env }) => {
   let fileDescriptor: number | undefined;
@@ -39,13 +36,12 @@ export const realExec: Exec = ({ command, args, outFile, append, cwd, input, env
       cwd,
       input,
       encoding: "utf8",
-      maxBuffer: 512 * 1024 * 1024,
-      // Nothing here can answer a prompt, so git fails fast instead of waiting on credentials;
-      // the best-effort fetches rely on it to fall back to the local copy of a ref.
+      maxBuffer: MAX_OUTPUT_BYTES,
+      // Nothing here can answer a prompt, so git has to fail instead of waiting on credentials.
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env },
       stdio: [input !== undefined ? "pipe" : "ignore", fileDescriptor ?? "pipe", "pipe"],
     });
-    if (result.error) return { code: 127, stdout: "", stderr: String(result.error.message) };
+    if (result.error) return { code: COULD_NOT_START, stdout: "", stderr: result.error.message };
     return { code: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
   } finally {
     if (fileDescriptor !== undefined) closeSync(fileDescriptor);
@@ -62,24 +58,6 @@ export function realDeps(): Deps {
   };
 }
 
-/** Run git in `cwd`; returns trimmed stdout, or throws a Refusal carrying git's own message. */
-export function git({ deps, cwd, args }: { deps: Deps; cwd: string; args: string[] }): string {
-  const result = deps.exec({ command: "git", args, cwd });
-  if (result.code !== 0) {
-    throw new Refusal(
-      `git ${args.join(" ")} failed: ${result.stderr.trim() || `exit ${result.code}`}`
-    );
-  }
-  return result.stdout.trim();
-}
-
-/** True when `ref` resolves to a commit in `cwd`. */
-export function resolves({ deps, cwd, ref }: { deps: Deps; cwd: string; ref: string }): boolean {
-  return (
-    deps.exec({
-      command: "git",
-      args: ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`],
-      cwd,
-    }).code === 0
-  );
+export function failureDetail({ code, stderr }: ExecResult): string {
+  return stderr.trim() || `exit ${code}`;
 }
