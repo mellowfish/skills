@@ -1,59 +1,20 @@
 #!/usr/bin/env node
-/**
- * Renders a planning doc's work-item table into a Mermaid dependency graph and a
- * "ready" summary, so both stay in step with the table instead of being edited
- * beside it.
- *
- * Usage:  node workItems.ts [--check] <root>...
- *
- * Walks every Markdown file under each root and rewrites the marker blocks in any
- * doc that has them. With `--check` it rewrites nothing and fails when a block is
- * stale. Exits 0 when clean (or after rewriting), 1 when `--check` finds stale
- * docs, 2 on a malformed table or a bad argument.
- *
- * Runs on Node's built-in type stripping with no dependencies, so it works from an
- * installed copy of the skill.
- *
- * The table is the source of truth. It is a GFM table whose header names the
- * columns `Item`, `Repo`, `Builds on`, `Ships after` and `Status`, in any order,
- * plus an optional `Title`:
- *
- * - **Item** is a link to the item's section, `[users-lookup](#users-lookup)`; its
- *   text is the item's name.
- * - **Builds on** and **Ships after** list prerequisites, comma-separated. A link
- *   names another item in the table; plain text names something outside it, such as
- *   another ticket, which is never treated as done. `—` or an empty cell means none.
- * - **Status** starts with `todo`, `in flight` or `done`; anything after that word (a PR
- *   link, a note), after a space or punctuation, is ignored.
- *
- * Generated content sits between marker comments, which the doc places where it
- * wants each part:
- *
- *     <!-- work-items:graph -->
- *     <!-- /work-items:graph -->
- *
- *     <!-- work-items:ready -->
- *     <!-- /work-items:ready -->
- *
- * A doc with no markers is left alone, so the table shape alone opts nothing in.
- */
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { Result, err, ok } from "./result.ts";
 
-export type Status = "todo" | "in flight" | "done";
+const STATUSES = ["todo", "in flight", "done"] as const;
+export type Status = (typeof STATUSES)[number];
 
 export interface Prerequisite {
   name: string;
-  /** True when the name is another item in the same table. */
-  internal: boolean;
+  isInTable: boolean;
 }
 
 export interface WorkItem {
   name: string;
-  /** The item's section, from its link: `#users-lookup`. */
   anchor: string;
-  /** From the optional `Title` column; shown under the name in the graph. */
   title: string | null;
   repo: string | null;
   buildsOn: Prerequisite[];
@@ -61,120 +22,168 @@ export interface WorkItem {
   status: Status;
 }
 
-export class WorkItemError extends Error {}
+export type WorkItemError =
+  | { reason: "NOT_A_SECTION_LINK"; cell: string }
+  | { reason: "UNKNOWN_STATUS"; item: string; cell: string }
+  | { reason: "LISTED_TWICE"; item: string }
+  | { reason: "UNKNOWN_PREREQUISITE"; item: string; prerequisite: string }
+  | { reason: "NO_TABLE" };
+
+type UsageError = { reason: "NO_ROOTS" } | { reason: "NOT_A_DIRECTORY"; root: string };
 
 const COLUMNS = ["item", "repo", "builds on", "ships after", "status"] as const;
-type Column = (typeof COLUMNS)[number];
+type Column = (typeof COLUMNS)[number] | "title";
+type Row = Record<Column, string>;
 
-const NONE = new Set(["", "—", "-", "–"]);
-const LINK = /^\[([^\]]+)\]\((#[^)]*)\)$/;
+const EMPTY_CELLS = new Set(["", "—", "-", "–"]);
+const SECTION_LINK = /^\[([^\]]+)\]\((#[^)]*)\)$/;
+const COMMA_OUTSIDE_LINK_TEXT = /,(?![^[]*\])/;
 const BLOCK = /<!-- work-items:(graph|ready) -->\n[\s\S]*?<!-- \/work-items:\1 -->/g;
 
-/** Splits a table row into trimmed cells, honoring `\|` escapes. */
-function cells(row: string): string[] {
+export function describe(error: WorkItemError): string {
+  switch (error.reason) {
+    case "NOT_A_SECTION_LINK":
+      return `item cell '${error.cell}' is not a link to its section`;
+    case "UNKNOWN_STATUS":
+      return `${error.item}: status '${error.cell}' must start with todo, in flight or done`;
+    case "LISTED_TWICE":
+      return `${error.item} is listed twice`;
+    case "UNKNOWN_PREREQUISITE":
+      return `${error.item} names '${error.prerequisite}', which is not an item in the table`;
+    case "NO_TABLE":
+      return "work-items markers found, but no work-item table";
+  }
+}
+
+const isTableRow = (line: string) => line.trim().startsWith("|");
+
+function cellsOf(row: string): string[] {
   const inner = row.trim().replace(/^\|/, "").replace(/\|$/, "");
   return inner.split(/(?<!\\)\|/).map((cell) => cell.trim());
 }
 
 function isDelimiterRow(row: string): boolean {
-  return cells(row).every((cell) => /^:?-+:?$/.test(cell));
+  return cellsOf(row).every((cell) => /^:?-+:?$/.test(cell));
 }
 
-/** Finds the work-item table and returns its header map and body rows. */
-function findTable(
-  markdown: string
-): { header: Map<Column, number>; title: number; rows: string[][] } | null {
+function columnNames(headerRow: string): string[] {
+  return cellsOf(headerRow).map((cell) => cell.toLowerCase());
+}
+
+function readRow({ line, names }: { line: string; names: string[] }): Row {
+  const cells = cellsOf(line);
+  const cellAt = (column: Column) => cells[names.indexOf(column)] ?? "";
+  return {
+    item: cellAt("item"),
+    title: cellAt("title"),
+    repo: cellAt("repo"),
+    "builds on": cellAt("builds on"),
+    "ships after": cellAt("ships after"),
+    status: cellAt("status"),
+  };
+}
+
+function findRows(markdown: string): Row[] | null {
   const lines = markdown.split("\n");
-  for (let index = 0; index + 1 < lines.length; index++) {
-    const line = lines[index] ?? "";
-    if (!line.trim().startsWith("|") || !isDelimiterRow(lines[index + 1] ?? "")) continue;
-    const names = cells(line).map((cell) => cell.toLowerCase());
-    if (!COLUMNS.every((column) => names.includes(column))) continue;
-    const header = new Map(COLUMNS.map((column) => [column, names.indexOf(column)] as const));
-    const rows: string[][] = [];
-    for (
-      let rowIndex = index + 2;
-      rowIndex < lines.length && (lines[rowIndex] ?? "").trim().startsWith("|");
-      rowIndex++
-    ) {
-      rows.push(cells(lines[rowIndex] ?? ""));
-    }
-    return { header, title: names.indexOf("title"), rows };
-  }
-  return null;
+  const headerIndex = lines.findIndex(
+    (line, index) =>
+      isTableRow(line) &&
+      isDelimiterRow(lines[index + 1] ?? "") &&
+      COLUMNS.every((column) => columnNames(line).includes(column))
+  );
+  if (headerIndex < 0) return null;
+  const names = columnNames(lines[headerIndex] ?? "");
+  const body = lines.slice(headerIndex + 2);
+  const end = body.findIndex((line) => !isTableRow(line));
+  return body.slice(0, end < 0 ? undefined : end).map((line) => readRow({ line, names }));
 }
 
-function parseStatus({ cell, item }: { cell: string; item: string }): Status {
+function parseStatus({
+  cell,
+  item,
+}: {
+  cell: string;
+  item: string;
+}): Result<Status, WorkItemError> {
   const text = cell.toLowerCase();
-  for (const status of ["in flight", "todo", "done"] as const) {
-    // Anything after the status word may follow a space or punctuation: `done, #21`, `done (#21)`.
-    if (text.startsWith(status) && !/^[a-z]/.test(text.slice(status.length))) return status;
-  }
-  throw new WorkItemError(`${item}: status '${cell}' must start with todo, in flight or done`);
+  const status = STATUSES.find(
+    (candidate) => text.startsWith(candidate) && !/^[a-z]/.test(text.slice(candidate.length))
+  );
+  return status ? ok(status) : err({ reason: "UNKNOWN_STATUS", item, cell });
 }
 
 function parsePrerequisites(cell: string): Prerequisite[] {
-  if (NONE.has(cell)) return [];
   return cell
-    .split(/,(?![^[]*\])/)
+    .split(COMMA_OUTSIDE_LINK_TEXT)
     .map((part) => part.trim())
-    .filter((part) => !NONE.has(part))
+    .filter((part) => !EMPTY_CELLS.has(part))
     .map((part) => {
-      const link = LINK.exec(part);
-      return link?.[1] ? { name: link[1], internal: true } : { name: part, internal: false };
+      const linkedName = SECTION_LINK.exec(part)?.[1];
+      return { name: linkedName ?? part, isInTable: linkedName !== undefined };
     });
 }
 
-/** Parses the work-item table, or returns null when the doc has none. */
-export function parseWorkItems(markdown: string): WorkItem[] | null {
-  const table = findTable(markdown);
-  if (!table) return null;
-  const cellAt = ({ row, column }: { row: string[]; column: Column }) =>
-    row[table.header.get(column) ?? -1] ?? "";
-  const items = table.rows.map((row): WorkItem => {
-    const link = LINK.exec(cellAt({ row, column: "item" }));
-    if (!link?.[1] || !link[2])
-      throw new WorkItemError(
-        `item cell '${cellAt({ row, column: "item" })}' is not a link to its section`
-      );
-    const name = link[1];
-    const repo = cellAt({ row, column: "repo" });
-    const title = table.title < 0 ? "" : (row[table.title] ?? "");
-    return {
-      name,
-      anchor: link[2],
-      title: NONE.has(title) ? null : title,
-      repo: NONE.has(repo) ? null : repo,
-      buildsOn: parsePrerequisites(cellAt({ row, column: "builds on" })),
-      shipsAfter: parsePrerequisites(cellAt({ row, column: "ships after" })),
-      status: parseStatus({ cell: cellAt({ row, column: "status" }), item: name }),
-    };
-  });
-  const names = new Set<string>();
-  for (const item of items) {
-    if (names.has(item.name)) throw new WorkItemError(`${item.name} is listed twice`);
-    names.add(item.name);
-  }
-  for (const item of items) {
-    for (const prerequisite of [...item.buildsOn, ...item.shipsAfter]) {
-      if (prerequisite.internal && !names.has(prerequisite.name)) {
-        throw new WorkItemError(
-          `${item.name} names '${prerequisite.name}', which is not an item in the table`
-        );
-      }
-    }
-  }
-  return items;
+const cellOrNull = (cell: string) => (EMPTY_CELLS.has(cell) ? null : cell);
+
+function parseRow(row: Row): Result<WorkItem, WorkItemError> {
+  const [, name, anchor] = SECTION_LINK.exec(row.item) ?? [];
+  if (!name || !anchor) return err({ reason: "NOT_A_SECTION_LINK", cell: row.item });
+  return parseStatus({ cell: row.status, item: name }).map((status) => ({
+    name,
+    anchor,
+    title: cellOrNull(row.title),
+    repo: cellOrNull(row.repo),
+    buildsOn: parsePrerequisites(row["builds on"]),
+    shipsAfter: parsePrerequisites(row["ships after"]),
+    status,
+  }));
 }
 
-function nodeId({ name, external = false }: { name: string; external?: boolean }): string {
-  return `${external ? "ext_" : ""}${name.replace(/[^A-Za-z0-9]/g, "_")}`;
+function refuseRepeats(items: WorkItem[]): Result<WorkItem[], WorkItemError> {
+  const names = new Set<string>();
+  for (const { name } of items) {
+    if (names.has(name)) return err({ reason: "LISTED_TWICE", item: name });
+    names.add(name);
+  }
+  return ok(items);
+}
+
+function refuseUnknownPrerequisites(items: WorkItem[]): Result<WorkItem[], WorkItemError> {
+  const names = new Set(items.map((item) => item.name));
+  for (const item of items) {
+    const unknown = [...item.buildsOn, ...item.shipsAfter].find(
+      (prerequisite) => prerequisite.isInTable && !names.has(prerequisite.name)
+    );
+    if (unknown) {
+      return err({
+        reason: "UNKNOWN_PREREQUISITE",
+        item: item.name,
+        prerequisite: unknown.name,
+      });
+    }
+  }
+  return ok(items);
+}
+
+export function parseWorkItems(markdown: string): Result<WorkItem[] | null, WorkItemError> {
+  const rows = findRows(markdown);
+  if (!rows) return ok(null);
+  return Result.combine(rows.map(parseRow))
+    .andThen(refuseRepeats)
+    .andThen(refuseUnknownPrerequisites);
+}
+
+function nodeId(name: string): string {
+  return name.replace(/[^A-Za-z0-9]/g, "_");
+}
+
+function prerequisiteId({ name, isInTable }: Prerequisite): string {
+  return isInTable ? nodeId(name) : `ext_${nodeId(name)}`;
 }
 
 const THEME = `%%{init: ${JSON.stringify({
   theme: "base",
-  // SVG text rather than HTML labels: an HTML label inherits the viewer's page color,
-  // which a dark-mode preview sets light, and no theme variable reaches it.
+  // An HTML label takes the viewer's text color, which a dark-mode preview makes light.
   htmlLabels: false,
   flowchart: { htmlLabels: false },
   themeVariables: {
@@ -188,198 +197,208 @@ const THEME = `%%{init: ${JSON.stringify({
   },
 })}}%%`;
 
-/** A node label: the name, with the title on a second line when there is one. */
-function label(item: WorkItem): string {
-  const text = item.title ? `${item.name}<br/>${item.title}` : item.name;
-  return text.replace(/"/g, "#quot;");
-}
-
-const STATUS_CLASS: Record<Status, string> = {
-  todo: "todo",
-  "in flight": "inflight",
-  done: "done",
+const CLASS_DEFINITIONS = {
+  done: "fill:#d3f0d8,stroke:#2e7d32,color:#1b3d20",
+  inflight: "fill:#fff1c2,stroke:#b8860b,color:#4a3800",
+  ready: "fill:#dbeafe,stroke:#2563eb,stroke-width:3px,color:#172554",
+  held: "fill:#dbeafe,stroke:#2563eb,color:#172554,stroke-dasharray:6 3",
+  todo: "fill:#f4f4f4,stroke:#8a8a8a,color:#333333",
+  external: "fill:#ffffff,stroke:#8a8a8a,color:#555555,stroke-dasharray:4 3",
 };
+type NodeClass = keyof typeof CLASS_DEFINITIONS;
 
-/** The Mermaid flowchart: items grouped by repo, colored by status. */
-export function renderGraph(items: WorkItem[]): string {
-  // A todo item with nothing left to build on is ready, or held when it still can't merge,
-  // and either is drawn apart from one still blocked.
-  const met = metBy(items);
-  const unblocked = new Set(readyToBuild(items).map((item) => item.name));
-  const className = (item: WorkItem) => {
-    if (item.status !== "todo" || !unblocked.has(item.name)) return STATUS_CLASS[item.status];
-    return met(item.shipsAfter) ? "ready" : "held";
-  };
-  // A pinned theme with SVG labels, so the labels keep their dark text on a dark-mode
-  // viewer rather than taking its light default, which the status fills would wash out.
-  const out = ["```mermaid", THEME, "flowchart LR"];
-  const externals = [
-    ...new Set(
-      items
-        .flatMap((item) => [...item.buildsOn, ...item.shipsAfter])
-        .filter((prerequisite) => !prerequisite.internal)
-        .map((prerequisite) => prerequisite.name)
-    ),
-  ];
-  for (const name of externals)
-    out.push(`  ${nodeId({ name, external: true })}["${name}"]:::external`);
+const LEGEND = [
+  "Solid arrows are **builds on**; dashed arrows are **ships after**.",
+  "Green is done, amber is in flight, blue is ready to build (a dashed blue outline can be built but not merged yet), grey is still blocked, and a dashed outline is outside this plan.",
+];
 
-  const node = (item: WorkItem) =>
-    `${nodeId({ name: item.name })}["${label(item)}"]:::${className(item)}`;
-  const repos = [...new Set(items.map((item) => item.repo))];
-  for (const repo of repos) {
-    const members = items.filter((item) => item.repo === repo);
-    if (repo === null) {
-      for (const item of members) out.push(`  ${node(item)}`);
-      continue;
-    }
-    out.push(`  subgraph ${nodeId({ name: `repo_${repo}` })}["${repo}"]`);
-    for (const item of members) out.push(`    ${node(item)}`);
-    out.push("  end");
-  }
-
-  out.push("");
-  const ref = (prerequisite: Prerequisite) =>
-    nodeId({ name: prerequisite.name, external: !prerequisite.internal });
-  for (const item of items) {
-    for (const prerequisite of item.buildsOn)
-      out.push(`  ${ref(prerequisite)} --> ${nodeId({ name: item.name })}`);
-  }
-  for (const item of items) {
-    for (const prerequisite of item.shipsAfter)
-      out.push(`  ${ref(prerequisite)} -.-> ${nodeId({ name: item.name })}`);
-  }
-
-  out.push(
-    "",
-    "  classDef done fill:#d3f0d8,stroke:#2e7d32,color:#1b3d20",
-    "  classDef inflight fill:#fff1c2,stroke:#b8860b,color:#4a3800",
-    "  classDef ready fill:#dbeafe,stroke:#2563eb,stroke-width:3px,color:#172554",
-    "  classDef held fill:#dbeafe,stroke:#2563eb,color:#172554,stroke-dasharray:6 3",
-    "  classDef todo fill:#f4f4f4,stroke:#8a8a8a,color:#333333",
-    "  classDef external fill:#ffffff,stroke:#8a8a8a,color:#555555,stroke-dasharray:4 3",
-    "```",
-    "",
-    "Solid arrows are **builds on**; dashed arrows are **ships after**.",
-    "Green is done, amber is in flight, blue is ready to build (a dashed blue outline can be built but not merged yet), grey is still blocked, and a dashed outline is outside this plan."
-  );
-  return out.join("\n");
-}
-
-/** True for a prerequisite list whose every entry is an item marked done. */
 function metBy(items: WorkItem[]): (prerequisites: Prerequisite[]) => boolean {
   const done = new Set(items.filter((item) => item.status === "done").map((item) => item.name));
   return (prerequisites) =>
-    prerequisites.every((prerequisite) => prerequisite.internal && done.has(prerequisite.name));
+    prerequisites.every((prerequisite) => prerequisite.isInTable && done.has(prerequisite.name));
 }
 
-/** Todo items whose builds-on are all done, whether or not they may merge yet. */
-function readyToBuild(items: WorkItem[]): WorkItem[] {
-  const met = metBy(items);
-  return items.filter((item) => item.status === "todo" && met(item.buildsOn));
+function classifierFor(items: WorkItem[]): (item: WorkItem) => NodeClass {
+  const isMet = metBy(items);
+  const byStatus: Record<Status, (item: WorkItem) => NodeClass> = {
+    done: () => "done",
+    "in flight": () => "inflight",
+    todo: (item) => {
+      if (!isMet(item.buildsOn)) return "todo";
+      return isMet(item.shipsAfter) ? "ready" : "held";
+    },
+  };
+  return (item) => byStatus[item.status](item);
 }
 
-/** The ready summary: what can be built now, what is built but held, and what can merge. */
-export function renderReady(items: WorkItem[]): string {
-  const met = metBy(items);
-  const link = (item: WorkItem) => `[${item.name}](${item.anchor})`;
-  const list = (names: string[]) => (names.length ? names.join(", ") : "none");
+function externalNodes(items: WorkItem[]): string[] {
+  const externals = items
+    .flatMap((item) => [...item.buildsOn, ...item.shipsAfter])
+    .filter((prerequisite) => !prerequisite.isInTable);
+  const nodes = externals.map(
+    (prerequisite) => `  ${prerequisiteId(prerequisite)}["${prerequisite.name}"]:::external`
+  );
+  return [...new Set(nodes)];
+}
 
-  const buildable = readyToBuild(items);
-  const build = buildable.filter((item) => met(item.shipsAfter)).map(link);
-  const held = buildable
-    .filter((item) => !met(item.shipsAfter))
-    .map((item) => {
-      const waiting = item.shipsAfter
-        .filter((prerequisite) => !met([prerequisite]))
-        .map((prerequisite) => prerequisite.name);
-      return `${link(item)} (after ${waiting.join(", ")})`;
-    });
-  const merge = items
-    .filter((item) => item.status === "in flight" && met(item.buildsOn) && met(item.shipsAfter))
-    .map(link);
+function itemNodes(items: WorkItem[]): string[] {
+  const classOf = classifierFor(items);
+  const node = (item: WorkItem) => {
+    const label = item.title ? `${item.name}<br/>${item.title}` : item.name;
+    return `${nodeId(item.name)}["${label.replace(/"/g, "#quot;")}"]:::${classOf(item)}`;
+  };
+  const repos = [...new Set(items.map((item) => item.repo))];
+  return repos.flatMap((repo) => {
+    const nodes = items.filter((item) => item.repo === repo).map(node);
+    if (repo === null) return nodes.map((line) => `  ${line}`);
+    return [
+      `  subgraph ${nodeId(`repo_${repo}`)}["${repo}"]`,
+      ...nodes.map((line) => `    ${line}`),
+      "  end",
+    ];
+  });
+}
 
+function arrows(items: WorkItem[]): string[] {
+  const buildsOn = items.flatMap((item) =>
+    item.buildsOn.map(
+      (prerequisite) => `  ${prerequisiteId(prerequisite)} --> ${nodeId(item.name)}`
+    )
+  );
+  const shipsAfter = items.flatMap((item) =>
+    item.shipsAfter.map(
+      (prerequisite) => `  ${prerequisiteId(prerequisite)} -.-> ${nodeId(item.name)}`
+    )
+  );
+  return [...buildsOn, ...shipsAfter];
+}
+
+export function renderGraph(items: WorkItem[]): string {
   return [
-    `- **Ready to build:** ${list(build)}`,
-    `- **Ready to build, but can't merge yet:** ${list(held)}`,
-    `- **In flight and clear to merge:** ${list(merge)}`,
+    "```mermaid",
+    THEME,
+    "flowchart LR",
+    ...externalNodes(items),
+    ...itemNodes(items),
+    "",
+    ...arrows(items),
+    "",
+    ...Object.entries(CLASS_DEFINITIONS).map(([name, style]) => `  classDef ${name} ${style}`),
+    "```",
+    "",
+    ...LEGEND,
   ].join("\n");
 }
 
-/** Rewrites every marker block in the doc; a doc with no markers comes back unchanged. */
-export function renderWorkItems(markdown: string): string {
-  if (!markdown.match(BLOCK)) return markdown;
-  const items = parseWorkItems(markdown);
-  if (!items) throw new WorkItemError("work-items markers found, but no work-item table");
+export function renderReady(items: WorkItem[]): string {
+  const isMet = metBy(items);
+  const classOf = classifierFor(items);
+  const link = (item: WorkItem) => `[${item.name}](${item.anchor})`;
+  const list = (names: string[]) => (names.length ? names.join(", ") : "none");
+
+  const ready = items.filter((item) => classOf(item) === "ready").map(link);
+  const held = items
+    .filter((item) => classOf(item) === "held")
+    .map((item) => {
+      const waiting = item.shipsAfter
+        .filter((prerequisite) => !isMet([prerequisite]))
+        .map((prerequisite) => prerequisite.name);
+      return `${link(item)} (after ${waiting.join(", ")})`;
+    });
+  const clearToMerge = items
+    .filter((item) => item.status === "in flight" && isMet(item.buildsOn) && isMet(item.shipsAfter))
+    .map(link);
+
+  return [
+    `- **Ready to build:** ${list(ready)}`,
+    `- **Ready to build, but can't merge yet:** ${list(held)}`,
+    `- **In flight and clear to merge:** ${list(clearToMerge)}`,
+  ].join("\n");
+}
+
+function fillBlocks({ markdown, items }: { markdown: string; items: WorkItem[] }): string {
   return markdown.replace(BLOCK, (_, kind: string) => {
     const body = kind === "graph" ? renderGraph(items) : renderReady(items);
     return `<!-- work-items:${kind} -->\n\n${body}\n\n<!-- /work-items:${kind} -->`;
   });
 }
 
-/** Every Markdown file under a root, skipping dependency folders. */
+export function renderWorkItems(markdown: string): Result<string, WorkItemError> {
+  if (!markdown.match(BLOCK)) return ok(markdown);
+  return parseWorkItems(markdown).andThen((items): Result<string, WorkItemError> =>
+    items ? ok(fillBlocks({ markdown, items })) : err({ reason: "NO_TABLE" })
+  );
+}
+
 function markdownFiles(root: string): string[] {
   return readdirSync(root, { recursive: true, encoding: "utf8" })
-    .filter(
-      (relativePath) =>
-        relativePath.endsWith(".md") && !relativePath.split(sep).includes("node_modules")
-    )
-    .map((relativePath) => join(root, relativePath))
+    .filter((path) => path.endsWith(".md") && !path.split(sep).includes("node_modules"))
+    .map((path) => join(root, path))
     .sort();
 }
 
-export interface RenderResult {
+export interface RenderedRoots {
   stale: string[];
   errors: string[];
 }
 
-/** Renders every doc under the roots, writing the changes back when `write` is set. */
-export function renderRoots({ roots, write }: { roots: string[]; write: boolean }): RenderResult {
-  const result: RenderResult = { stale: [], errors: [] };
-  for (const root of roots) {
-    for (const file of markdownFiles(root)) {
-      const before = readFileSync(file, "utf8");
-      let after: string;
-      try {
-        after = renderWorkItems(before);
-      } catch (error) {
-        if (!(error instanceof WorkItemError)) throw error;
-        result.errors.push(`${file}: ${error.message}`);
-        continue;
+export function renderRoots({ roots, write }: { roots: string[]; write: boolean }): RenderedRoots {
+  const rendered: RenderedRoots = { stale: [], errors: [] };
+  for (const file of roots.flatMap(markdownFiles)) {
+    const before = readFileSync(file, "utf8");
+    renderWorkItems(before).match(
+      (after) => {
+        if (after === before) return;
+        rendered.stale.push(file);
+        if (write) writeFileSync(file, after);
+      },
+      (error) => {
+        rendered.errors.push(`${file}: ${describe(error)}`);
       }
-      if (after === before) continue;
-      result.stale.push(file);
-      if (write) writeFileSync(file, after);
-    }
+    );
   }
-  return result;
+  return rendered;
 }
 
-function main(): void {
-  const args = process.argv.slice(2);
-  const check = args.includes("--check");
+function parseRoots(args: string[]): Result<string[], UsageError> {
   const roots = args.filter((arg) => arg !== "--check");
-  if (roots.length === 0) {
-    console.error("work-items: name at least one root, such as planning");
-    process.exit(2);
+  if (roots.length === 0) return err({ reason: "NO_ROOTS" });
+  const wrong = roots.find((root) => !existsSync(root) || !statSync(root).isDirectory());
+  return wrong === undefined ? ok(roots) : err({ reason: "NOT_A_DIRECTORY", root: wrong });
+}
+
+function explainUsage(error: UsageError): number {
+  switch (error.reason) {
+    case "NO_ROOTS":
+      console.error("work-items: name at least one root, such as planning");
+      return 2;
+    case "NOT_A_DIRECTORY":
+      console.error(`work-items: root '${error.root}' is not a directory`);
+      return 2;
   }
-  for (const root of roots) {
-    if (!existsSync(root) || !statSync(root).isDirectory()) {
-      console.error(`work-items: root '${root}' is not a directory`);
-      process.exit(2);
-    }
-  }
-  const { stale, errors } = renderRoots({ roots, write: !check });
+}
+
+function report({ rendered, check }: { rendered: RenderedRoots; check: boolean }): number {
+  const { stale, errors } = rendered;
   for (const error of errors) console.error(error);
-  if (errors.length) process.exit(2);
+  if (errors.length) return 2;
   if (check && stale.length) {
     for (const file of stale) console.error(`${file}: work-item graph is stale`);
     console.error("\nRun this script again without --check to regenerate it.");
-    process.exit(1);
+    return 1;
   }
   for (const file of stale) console.log(`work-items: regenerated ${file}`);
+  return 0;
+}
+
+function main(): number {
+  const args = process.argv.slice(2);
+  const check = args.includes("--check");
+  return parseRoots(args)
+    .map((roots) => renderRoots({ roots, write: !check }))
+    .match((rendered) => report({ rendered, check }), explainUsage);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main();
+  process.exitCode = main();
 }

@@ -5,7 +5,7 @@ import { run as cli } from "../lib/cli.ts";
 import { ARMED, PROBE } from "../lib/fence.ts";
 import { parseManifest } from "../lib/manifest.ts";
 import { checkFence, logStage, status } from "../lib/stages.ts";
-import { armFence, harness, makeTempDir, read } from "./helpers.ts";
+import { armFence, harness, makeTempDir, read, refusalOf, succeed } from "./helpers.ts";
 
 function runDir() {
   const dir = makeTempDir();
@@ -20,12 +20,16 @@ describe("log", () => {
   it("appends a formatted line under Stages", () => {
     const run = runDir();
     const testHarness = harness({ cwd: makeTempDir() });
-    logStage({ deps: testHarness.deps, runArg: run, args: ["context", "done", "3", "areas"] });
-    logStage({
-      deps: testHarness.deps,
-      runArg: run,
-      args: ["review:api", "failed", "ran out of room"],
-    });
+    succeed(
+      logStage({ deps: testHarness.deps, runArg: run, args: ["context", "done", "3", "areas"] })
+    );
+    succeed(
+      logStage({
+        deps: testHarness.deps,
+        runArg: run,
+        args: ["review:api", "failed", "ran out of room"],
+      })
+    );
     const manifest = parseManifest(read(run, "manifest.md"));
     expect(manifest.stages).toEqual([
       "prepare: done 14:32 — 3 files",
@@ -37,31 +41,34 @@ describe("log", () => {
   it("rejects unknown stages and states", () => {
     const run = runDir();
     const testHarness = harness({ cwd: makeTempDir() });
-    expect(() =>
-      logStage({ deps: testHarness.deps, runArg: run, args: ["bogus", "done", "x"] })
-    ).toThrow(/unknown stage/);
-    expect(() =>
-      logStage({ deps: testHarness.deps, runArg: run, args: ["merge", "maybe", "x"] })
-    ).toThrow(/done or failed/);
-    expect(() =>
-      logStage({ deps: testHarness.deps, runArg: run, args: ["review:Bad Area", "done", "x"] })
-    ).toThrow(/unknown stage/);
-    expect(() =>
-      logStage({ deps: testHarness.deps, runArg: run, args: ["fence", "done", "x"] })
-    ).toThrow(/check-fence/);
+    expect(
+      refusalOf(logStage({ deps: testHarness.deps, runArg: run, args: ["bogus", "done", "x"] }))
+    ).toMatch(/unknown stage/);
+    expect(
+      refusalOf(logStage({ deps: testHarness.deps, runArg: run, args: ["merge", "maybe", "x"] }))
+    ).toMatch(/done or failed/);
+    expect(
+      refusalOf(
+        logStage({ deps: testHarness.deps, runArg: run, args: ["review:Bad Area", "done", "x"] })
+      )
+    ).toMatch(/unknown stage/);
+    expect(
+      refusalOf(logStage({ deps: testHarness.deps, runArg: run, args: ["fence", "done", "x"] }))
+    ).toMatch(/check-fence/);
   });
 });
 
 describe("status", () => {
   function log({ run, lines }: { run: string; lines: string[][] }) {
     const testHarness = harness({ cwd: makeTempDir() });
-    for (const line of lines) logStage({ deps: testHarness.deps, runArg: run, args: line });
+    for (const line of lines)
+      succeed(logStage({ deps: testHarness.deps, runArg: run, args: line }));
   }
   it("walks the stage order, with last-line-wins and fan-outs", () => {
     const run = runDir();
     const next = () => {
       const testHarness = harness({ cwd: makeTempDir() });
-      status({ deps: testHarness.deps, runArg: run });
+      succeed(status({ deps: testHarness.deps, runArg: run }));
       return testHarness.out;
     };
     expect(next()).toEqual(["next: fence"]);
@@ -77,7 +84,7 @@ describe("status", () => {
         ["assemble", "done", "2"],
       ],
     });
-    expect(() => status({ deps: harness({ cwd: makeTempDir() }).deps, runArg: run })).toThrow(
+    expect(refusalOf(status({ deps: harness({ cwd: makeTempDir() }).deps, runArg: run }))).toMatch(
       /areas\.md is missing/
     );
     writeFileSync(join(run, "areas.md"), "## api\n- a\n## web\n- b\n");
@@ -93,7 +100,7 @@ describe("status", () => {
     log({ run, lines: [["review:web", "done", "2"]] });
     expect(next()).toEqual(["next: merge"]);
     log({ run, lines: [["merge", "done", "5"]] });
-    expect(() => status({ deps: harness({ cwd: makeTempDir() }).deps, runArg: run })).toThrow(
+    expect(refusalOf(status({ deps: harness({ cwd: makeTempDir() }).deps, runArg: run }))).toMatch(
       /sweep\/plan\.md is missing/
     );
     mkdirSync(join(run, "sweep"));
@@ -119,21 +126,21 @@ describe("check-fence", () => {
   it("asks for the probe, refuses when the hook left no marker, and passes once it did", () => {
     const run = runDir();
     const testHarness = harness({ cwd: makeTempDir() });
-    expect(() => checkFence({ deps: testHarness.deps, runArg: run })).toThrow(
+    expect(refusalOf(checkFence({ deps: testHarness.deps, runArg: run }))).toMatch(
       /write it with the Write tool/
     );
     writeFileSync(join(run, PROBE), "probe\n");
-    expect(() => checkFence({ deps: testHarness.deps, runArg: run })).toThrow(
+    expect(refusalOf(checkFence({ deps: testHarness.deps, runArg: run }))).toMatch(
       /did not fire[\s\S]*Spawn none/
     );
     const failed = harness({ cwd: makeTempDir() });
-    status({ deps: failed.deps, runArg: run });
+    succeed(status({ deps: failed.deps, runArg: run }));
     expect(failed.out).toEqual([
       "last attempt at fence failed — probe written, hook did not fire",
       "next: fence",
     ]);
     writeFileSync(join(run, ARMED), "armed\n");
-    checkFence({ deps: testHarness.deps, runArg: run });
+    succeed(checkFence({ deps: testHarness.deps, runArg: run }));
     expect(testHarness.out).toEqual(["fence armed"]);
     expect(parseManifest(read(run, "manifest.md")).stages.at(-1)).toBe(
       "fence: done 14:32 — hook fired"

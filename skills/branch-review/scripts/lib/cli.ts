@@ -1,10 +1,13 @@
 import { assemble } from "./assemble.ts";
 import { fetchCrossRepo } from "./fetch.ts";
-import { type PrepareArgs, prepare } from "./prepare.ts";
+import { type PrepareArgs } from "./plan.ts";
+import { prepare } from "./prepare.ts";
+import { type Refusal, describeRefusal, refuse } from "./refusal.ts";
+import { type Result, ok } from "./result.ts";
 import { checkFence, logStage, status } from "./stages.ts";
-import { type Deps, Refusal } from "./types.ts";
+import { type Deps } from "./types.ts";
 
-export const HELP = `branch-review — scripted stages of the branch-review pipeline (run from inside the reviewed repo)
+const HELP = `branch-review — scripted stages of the branch-review pipeline (run from inside the reviewed repo)
 
   prepare [--pr <n>] [--base <ref>] [--output <repo-relative path>] [--brief <file>] [--calibration-ref <ref>]
   check-fence <run>
@@ -12,74 +15,76 @@ export const HELP = `branch-review — scripted stages of the branch-review pipe
   assemble <run>
   log <run> <stage> done|failed <note>
   status <run>
-  help
-`;
+  help`;
 
-function parsePrepare(args: string[]) {
-  const out: PrepareArgs = {};
-  for (let index = 0; index < args.length; index++) {
-    const flag = args[index];
-    const value = args[index + 1];
-    if (
-      flag === "--pr" ||
-      flag === "--base" ||
-      flag === "--output" ||
-      flag === "--brief" ||
-      flag === "--calibration-ref"
-    ) {
-      if (value === undefined || value.startsWith("--")) throw new Refusal(`${flag} needs a value`);
-      index++;
-      if (flag === "--pr") {
-        if (!/^\d+$/.test(value)) throw new Refusal(`--pr needs a PR number, not '${value}'`);
-        out.pr = Number(value);
-      } else if (flag === "--base") out.base = value;
-      else if (flag === "--brief") out.brief = value;
-      else if (flag === "--calibration-ref") out.calibrationRef = value;
-      else out.output = value.replace(/^\.\//, "");
-    } else {
-      throw new Refusal(`unknown argument '${flag}'`);
-    }
-  }
-  return out;
+function parsePullRequest(value: string): Result<PrepareArgs, Refusal> {
+  return /^\d+$/.test(value)
+    ? ok({ pr: Number(value) })
+    : refuse({ reason: "PR_NOT_A_NUMBER", value });
 }
 
-/** Returns the process exit code. */
+const PREPARE_FLAGS = new Map<string, (value: string) => Result<PrepareArgs, Refusal>>([
+  ["--pr", parsePullRequest],
+  ["--base", (base) => ok({ base })],
+  ["--output", (output) => ok({ output: output.replace(/^\.\//, "") })],
+  ["--brief", (brief) => ok({ brief })],
+  ["--calibration-ref", (calibrationRef) => ok({ calibrationRef })],
+]);
+
+function parsePrepare(args: string[]): Result<PrepareArgs, Refusal> {
+  const [flag, value, ...rest] = args;
+  if (flag === undefined) return ok({});
+  const parse = PREPARE_FLAGS.get(flag);
+  if (!parse) return refuse({ reason: "UNKNOWN_ARGUMENT", argument: flag });
+  if (value === undefined || value.startsWith("--")) {
+    return refuse({ reason: "FLAG_NEEDS_VALUE", flag });
+  }
+  return parse(value).andThen((parsed) =>
+    parsePrepare(rest).map((others) => ({ ...parsed, ...others }))
+  );
+}
+
+function runCommand({ argv, deps }: { argv: string[]; deps: Deps }): Result<number, Refusal> {
+  const [command, ...args] = argv;
+  const [runArg] = args;
+  const succeeded = () => 0;
+  switch (command) {
+    case "prepare":
+      return parsePrepare(args)
+        .andThen((prepareArgs) => prepare({ deps, args: prepareArgs }))
+        .map(succeeded);
+    case "check-fence":
+      return checkFence({ deps, runArg }).map(succeeded);
+    case "fetch":
+      return fetchCrossRepo({ deps, runArg });
+    case "assemble":
+      return assemble({ deps, runArg }).map(succeeded);
+    case "log":
+      return logStage({ deps, runArg, args: args.slice(1) }).map(succeeded);
+    case "status":
+      return status({ deps, runArg }).map(succeeded);
+    case undefined:
+    case "help":
+    case "--help":
+    case "-h":
+      deps.out(HELP);
+      return ok(0);
+    default:
+      return refuse({ reason: "UNKNOWN_SUBCOMMAND", command });
+  }
+}
+
 export function run({ argv, deps }: { argv: string[]; deps: Deps }): number {
-  const [command, ...rest] = argv;
-  try {
-    switch (command) {
-      case "prepare":
-        prepare({ deps, args: parsePrepare(rest) });
-        return 0;
-      case "check-fence":
-        checkFence({ deps, runArg: rest[0] });
-        return 0;
-      case "fetch":
-        return fetchCrossRepo({ deps, runArg: rest[0] });
-      case "assemble":
-        assemble({ deps, runArg: rest[0] });
-        return 0;
-      case "log":
-        logStage({ deps, runArg: rest[0], args: rest.slice(1) });
-        return 0;
-      case "status":
-        status({ deps, runArg: rest[0] });
-        return 0;
-      case undefined:
-      case "help":
-      case "--help":
-      case "-h":
-        deps.out(HELP.trimEnd());
-        return 0;
-      default:
-        deps.err(`unknown subcommand '${command}'\n${HELP.trimEnd()}`);
+  return runCommand({ argv, deps }).match(
+    (exitCode) => exitCode,
+    (refusal) => {
+      const message = describeRefusal(refusal);
+      if (refusal.reason === "UNKNOWN_SUBCOMMAND") {
+        deps.err(`${message}\n${HELP}`);
         return 2;
-    }
-  } catch (error) {
-    if (error instanceof Refusal) {
-      deps.err(`refused: ${error.message}`);
+      }
+      deps.err(`refused: ${message}`);
       return 1;
     }
-    throw error;
-  }
+  );
 }

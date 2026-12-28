@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fetchCrossRepo } from "../lib/fetch.ts";
 import { parseRequests } from "../lib/requests.ts";
-import { commit, harness, initRepo, makeTempDir, read } from "./helpers.ts";
+import { commit, harness, initRepo, makeTempDir, read, succeed } from "./helpers.ts";
 
 function runWith(requests: string) {
   const run = makeTempDir();
@@ -57,7 +57,7 @@ describe("fetch", () => {
   it("does nothing with no sections", () => {
     const run = runWith("None — no sibling repo is in scope for this diff.\n");
     const testHarness = harness({ cwd: makeTempDir() });
-    expect(fetchCrossRepo({ deps: testHarness.deps, runArg: run })).toBe(0);
+    expect(succeed(fetchCrossRepo({ deps: testHarness.deps, runArg: run }))).toBe(0);
     expect(testHarness.out[0]).toMatch(/nothing to fetch/);
     expect(existsSync(join(run, "context/cross-repo"))).toBe(false);
   });
@@ -68,7 +68,7 @@ describe("fetch", () => {
       `## svc\n- checkout: ${repo}\n- ref: HEAD\n- why: the plan names it\n- show: src/errors.ts\n- show: nope.ts\n- grep: \`ERROR_CODE_\` -- src\n- grep: absent_thing -- src\n- grep: \`absent_thing|ERROR_CODE_A\` -- src\n`
     );
     const testHarness = harness({ cwd: makeTempDir() });
-    expect(fetchCrossRepo({ deps: testHarness.deps, runArg: run })).toBe(0);
+    expect(succeed(fetchCrossRepo({ deps: testHarness.deps, runArg: run }))).toBe(0);
     const markdown = read(run, "context/cross-repo/svc.md");
     expect(markdown).toContain(`- resolved: ${sha}`);
     expect(markdown).toContain("- why: the plan names it");
@@ -95,7 +95,7 @@ describe("fetch", () => {
       },
     });
     const run = runWith(`## big\n- checkout: ${repo}\n- ref: HEAD\n- why: w\n- show: big.txt\n`);
-    fetchCrossRepo({ deps: harness({ cwd: makeTempDir() }).deps, runArg: run });
+    succeed(fetchCrossRepo({ deps: harness({ cwd: makeTempDir() }).deps, runArg: run }));
     const markdown = read(run, "context/cross-repo/big.md");
     expect(markdown).toContain("line399");
     expect(markdown).not.toContain("line400\n");
@@ -109,7 +109,7 @@ describe("fetch", () => {
       `## bad\n- checkout: ${notRepo}\n- ref: HEAD\n- why: w\n\n## badref\n- checkout: ${repo}\n- ref: no-such\n- why: w\n\n## good\n- checkout: ${repo}\n- ref: HEAD\n- why: w\n- show: src/other.ts\n`
     );
     const testHarness = harness({ cwd: makeTempDir() });
-    expect(fetchCrossRepo({ deps: testHarness.deps, runArg: run })).toBe(1);
+    expect(succeed(fetchCrossRepo({ deps: testHarness.deps, runArg: run }))).toBe(1);
     expect(testHarness.err.join("\n")).toMatch(/bad: .* is not a git repository/);
     expect(testHarness.err.join("\n")).toMatch(/badref: ref 'no-such' does not resolve/);
     expect(existsSync(join(run, "context/cross-repo/good.md"))).toBe(true);
@@ -122,7 +122,7 @@ describe("fetch", () => {
       `## acme/svc\n- checkout: ${repo}\n- ref: HEAD\n- why: w\n\n## acme/dup\n- checkout: ${repo}\n- ref: HEAD\n- why: w\n\n## other/dup\n- checkout: ${repo}\n- ref: HEAD\n- why: w\n\n## acme/..\n- checkout: ${repo}\n- ref: HEAD\n- why: w\n`
     );
     const testHarness = harness({ cwd: makeTempDir() });
-    expect(fetchCrossRepo({ deps: testHarness.deps, runArg: run })).toBe(1);
+    expect(succeed(fetchCrossRepo({ deps: testHarness.deps, runArg: run }))).toBe(1);
     expect(read(run, "context/cross-repo/svc.md")).toContain("- repo: acme/svc");
     expect(existsSync(join(run, "context/cross-repo/dup.md"))).toBe(false);
     expect(testHarness.err.join("\n")).toMatch(

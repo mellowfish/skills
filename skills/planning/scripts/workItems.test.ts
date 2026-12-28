@@ -2,8 +2,10 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { type Result } from "./result.ts";
 import {
-  WorkItemError,
+  type WorkItemError,
+  describe as describeError,
   parseWorkItems,
   renderGraph,
   renderReady,
@@ -22,11 +24,21 @@ const TABLE = `
 | [svc-f](#svc-f) | svc-repo | [svc-b](#svc-b) | — | todo |
 `;
 
-const parse = (markdown: string) => parseWorkItems(markdown)!;
+function succeed<T>(result: Result<T, WorkItemError>): T {
+  if (result.isErr()) throw new Error(`refused: ${describeError(result.error)}`);
+  return result.value;
+}
+
+function refusal(result: Result<unknown, WorkItemError>): WorkItemError {
+  if (result.isOk()) throw new Error("expected a refusal");
+  return result.error;
+}
+
+const parse = (markdown: string) => succeed(parseWorkItems(markdown))!;
 
 describe("parseWorkItems", () => {
   it("returns null for a doc without the table", () => {
-    expect(parseWorkItems("| a | b |\n| - | - |\n| 1 | 2 |\n")).toBeNull();
+    expect(succeed(parseWorkItems("| a | b |\n| - | - |\n| 1 | 2 |\n"))).toBeNull();
   });
 
   it("reads names, repos, statuses and prerequisites", () => {
@@ -40,10 +52,10 @@ describe("parseWorkItems", () => {
       ["svc-f", "svc-repo", "todo"],
     ]);
     expect(items[2]!.buildsOn).toEqual([
-      { name: "lib-a", internal: true },
-      { name: "ABC-213", internal: false },
+      { name: "lib-a", isInTable: true },
+      { name: "ABC-213", isInTable: false },
     ]);
-    expect(items[3]!.shipsAfter).toEqual([{ name: "svc-b", internal: true }]);
+    expect(items[3]!.shipsAfter).toEqual([{ name: "svc-b", isInTable: true }]);
   });
 
   it("accepts the columns in any order", () => {
@@ -80,23 +92,30 @@ describe("parseWorkItems", () => {
       `| Item | Repo | Builds on | Ships after | Status |\n| - | - | - | - | - |\n| [x](#x) | r | — | — | ${status} |\n`;
     expect(parse(row("done, PR #21"))[0]!.status).toBe("done");
     expect(parse(row("done (#21)"))[0]!.status).toBe("done");
-    expect(() => parse(row("todone"))).toThrow(WorkItemError);
+    expect(refusal(parseWorkItems(row("todone"))).reason).toBe("UNKNOWN_STATUS");
   });
 
   it("refuses an unknown status", () => {
-    expect(() => parse(TABLE.replace("| todo |", "| blocked |"))).toThrow(WorkItemError);
+    expect(refusal(parseWorkItems(TABLE.replace("| todo |", "| blocked |"))).reason).toBe(
+      "UNKNOWN_STATUS"
+    );
   });
 
   it("refuses a link to an item not in the table", () => {
-    expect(() =>
-      parse(TABLE.replace("[svc-b](#svc-b) | — | todo", "[nope](#nope) | — | todo"))
-    ).toThrow(/names 'nope'/);
+    const markdown = TABLE.replace("[svc-b](#svc-b) | — | todo", "[nope](#nope) | — | todo");
+    expect(describeError(refusal(parseWorkItems(markdown)))).toMatch(/names 'nope'/);
+  });
+
+  it("refuses an item cell that is not a link to its section", () => {
+    expect(refusal(parseWorkItems(TABLE.replace("[ops-e](#ops-e)", "ops-e")))).toEqual({
+      reason: "NOT_A_SECTION_LINK",
+      cell: "ops-e",
+    });
   });
 
   it("refuses an item listed twice", () => {
-    expect(() => parse(TABLE + "| [lib-a](#lib-a) | lib-repo | — | — | done |\n")).toThrow(
-      /listed twice/
-    );
+    const markdown = TABLE + "| [lib-a](#lib-a) | lib-repo | — | — | done |\n";
+    expect(describeError(refusal(parseWorkItems(markdown)))).toMatch(/listed twice/);
   });
 });
 
@@ -169,11 +188,11 @@ describe("renderWorkItems", () => {
   const doc = `# Plan\n${TABLE}\n<!-- work-items:ready -->\nstale\n<!-- /work-items:ready -->\n\n<!-- work-items:graph -->\n<!-- /work-items:graph -->\n`;
 
   it("leaves a doc without markers untouched, table or not", () => {
-    expect(renderWorkItems(`# Plan\n${TABLE}`)).toBe(`# Plan\n${TABLE}`);
+    expect(succeed(renderWorkItems(`# Plan\n${TABLE}`))).toBe(`# Plan\n${TABLE}`);
   });
 
   it("fills every marker block", () => {
-    const out = renderWorkItems(doc);
+    const out = succeed(renderWorkItems(doc));
     expect(out).not.toContain("stale");
     expect(out).toContain("<!-- work-items:ready -->\n\n- **Ready to build:**");
     expect(out).toContain("<!-- work-items:graph -->\n\n```mermaid\n%%{init: ");
@@ -181,14 +200,13 @@ describe("renderWorkItems", () => {
   });
 
   it("is idempotent", () => {
-    const once = renderWorkItems(doc);
-    expect(renderWorkItems(once)).toBe(once);
+    const once = succeed(renderWorkItems(doc));
+    expect(succeed(renderWorkItems(once))).toBe(once);
   });
 
   it("refuses markers with no table", () => {
-    expect(() =>
-      renderWorkItems("<!-- work-items:graph -->\n<!-- /work-items:graph -->\n")
-    ).toThrow(/no work-item table/);
+    const markdown = "<!-- work-items:graph -->\n<!-- /work-items:graph -->\n";
+    expect(describeError(refusal(renderWorkItems(markdown)))).toMatch(/no work-item table/);
   });
 });
 

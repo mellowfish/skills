@@ -1,8 +1,13 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { Refusal } from "./types.ts";
+import { type Refusal, refuse } from "./refusal.ts";
+import { type Result, ok } from "./result.ts";
 
-export const STAGE_FIXED = ["prepare", "fence", "context", "fetch", "assemble", "merge", "fold"];
+export const STAGES_BEFORE_REVIEW = ["prepare", "fence", "context", "fetch", "assemble"] as const;
+export const FIXED_STAGES = [...STAGES_BEFORE_REVIEW, "merge", "fold"] as const;
+
+export const STAGE_STATES = ["done", "failed"] as const;
+export type StageState = (typeof STAGE_STATES)[number];
 
 export interface Manifest {
   title: string;
@@ -22,59 +27,75 @@ export function renderManifest(manifest: Manifest): string {
   return lines.join("\n") + "\n";
 }
 
+function readField(entry: string): Record<string, string> {
+  const separator = entry.indexOf(":");
+  if (separator <= 0) return {};
+  return { [entry.slice(0, separator).trim()]: entry.slice(separator + 1).trim() };
+}
+
 export function parseManifest(text: string): Manifest {
   const manifest: Manifest = { title: "", fields: {}, excluded: [], stages: [] };
   let section = "head";
   for (const line of text.split("\n")) {
-    if (line.startsWith("# ") && !manifest.title) {
-      manifest.title = line.slice(2).trim();
-    } else if (line.startsWith("## ")) {
-      section = line.slice(3).trim();
-    } else if (line.startsWith("- ")) {
-      const body = line.slice(2);
-      if (section === "head") {
-        const index = body.indexOf(":");
-        if (index > 0) manifest.fields[body.slice(0, index).trim()] = body.slice(index + 1).trim();
-      } else if (section === "Excluded") {
-        if (body !== "(none)") manifest.excluded.push(body);
-      } else if (section === "Stages") {
-        manifest.stages.push(body);
-      }
-    }
+    if (line.startsWith("# ") && !manifest.title) manifest.title = line.slice(2).trim();
+    else if (line.startsWith("## ")) section = line.slice(3).trim();
+    if (!line.startsWith("- ")) continue;
+    const entry = line.slice(2);
+    if (section === "head") Object.assign(manifest.fields, readField(entry));
+    if (section === "Excluded" && entry !== "(none)") manifest.excluded.push(entry);
+    if (section === "Stages") manifest.stages.push(entry);
   }
   return manifest;
 }
 
-export function readManifest(runDir: string): Manifest {
-  const file = join(runDir, "manifest.md");
-  if (!existsSync(file)) throw new Refusal(`${runDir} has no manifest.md — is it a run directory?`);
-  return parseManifest(readFileSync(file, "utf8"));
+export function readManifest(run: string): Result<Manifest, Refusal> {
+  const file = join(run, "manifest.md");
+  if (!existsSync(file)) return refuse({ reason: "NO_MANIFEST", run });
+  return ok(parseManifest(readFileSync(file, "utf8")));
 }
 
-export function writeManifest({ runDir, manifest }: { runDir: string; manifest: Manifest }): void {
-  writeFileSync(join(runDir, "manifest.md"), renderManifest(manifest));
+export function writeManifest({ run, manifest }: { run: string; manifest: Manifest }): void {
+  writeFileSync(join(run, "manifest.md"), renderManifest(manifest));
 }
 
-/** A manifest field the stages after `prepare` rely on; a missing one means a damaged manifest. */
-export function field({ manifest, name }: { manifest: Manifest; name: string }): string {
+export function field({
+  manifest,
+  name,
+}: {
+  manifest: Manifest;
+  name: string;
+}): Result<string, Refusal> {
   const value = manifest.fields[name];
-  if (value === undefined) throw new Refusal(`manifest.md has no '${name}' field`);
-  return value;
+  return value === undefined ? refuse({ reason: "MANIFEST_FIELD_MISSING", name }) : ok(value);
 }
 
-/** Last line per stage wins. */
-export function stageStates(stages: string[]): Map<string, { state: string; note: string }> {
-  const out = new Map<string, { state: string; note: string }>();
+export function latestStates(stages: string[]): Map<string, { state: StageState; note: string }> {
+  const states = new Map<string, { state: StageState; note: string }>();
   for (const line of stages) {
-    const match = /^(\S+): (done|failed) (\d\d:\d\d)(?: — (.*))?$/.exec(line);
-    if (match?.[1] && match[2]) out.set(match[1], { state: match[2], note: match[4] ?? "" });
+    const [, stage, state, note = ""] =
+      /^(\S+): (done|failed) \d\d:\d\d(?: — (.*))?$/.exec(line) ?? [];
+    if (stage) states.set(stage, { state: state as StageState, note });
   }
-  return out;
+  return states;
 }
 
-export function resolveRun({ cwd, run }: { cwd: string; run: string | undefined }): string {
-  if (!run) throw new Refusal("missing <run> argument");
-  const absolutePath = resolve(cwd, run);
-  if (!existsSync(absolutePath)) throw new Refusal(`run directory not found: ${absolutePath}`);
-  return absolutePath;
+export function resolveRun({
+  cwd,
+  run,
+}: {
+  cwd: string;
+  run: string | undefined;
+}): Result<string, Refusal> {
+  if (!run) return refuse({ reason: "NO_RUN_ARGUMENT" });
+  const path = resolve(cwd, run);
+  return existsSync(path) ? ok(path) : refuse({ reason: "RUN_NOT_FOUND", path });
+}
+
+export function openRun(options: {
+  cwd: string;
+  run: string | undefined;
+}): Result<{ run: string; manifest: Manifest }, Refusal> {
+  return resolveRun(options).andThen((run) =>
+    readManifest(run).map((manifest) => ({ run, manifest }))
+  );
 }

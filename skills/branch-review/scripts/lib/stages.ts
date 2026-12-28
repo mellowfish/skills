@@ -1,131 +1,138 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseAreas } from "./assemble.ts";
+import { parseAreas } from "./areas.ts";
 import { ARMED, PROBE } from "./fence.ts";
-import { STAGE_FIXED, readManifest, resolveRun, stageStates, writeManifest } from "./manifest.ts";
-import { type Deps, Refusal } from "./types.ts";
+import {
+  FIXED_STAGES,
+  type Manifest,
+  STAGES_BEFORE_REVIEW,
+  STAGE_STATES,
+  type StageState,
+  latestStates,
+  openRun,
+  writeManifest,
+} from "./manifest.ts";
+import { type Refusal, refuse } from "./refusal.ts";
+import { type Result, ok, safeTry } from "./result.ts";
+import { type Deps } from "./types.ts";
 import { clockTime } from "./util.ts";
 
-const STAGE_RE = new RegExp(
-  `^(?:${STAGE_FIXED.join("|")}|review:[A-Za-z0-9-]+|sweep:[A-Za-z0-9-]+)$`
+const STAGE = new RegExp(
+  `^(?:${FIXED_STAGES.join("|")}|review:[A-Za-z0-9-]+|sweep:[A-Za-z0-9-]+)$`
 );
+
+interface StageLine {
+  stage: string;
+  state: StageState;
+  note: string;
+}
+
+interface RunCommand {
+  deps: Deps;
+  runArg: string | undefined;
+}
 
 function appendStage({
   deps,
   run,
-  stage,
-  state,
-  note,
+  manifest,
+  line: { stage, state, note },
 }: {
   deps: Deps;
   run: string;
-  stage: string;
-  state: string;
-  note: string;
+  manifest: Manifest;
+  line: StageLine;
 }): void {
-  const manifest = readManifest(run);
   const text = note.replace(/\s+/g, " ").trim();
-  manifest.stages.push(`${stage}: ${state} ${clockTime(deps.now())}${text ? ` — ${text}` : ""}`);
-  writeManifest({ runDir: run, manifest });
+  const line = `${stage}: ${state} ${clockTime(deps.now())}${text ? ` — ${text}` : ""}`;
+  writeManifest({ run, manifest: { ...manifest, stages: [...manifest.stages, line] } });
+}
+
+function parseStageLine([stage, state, ...note]: string[]): Result<StageLine, Refusal> {
+  if (!stage || !state) return refuse({ reason: "LOG_USAGE" });
+  if (!STAGE.test(stage)) return refuse({ reason: "UNKNOWN_STAGE", stage, known: FIXED_STAGES });
+  if (stage === "fence") return refuse({ reason: "FENCE_LOGGED_BY_HAND" });
+  const knownState = STAGE_STATES.find((known) => known === state);
+  if (!knownState) return refuse({ reason: "UNKNOWN_STATE", state });
+  return ok({ stage, state: knownState, note: note.join(" ") });
 }
 
 export function logStage({
   deps,
   runArg,
   args,
+}: RunCommand & { args: string[] }): Result<void, Refusal> {
+  return parseStageLine(args).andThen((line) =>
+    openRun({ cwd: deps.cwd, run: runArg }).map(({ run, manifest }) => {
+      appendStage({ deps, run, manifest, line });
+      deps.out(`logged ${line.stage}: ${line.state}`);
+    })
+  );
+}
+
+export function checkFence({ deps, runArg }: RunCommand): Result<void, Refusal> {
+  return openRun({ cwd: deps.cwd, run: runArg }).andThen(
+    ({ run, manifest }): Result<void, Refusal> => {
+      const logFence = ({ state, note }: Omit<StageLine, "stage">) =>
+        appendStage({ deps, run, manifest, line: { stage: "fence", state, note } });
+      if (existsSync(join(run, ARMED))) {
+        logFence({ state: "done", note: "hook fired" });
+        deps.out("fence armed");
+        return ok();
+      }
+      if (existsSync(join(run, PROBE))) {
+        logFence({ state: "failed", note: "probe written, hook did not fire" });
+        return refuse({ reason: "HOOK_DID_NOT_FIRE", probe: PROBE });
+      }
+      logFence({ state: "failed", note: "no probe written" });
+      return refuse({ reason: "NO_PROBE", probe: join(run, PROBE) });
+    }
+  );
+}
+
+function reviewStages(run: string): Result<string[], Refusal> {
+  const file = join(run, "areas.md");
+  if (!existsSync(file)) return refuse({ reason: "AREAS_MISSING" });
+  return ok(parseAreas(readFileSync(file, "utf8")).map((area) => `review:${area.name}`));
+}
+
+function sweepStages(run: string): Result<string[], Refusal> {
+  const file = join(run, "sweep", "plan.md");
+  if (!existsSync(file)) return refuse({ reason: "SWEEP_PLAN_MISSING" });
+  const headings = readFileSync(file, "utf8").matchAll(/^## (.+?)\s*$/gm);
+  return ok([...headings].map(([, batch = ""]) => `sweep:${batch}`));
+}
+
+function nextStages({
+  run,
+  isPending,
 }: {
-  deps: Deps;
-  runArg: string | undefined;
-  args: string[];
-}): void {
-  const [stage, state, ...note] = args;
-  if (!stage || !state) throw new Refusal("usage: log <run> <stage> done|failed <note>");
-  if (!STAGE_RE.test(stage)) {
-    throw new Refusal(
-      `unknown stage '${stage}' — one of ${STAGE_FIXED.join(", ")}, review:<area>, sweep:<batch>`
-    );
-  }
-  if (stage === "fence") throw new Refusal("the fence stage is logged by check-fence, not by hand");
-  if (state !== "done" && state !== "failed")
-    throw new Refusal(`state must be done or failed, not '${state}'`);
-  const run = resolveRun({ cwd: deps.cwd, run: runArg });
-  appendStage({ deps, run, stage, state, note: note.join(" ") });
-  deps.out(`logged ${stage}: ${state}`);
+  run: string;
+  isPending: (stage: string) => boolean;
+}): Result<string[], Refusal> {
+  return safeTry<string[], Refusal>(function* () {
+    const early = STAGES_BEFORE_REVIEW.find(isPending);
+    if (early) return ok([early]);
+    const reviews = (yield* reviewStages(run)).filter(isPending);
+    if (reviews.length) return ok(reviews);
+    if (isPending("merge")) return ok(["merge"]);
+    const sweeps = (yield* sweepStages(run)).filter(isPending);
+    if (sweeps.length) return ok(sweeps);
+    return ok(["fold"].filter(isPending));
+  });
 }
 
-/**
- * Confirms the plugin's write-fence hook fired for this run: the main session writes the probe
- * file, and the hook, seeing it, writes the marker beside it. No marker means no fence, so no
- * agent may be spawned.
- */
-export function checkFence({ deps, runArg }: { deps: Deps; runArg: string | undefined }): void {
-  const run = resolveRun({ cwd: deps.cwd, run: runArg });
-  readManifest(run);
-  if (existsSync(join(run, ARMED))) {
-    appendStage({ deps, run, stage: "fence", state: "done", note: "hook fired" });
-    deps.out("fence armed");
-    return;
-  }
-  const probed = existsSync(join(run, PROBE));
-  const note = probed ? "probe written, hook did not fire" : "no probe written";
-  appendStage({ deps, run, stage: "fence", state: "failed", note });
-  throw new Refusal(
-    probed
-      ? `the write-fence hook did not fire for ${PROBE} — the plugin's hook is not active, so the agents would run unfenced. Spawn none.`
-      : `${join(run, PROBE)} does not exist — write it with the Write tool (any content), then run check-fence again`
-  );
-}
-
-/** True once a stage's last logged line is `done`. */
-export function stageDone({ run, stage }: { run: string; stage: string }): boolean {
-  return stageStates(readManifest(run).stages).get(stage)?.state === "done";
-}
-
-export function status({ deps, runArg }: { deps: Deps; runArg: string | undefined }): void {
-  const run = resolveRun({ cwd: deps.cwd, run: runArg });
-  const states = stageStates(readManifest(run).stages);
-  const notDone = (stage: string) => states.get(stage)?.state !== "done";
-  const failures: string[] = [];
-  const noteFailure = (stage: string) => {
-    const stageState = states.get(stage);
-    if (stageState?.state === "failed")
-      failures.push(
-        `last attempt at ${stage} failed${stageState.note ? ` — ${stageState.note}` : ""}`
-      );
-  };
-
-  const finish = (stages: string[]) => {
-    for (const stage of stages) noteFailure(stage);
-    for (const failure of failures) deps.out(failure);
-    deps.out(`next: ${stages.join(" ")}`);
-  };
-
-  for (const stage of ["prepare", "fence", "context", "fetch", "assemble"]) {
-    if (notDone(stage)) return finish([stage]);
-  }
-
-  const areasFile = join(run, "areas.md");
-  if (!existsSync(areasFile))
-    throw new Refusal("areas.md is missing — the context stage should have written it");
-  const reviews = parseAreas(readFileSync(areasFile, "utf8")).areas.map(
-    (area) => `review:${area.name}`
-  );
-  const pendingReviews = reviews.filter(notDone);
-  if (pendingReviews.length) return finish(pendingReviews);
-
-  if (notDone("merge")) return finish(["merge"]);
-
-  const planFile = join(run, "sweep", "plan.md");
-  if (!existsSync(planFile))
-    throw new Refusal("sweep/plan.md is missing — the merge stage should have written it");
-  const batches = readFileSync(planFile, "utf8")
-    .split("\n")
-    .map((line) => /^## (.+?)\s*$/.exec(line)?.[1])
-    .filter((batch): batch is string => !!batch)
-    .map((batch) => `sweep:${batch}`);
-  const pendingSweeps = batches.filter(notDone);
-  if (pendingSweeps.length) return finish(pendingSweeps);
-
-  if (notDone("fold")) return finish(["fold"]);
-  deps.out("done");
+export function status({ deps, runArg }: RunCommand): Result<void, Refusal> {
+  return openRun({ cwd: deps.cwd, run: runArg }).andThen(({ run, manifest }) => {
+    const states = latestStates(manifest.stages);
+    const isPending = (stage: string) => states.get(stage)?.state !== "done";
+    return nextStages({ run, isPending }).map((stages) => {
+      for (const stage of stages) {
+        const latest = states.get(stage);
+        if (latest?.state !== "failed") continue;
+        deps.out(`last attempt at ${stage} failed${latest.note ? ` — ${latest.note}` : ""}`);
+      }
+      deps.out(stages.length ? `next: ${stages.join(" ")}` : "done");
+    });
+  });
 }

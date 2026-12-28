@@ -6,7 +6,7 @@ The same work twice: `bin/`, `branch-review` and `planning` first as the smaller
 
 ## Deliverables
 
-For each skill:
+For each skill, done for `branch-review` and `planning`, with `spawn` left:
 
 - [ ] **Boundaries:** every `JSON.parse`, and every command whose output is parsed, goes through a decoder returning a `Result` of a type the rest of the code can trust.
 
@@ -27,15 +27,15 @@ For each skill:
 
 For `bin/`, the same wherever it makes sense:
 
-- [ ] **`scanDoc` and `checkMarketplace` split** into named steps, the second into one function per thing it checks.
-- [ ] **The marketplace file is checked where it is read**, instead of cast.
-- [ ] **`Result` where a script can fail to do its job**, chained up to `main` as in the skills: bad arguments, an unreadable or malformed marketplace file, `remark` not running.
+- [x] **`scanDoc` and `checkMarketplace` split** into named steps, the second into one function per thing it checks.
+- [x] **The marketplace file is checked where it is read**, instead of cast.
+- [x] **`Result` where a script can fail to do its job**, chained up to `main` as in the skills: bad arguments, an unreadable or malformed marketplace file, `remark` not running.
   Today those throw or call `process.exit` partway through.
   The problems a check finds are its answer, not a failure, so they stay a list.
   Not forced: a script with nothing to chain goes without.
-- [ ] **Comments cut**, about 170 lines, most of them file headers.
+- [x] **Comments cut**, about 170 lines, most of them file headers.
   What a check covers or skips, and why, moves to `.ai/workflow.md`, or to `.ai/human-docs.md` for the doc-links check, which now points at that script's header and has to stop.
-- [ ] **Config files and tests swept too**: `eslint.config.js`, `vitest.config.ts`, `skills/tsconfig.json` and the tests beside the scripts.
+- [x] **Config files and tests swept too**: `eslint.config.js`, `vitest.config.ts`, `skills/tsconfig.json` and the tests beside the scripts.
   The reason `package.json` keeps `overrides` is already in `.ai/project.md`.
 
 ## Take care

@@ -1,86 +1,109 @@
-// The write fence's rules, shared by the hook (`writeFence.ts`) and by `prepare`, which checks
-// that the findings file it names is one the merger will be allowed to write.
-// Imported on every write where the plugin is enabled, so it stays small and loads nothing else.
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
+import { type ErrorIn, describerFor } from "./errorTable.ts";
+import { type Result, err, ok } from "./result.ts";
 
-/** Where every run's working files go, relative to the repo root. */
 export const RUNS_DIR = ".branch-review";
 
-/** The plugin the agents ship in; Claude Code reports a plugin agent as `<plugin>:<agent>`. */
+// Claude Code reports a plugin's agent as `<plugin>:<agent>`.
 export const PLUGIN = "review";
 
-/** The findings file's shape: the only place outside the run directory the merger may write. */
 export const FINDINGS_PATTERN = "**/planning/**/*-code-review*.md";
 
-/** Anything inside a run directory, but not a file at the top of `RUNS_DIR`, such as its `.gitignore`. */
-const RUN_FILES = `${RUNS_DIR}/*/**`;
+const FILES_INSIDE_A_RUN = `${RUNS_DIR}/*/**`;
 
-/**
- * Repo-relative globs each agent may write (see `globMatch`).
- * An agent not listed here, and the main session, are not fenced.
- */
+// An agent missing from this list writes unfenced.
 export const FENCED: Record<string, readonly string[]> = {
-  "review-context": [RUN_FILES, ".ai/review-calibration.md"],
-  "code-reviewer": [RUN_FILES],
-  "review-merger": [RUN_FILES, FINDINGS_PATTERN],
-  "finding-sweeper": [RUN_FILES],
+  "review-context": [FILES_INSIDE_A_RUN, ".ai/review-calibration.md"],
+  "code-reviewer": [FILES_INSIDE_A_RUN],
+  "review-merger": [FILES_INSIDE_A_RUN, FINDINGS_PATTERN],
+  "finding-sweeper": [FILES_INSIDE_A_RUN],
 };
 
-/** The file the main session writes into a run directory to prove the hook fires. */
 export const PROBE = "fence-probe.md";
-/** The file the hook writes beside the probe when it sees it; never writable through a tool. */
 export const ARMED = "fence-armed";
 
-const PROBE_RE = new RegExp(`^(.+/${escape(RUNS_DIR)}/[^/]+)/${escape(PROBE)}$`);
-const ARMED_RE = new RegExp(`/${escape(RUNS_DIR)}/[^/]+/${escape(ARMED)}$`);
+const PROBE_PATH = new RegExp(`^(.+/${escape(RUNS_DIR)}/[^/]+)/${escape(PROBE)}$`);
+const MARKER_PATH = new RegExp(`/${escape(RUNS_DIR)}/[^/]+/${escape(ARMED)}$`);
 
 function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-// Whole-string glob match: `*` matches within one path segment, `**` followed by `/` matches zero
-// or more whole segments, and any other `**` matches anything, `/` included.
+const GLOB_TOKENS: Record<string, string> = {
+  "**/": "(?:.*/)?",
+  "**": ".*",
+  "*": "[^/]*",
+};
+
 export function globMatch({ pattern, path }: { pattern: string; path: string }): boolean {
   const body = pattern
     .split(/(\*\*\/|\*\*|\*)/)
-    .map((part) =>
-      part === "**/" ? "(?:.*/)?" : part === "**" ? ".*" : part === "*" ? "[^/]*" : escape(part)
-    )
+    .map((part) => GLOB_TOKENS[part] ?? escape(part))
     .join("");
   return new RegExp(`^${body}$`).test(path);
 }
 
-export type Verdict =
-  | { kind: "allow" }
-  | { kind: "deny"; reason: string }
-  /** Allow the write, and record that the hook fired in this run directory. */
-  | { kind: "arm"; runDir: string };
+const DENIALS = {
+  NOT_JSON: () => "hook input is not parsable JSON",
+  NOT_AN_OBJECT: () => "hook input is not a JSON object",
+  MARKER_IS_RESERVED: ({ file }: { file: string }) => `${file} is written only by the fence itself`,
+  NO_FILE_PATH: () => "hook input has no tool_input.file_path",
+  NO_CWD: () => "hook input has no cwd",
+  NOT_IN_A_REPOSITORY: ({ cwd }: { cwd: string }) => `cwd ${cwd} is not inside a git repository`,
+  NOT_ABSOLUTE: ({ file }: { file: string }) => `${file} is not an absolute path`,
+  HAS_DOT_SEGMENT: ({ file }: { file: string }) => `${file} contains a . or .. segment`,
+  IS_A_SYMLINK: ({ file }: { file: string }) => `${file} is a symlink`,
+  OUTSIDE_ALLOWED: ({ file, patterns }: { file: string; patterns: readonly string[] }) =>
+    `${file} is outside ${patterns.join(", ")}`,
+};
 
-const deny = (reason: string): Verdict => ({ kind: "deny", reason });
+export type Denial = ErrorIn<typeof DENIALS>;
 
-function stringOrUndefined(value: unknown): string | undefined {
+export const describeDenial = describerFor(DENIALS);
+
+export interface Permit {
+  runToArm?: string;
+}
+
+interface WriteCall {
+  agentType: string | undefined;
+  file: string | undefined;
+  cwd: string | undefined;
+}
+
+function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
-/** The repo root containing `cwd`, symlink-free, or null outside a repository. */
-function repoRoot(cwd: string): string | null {
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function decodeWriteCall(input: unknown): Result<WriteCall, Denial> {
+  if (!isObject(input)) return err({ reason: "NOT_AN_OBJECT" });
+  const toolInput = isObject(input.tool_input) ? input.tool_input : {};
+  return ok({
+    agentType: nonEmptyString(input.agent_type),
+    file: nonEmptyString(toolInput.file_path),
+    cwd: nonEmptyString(input.cwd),
+  });
+}
+
+function repoRoot(cwd: string): string | undefined {
   try {
     const top = execFileSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
-    return top ? realpathSync(top) : null;
+    return top ? realpathSync(top) : undefined;
   } catch {
-    return null;
+    return undefined;
   }
 }
 
-/**
- * `file` in the same symlink-free form as the root, by resolving its deepest existing ancestor:
- * `/tmp` vs `/private/tmp` matches, and a symlinked directory pointing outside the repo doesn't.
- */
+// Resolves the deepest folder that exists, so a symlinked one can't lead out of the repo.
 export function resolveFile(file: string): string {
   let dir = dirname(file);
   let rest = basename(file);
@@ -91,47 +114,48 @@ export function resolveFile(file: string): string {
   return `${realpathSync(dir)}/${rest}`;
 }
 
-/** The verdict on one PreToolUse call to Write or Edit. Throws only on a bug; callers deny then. */
-export function judge(input: unknown): Verdict {
-  if (typeof input !== "object" || input === null) return deny("hook input is not a JSON object");
-  const record = input as Record<string, unknown>;
-  const toolInput = record.tool_input;
-  const file =
-    typeof toolInput === "object" && toolInput !== null
-      ? stringOrUndefined((toolInput as Record<string, unknown>).file_path)
-      : undefined;
-  const agentType = stringOrUndefined(record.agent_type);
+function patternsFor(agentType: string | undefined): readonly string[] | undefined {
+  const prefix = `${PLUGIN}:`;
+  return agentType?.startsWith(prefix) ? FENCED[agentType.slice(prefix.length)] : undefined;
+}
 
-  if (file && ARMED_RE.test(file)) return deny(`${file} is written only by the fence itself`);
+function permitUnfenced(file: string | undefined): Permit {
+  const run = file ? PROBE_PATH.exec(file)?.[1] : undefined;
+  return run && existsSync(join(run, "manifest.md")) ? { runToArm: run } : {};
+}
 
-  const agent = agentType?.startsWith(`${PLUGIN}:`) ? agentType.slice(PLUGIN.length + 1) : null;
-  const patterns = agent ? FENCED[agent] : undefined;
-  if (!patterns) {
-    // The main session, or an agent this fence doesn't cover: let it through, noting a probe.
-    const probe = file ? PROBE_RE.exec(file) : null;
-    if (probe?.[1] && existsSync(join(probe[1], "manifest.md")))
-      return { kind: "arm", runDir: probe[1] };
-    return { kind: "allow" };
+function refuseIndirectPath(file: string): Result<string, Denial> {
+  if (!isAbsolute(file)) return err({ reason: "NOT_ABSOLUTE", file });
+  if (file.split("/").some((segment) => segment === "." || segment === "..")) {
+    return err({ reason: "HAS_DOT_SEGMENT", file });
   }
+  const isSymlink = lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink();
+  return isSymlink ? err({ reason: "IS_A_SYMLINK", file }) : ok(file);
+}
 
-  if (!file) return deny("hook input has no tool_input.file_path");
-  const cwd = stringOrUndefined(record.cwd);
-  if (!cwd) return deny("hook input has no cwd");
+function judgeFenced({
+  file,
+  cwd,
+  patterns,
+}: Omit<WriteCall, "agentType"> & { patterns: readonly string[] }): Result<Permit, Denial> {
+  if (!file) return err({ reason: "NO_FILE_PATH" });
+  if (!cwd) return err({ reason: "NO_CWD" });
   const root = repoRoot(cwd);
-  if (!root) return deny(`cwd ${cwd} is not inside a git repository`);
+  if (!root) return err({ reason: "NOT_IN_A_REPOSITORY", cwd });
+  return refuseIndirectPath(file).andThen((direct): Result<Permit, Denial> => {
+    const resolved = resolveFile(direct);
+    const prefix = `${root}/`;
+    const isAllowed =
+      resolved.startsWith(prefix) &&
+      patterns.some((pattern) => globMatch({ pattern, path: resolved.slice(prefix.length) }));
+    return isAllowed ? ok({}) : err({ reason: "OUTSIDE_ALLOWED", file, patterns });
+  });
+}
 
-  if (!isAbsolute(file)) return deny(`${file} is not an absolute path`);
-  if (file.split("/").some((segment) => segment === "." || segment === ".."))
-    return deny(`${file} contains a . or .. segment`);
-  if (lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink())
-    return deny(`${file} is a symlink`);
-
-  const resolved = resolveFile(file);
-  const prefix = `${root}/`;
-  if (resolved.startsWith(prefix)) {
-    const relativePath = resolved.slice(prefix.length);
-    if (patterns.some((pattern) => globMatch({ pattern, path: relativePath })))
-      return { kind: "allow" };
-  }
-  return deny(`${file} is outside ${patterns.join(", ")}`);
+export function judge(input: unknown): Result<Permit, Denial> {
+  return decodeWriteCall(input).andThen(({ agentType, file, cwd }): Result<Permit, Denial> => {
+    if (file && MARKER_PATH.test(file)) return err({ reason: "MARKER_IS_RESERVED", file });
+    const patterns = patternsFor(agentType);
+    return patterns ? judgeFenced({ file, cwd, patterns }) : ok(permitUnfenced(file));
+  });
 }

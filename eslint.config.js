@@ -42,6 +42,8 @@ const REFUSED_ABBREVIATIONS = [
   "wts",
 ].flatMap((short) => [short, short.charAt(0).toUpperCase() + short.slice(1)]);
 
+const MAX_FUNCTION_LINES = 40;
+
 // `id-length` misses the names TypeScript adds.
 const SINGLE_LETTER_TYPE_NAME =
   ":matches(TSCallSignatureDeclaration, TSConstructorType, TSConstructSignatureDeclaration, " +
@@ -64,9 +66,7 @@ const DEFAULT_IMPORT_OF_NAMED_EXPORTS =
 
 export default [
   {
-    // `.ai/local/` reaches outside this repo through symlinks, and `.claude/worktrees/`
-    // holds other branches' working copies; neither is ours to lint. `tmp/` and `.branch-review/`
-    // are never committed: local scratch and private data, and the review skill's run directories.
+    // `.ai/workflow.md` says why each of these is skipped.
     ignores: ["node_modules/", "coverage/", ".ai/local/", ".claude/", "tmp/", ".branch-review/"],
   },
   js.configs.recommended,
@@ -80,8 +80,7 @@ export default [
     plugins: { "@typescript-eslint": tseslint },
     rules: {
       ...tseslint.configs.recommended.rules,
-      // The compiler already checks every file lint does, and this rule cannot see
-      // type-only names, so it only produces false positives on TypeScript.
+      // It cannot see type-only names, and the compiler already checks the rest.
       "no-undef": "off",
       // It mistakes overloads, and a type sharing a value's name, for duplicates.
       "no-redeclare": "off",
@@ -128,10 +127,19 @@ export default [
           },
         },
       ],
+      "max-lines-per-function": [
+        "error",
+        { max: MAX_FUNCTION_LINES, skipBlankLines: true, skipComments: true },
+      ],
       "local/camel-case-file-name": "error",
       "local/no-ignored-result": "error",
       "local/one-positional-parameter": "error",
     },
+  },
+  {
+    // A `describe` block is one function, and `spawn`'s long functions are not split yet.
+    files: ["**/*.test.ts", "skills/spawn/**/*.ts"],
+    rules: { "max-lines-per-function": "off" },
   },
   {
     files: ["**/*.config.ts"],

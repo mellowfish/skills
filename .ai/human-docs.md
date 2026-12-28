@@ -51,4 +51,13 @@ Anything a reader needs is stated in the human doc itself, even when an `.ai/` s
 `npm run lint:doc-links` flags a code span in a human doc that names an existing file or folder next to the doc, without a link at or before it.
 It also flags a link from a human doc outside `.ai/` into `.ai/` or to the root `AGENTS.md` or `CLAUDE.md`, unless the example marker sits just above it.
 It cannot catch a deferral in prose, judge mentions further afield, prose mentions without a code span, or external pages, so those stay on the writer.
-Its header comment in `bin/checkDocLinks.ts` lists what it skips and why.
+
+It reads every human doc but those under `planning/`, which are deleted when their work lands, and in a `template/` folder, whose paths are relative to the repo it seeds.
+What it leaves alone, and why:
+
+- **A name that resolves only from the repo root.** A mention is looked up from the doc's own folder, since a root README's `AGENTS.md` or a skill README's `package.json` usually names the concept, not this repo's copy.
+- **A bare word** such as `review`, which would match any folder sharing the name; only text with a `.` or a `/` in it counts as a path.
+- **A path already linked, or text that was already a link's text**, so a second, generic `AGENTS.md` after a linked one is not pushed onto this repo's copy.
+- **The doc itself, its own folder, gitignored paths and anything in a fenced code block.**
+- **An unlinked mention of agent context**: only a link to it is wrong.
+- **Symlinks**, so `.ai/local/`'s links into other repos stay out while its own README is checked.

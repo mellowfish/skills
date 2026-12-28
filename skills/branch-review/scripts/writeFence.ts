@@ -1,34 +1,39 @@
 #!/usr/bin/env node
-// PreToolUse hook for Write and Edit, declared once by the plugin: fences the review's agents to
-// the paths in `lib/fence.ts`, keyed on the hook input's `agent_type`, and lets every other caller
-// through. Fails closed: anything it cannot judge exits 2 with a reason on stderr, since an
-// uncaught error would exit 1, which Claude Code treats as non-blocking.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ARMED, judge } from "./lib/fence.ts";
+import { ARMED, type Denial, describeDenial, judge } from "./lib/fence.ts";
+import { fromThrowable } from "./lib/result.ts";
 
-function main(): number {
-  let input: unknown;
-  try {
-    input = JSON.parse(readFileSync(0, "utf8"));
-  } catch {
-    process.stderr.write("write fence: hook input is not parsable JSON\n");
-    return 2;
-  }
-  const verdict = judge(input);
-  if (verdict.kind === "deny") {
-    process.stderr.write(`write fence: ${verdict.reason}\n`);
-    return 2;
-  }
-  if (verdict.kind === "arm") {
-    writeFileSync(join(verdict.runDir, ARMED), `armed ${new Date().toISOString()}\n`);
-  }
-  return 0;
+const ALLOW = 0;
+const BLOCK = 2;
+
+const parseJson = fromThrowable(
+  (text: string): unknown => JSON.parse(text),
+  (): Denial => ({ reason: "NOT_JSON" })
+);
+
+function block(message: string): number {
+  process.stderr.write(`write fence: ${message}\n`);
+  return BLOCK;
 }
 
+function main(): number {
+  return parseJson(readFileSync(0, "utf8"))
+    .andThen(judge)
+    .match(
+      ({ runToArm }) => {
+        if (runToArm) {
+          writeFileSync(join(runToArm, ARMED), `armed ${new Date().toISOString()}\n`);
+        }
+        return ALLOW;
+      },
+      (denial) => block(describeDenial(denial))
+    );
+}
+
+// An uncaught error would exit 1, which Claude Code lets through.
 try {
   process.exitCode = main();
 } catch (error) {
-  process.stderr.write(`write fence: ${error instanceof Error ? error.message : String(error)}\n`);
-  process.exitCode = 2;
+  process.exitCode = block(error instanceof Error ? error.message : String(error));
 }

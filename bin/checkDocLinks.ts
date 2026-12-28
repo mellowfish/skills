@@ -1,84 +1,71 @@
 #!/usr/bin/env -S tsx
-/**
- * Check that a human doc links a repo file or folder the first time it names
- * one in a code span, so the rendered page on GitHub lets a reader follow it.
- *
- * Human docs are the tracked `README.md`, `CREDITS.md`, `UPSTREAM.md` and
- * `MAINTAINING.md` files at any level, minus `planning/` (deleted when its work lands) and any
- * `template/` folder (whose paths are relative to the repo it seeds, not this
- * one).
- *
- * A mention is a code span whose text resolves to an existing path against the
- * doc's own folder. Not against the repo root: a root README's `AGENTS.md` or a
- * skill README's `package.json` usually names the concept, not this repo's
- * copy. Mentions further afield, prose mentions without a code span and
- * external pages are judgment calls, left to `.ai/human-docs.md`.
- *
- * It also flags a link from a human doc to the repo's own agent context —
- * anything under `.ai/`, or the root `AGENTS.md` and `CLAUDE.md` — because a
- * human doc states what its reader needs rather than deferring to a file
- * agents may reword, move or delete. A doc under `.ai/` itself, such as
- * `.ai/local/README.md`, describes its own tier and is exempt. Naming a context
- * file in a code span is fine, and never needs a link. A
- * `<!-- doc-links: example -->` line lets the next non-blank line link agent
- * context, for a doc that shows this repo's copy as an example of a practice
- * it has already explained. It sits on a line of its own because the markdown
- * formatter moves it there, and a paragraph cannot start with an HTML comment.
- *
- * Not flagged as unlinked:
- *  - a code span inside a link's text, which is the link
- *  - a path already linked earlier in the doc
- *  - a span whose text was already a link's text earlier in the doc, so a
- *    second, generic `AGENTS.md` after a linked one is not pushed onto the
- *    repo root's copy
- *  - the doc itself, or the folder it sits in
- *  - a gitignored path, which a committed doc must not send a reader to
- *  - anything inside a fenced code block
- *
- * Exits 0 if clean, 1 if anything is flagged.
- *
- * Usage:  tsx bin/checkDocLinks.ts
- */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, posix } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const HUMAN_DOC = /(^|\/)(README|CREDITS|UPSTREAM|MAINTAINING)\.md$/;
 const EXCLUDED = /(^|\/)(planning|template)\//;
-// Link text may hold one level of nested brackets; the target stops at
-// whitespace (a title) or the closing parenthesis.
-const LINK = /\[((?:[^[\]]|\[[^\]]*\])*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+const LINK_WITH_NESTED_BRACKETS = /\[((?:[^[\]]|\[[^\]]*\])*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 const CODE_SPAN = /`([^`]+)`/g;
+const FENCE = /^\s*(```|~~~)/;
 const EXAMPLE_MARKER = "<!-- doc-links: example -->";
+const SKIPPED_DIRS = new Set([
+  ".git",
+  "node_modules",
+  "coverage",
+  ".claude",
+  "tmp",
+  ".branch-review",
+]);
 
-export interface Finding {
+interface Problem {
   problem: "unlinked" | "context-link";
-  file: string;
-  line: number;
-  text: string;
   resolved: string;
 }
 
+export interface Finding extends Problem {
+  file: string;
+  line: number;
+  text: string;
+}
+
 export interface Resolver {
-  /** Repo-relative path a link target or mention names, if it exists. */
   resolve(options: { target: string; docDir: string }): string | undefined;
   isIgnored(repoPath: string): boolean;
+}
+
+interface Mention {
+  kind: "link" | "span";
+  start: number;
+  end: number;
+  target: string;
+  text: string;
+}
+
+interface ProseLine {
+  text: string;
+  lineNumber: number;
+  isExample: boolean;
+}
+
+interface Doc {
+  path: string;
+  dir: string;
+  resolver: Resolver;
+  coveredPaths: Set<string>;
+  linkedTexts: Set<string>;
 }
 
 export function isHumanDoc(repoPath: string): boolean {
   return HUMAN_DOC.test(repoPath) && !EXCLUDED.test(repoPath);
 }
 
-/**
- * Only text shaped like a path is a candidate: a bare word such as `review`
- * would otherwise match any folder that happens to share the name.
- */
+// A bare word such as `review` would match any folder that shares the name.
 function looksLikePath(text: string): boolean {
   return /^[\w.@-][\w./@-]*$/.test(text) && /[./]/.test(text) && /\w/.test(text);
 }
 
-/** The repo's own agent context, which a human doc must not defer to. */
 export function isAgentContext(repoPath: string): boolean {
   return (
     repoPath === ".ai" ||
@@ -88,14 +75,74 @@ export function isAgentContext(repoPath: string): boolean {
   );
 }
 
-function stripTrailingSlash(path: string): string {
-  return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+function* proseLines(content: string): Generator<ProseLine> {
+  let inFence = false;
+  let isExample = false;
+  for (const [index, text] of content.split("\n").entries()) {
+    if (FENCE.test(text)) {
+      inFence = !inFence;
+    } else if (inFence) {
+      continue;
+    } else if (text.trim() === EXAMPLE_MARKER) {
+      isExample = true;
+    } else if (text.trim()) {
+      yield { text, lineNumber: index + 1, isExample };
+      isExample = false;
+    }
+  }
 }
 
-/**
- * Unlinked first mentions and links into agent context in one doc's content.
- * `docPath` is repo-relative, with forward slashes.
- */
+function mentionsInOrder(line: string): Mention[] {
+  const links = [...line.matchAll(LINK_WITH_NESTED_BRACKETS)].map((match): Mention => {
+    const [whole, text = "", target = ""] = match;
+    return { kind: "link", start: match.index, end: match.index + whole.length, target, text };
+  });
+  const isInsideLink = (offset: number) =>
+    links.some((link) => offset >= link.start && offset < link.end);
+  const spans = [...line.matchAll(CODE_SPAN)]
+    .filter((match) => !isInsideLink(match.index))
+    .map((match): Mention => {
+      const [whole, text = ""] = match;
+      return {
+        kind: "span",
+        start: match.index,
+        end: match.index + whole.length,
+        target: text,
+        text,
+      };
+    });
+  return [...links, ...spans].sort((first, second) => first.start - second.start);
+}
+
+function checkLink({
+  doc,
+  link,
+  isExample,
+}: {
+  doc: Doc;
+  link: Mention;
+  isExample: boolean;
+}): Problem | undefined {
+  const [target = ""] = link.target.split("#");
+  if (!target || target.includes("://") || target.startsWith("mailto:")) return undefined;
+  for (const [, text = ""] of link.text.matchAll(CODE_SPAN)) doc.linkedTexts.add(text);
+
+  const resolved = doc.resolver.resolve({ target: decodeURI(target), docDir: doc.dir });
+  if (!resolved) return undefined;
+  doc.coveredPaths.add(resolved);
+  const isAllowed = isExample || isAgentContext(doc.path) || !isAgentContext(resolved);
+  return isAllowed ? undefined : { problem: "context-link", resolved };
+}
+
+function checkSpan({ doc, span }: { doc: Doc; span: Mention }): Problem | undefined {
+  if (!looksLikePath(span.target) || doc.linkedTexts.has(span.target)) return undefined;
+  const resolved = doc.resolver.resolve({ target: span.target, docDir: doc.dir });
+  if (!resolved || doc.coveredPaths.has(resolved) || isAgentContext(resolved)) return undefined;
+  if (doc.resolver.isIgnored(resolved)) return undefined;
+  doc.coveredPaths.add(resolved);
+  return { problem: "unlinked", resolved };
+}
+
 export function scanDoc({
   content,
   docPath,
@@ -105,171 +152,89 @@ export function scanDoc({
   docPath: string;
   resolver: Resolver;
 }): Finding[] {
-  const docDir = posix.dirname(docPath);
-  const insideContext = isAgentContext(docPath);
-  const seen = new Set<string>([docPath, docDir]);
-  const linkedText = new Set<string>();
+  const dir = posix.dirname(docPath);
+  const doc: Doc = {
+    path: docPath,
+    dir,
+    resolver,
+    coveredPaths: new Set([docPath, dir]),
+    linkedTexts: new Set(),
+  };
   const found: Finding[] = [];
-  let inFence = false;
-  let examplePending = false;
-
-  for (const [index, line] of content.split("\n").entries()) {
-    if (/^\s*(```|~~~)/.test(line)) {
-      inFence = !inFence;
-      continue;
-    }
-    if (inFence) continue;
-    if (line.trim() === EXAMPLE_MARKER) {
-      examplePending = true;
-      continue;
-    }
-    const example = examplePending;
-    if (line.trim()) examplePending = false;
-
-    // Links and spans are visited in the order they appear, so a link earlier
-    // on the same line covers a later bare mention, and not the other way round.
-    const events: {
-      at: number;
-      end: number;
-      kind: "link" | "span";
-      target: string;
-      text: string;
-    }[] = [];
-    LINK.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = LINK.exec(line)) !== null) {
-      events.push({
-        at: match.index,
-        end: match.index + match[0].length,
-        kind: "link",
-        target: match[2]!,
-        text: match[1]!,
-      });
-    }
-    CODE_SPAN.lastIndex = 0;
-    while ((match = CODE_SPAN.exec(line)) !== null) {
-      const at = match.index;
-      if (events.some((event) => event.kind === "link" && at >= event.at && at < event.end))
-        continue;
-      events.push({
-        at,
-        end: at + match[0].length,
-        kind: "span",
-        target: match[1]!,
-        text: match[1]!,
-      });
-    }
-    events.sort((first, second) => first.at - second.at);
-
-    for (const event of events) {
-      if (event.kind === "link") {
-        const target = event.target.split("#")[0]!;
-        if (!target || target.includes("://") || target.startsWith("mailto:")) continue;
-        const resolved = resolver.resolve({ target: decodeURI(target), docDir });
-        if (resolved) seen.add(resolved);
-        if (resolved && !insideContext && !example && isAgentContext(resolved)) {
-          found.push({
-            problem: "context-link",
-            file: docPath,
-            line: index + 1,
-            text: event.target,
-            resolved,
-          });
-        }
-        for (const span of event.text.matchAll(CODE_SPAN)) linkedText.add(span[1]!);
-        continue;
-      }
-      if (!looksLikePath(event.target) || linkedText.has(event.target)) continue;
-      const resolved = resolver.resolve({ target: event.target, docDir });
-      if (!resolved || seen.has(resolved) || isAgentContext(resolved)) continue;
-      if (resolver.isIgnored(resolved)) continue;
-      seen.add(resolved);
-      found.push({
-        problem: "unlinked",
-        file: docPath,
-        line: index + 1,
-        text: event.target,
-        resolved,
-      });
+  for (const { text, lineNumber, isExample } of proseLines(content)) {
+    for (const mention of mentionsInOrder(text)) {
+      const problem =
+        mention.kind === "link"
+          ? checkLink({ doc, link: mention, isExample })
+          : checkSpan({ doc, span: mention });
+      if (problem)
+        found.push({ ...problem, file: docPath, line: lineNumber, text: mention.target });
     }
   }
   return found;
 }
 
-/** A resolver over a real checkout. */
-export function fsResolver(repoRoot: string): Resolver {
-  const ignored = new Map<string, boolean>();
-  const tryPath = (repoPath: string): string | undefined => {
-    const normal = stripTrailingSlash(posix.normalize(repoPath));
-    if (normal.startsWith("..") || normal === ".") return undefined;
-    return existsSync(join(repoRoot, normal)) ? normal : undefined;
+function isIgnoredByGit({ repoRoot, repoPath }: { repoRoot: string; repoPath: string }): boolean {
+  const check = spawnSync("git", ["check-ignore", "-q", repoPath], {
+    cwd: repoRoot,
+    stdio: "ignore",
+  });
+  return check.status === 0;
+}
+
+function fsResolver(repoRoot: string): Resolver {
+  const existingPath = (repoPath: string): string | undefined => {
+    const normalized = posix.normalize(repoPath).replace(/(.)\/$/, "$1");
+    if (normalized.startsWith("..") || normalized === ".") return undefined;
+    return existsSync(join(repoRoot, normalized)) ? normalized : undefined;
   };
   return {
-    resolve({ target, docDir }) {
-      if (target.startsWith("/")) return tryPath(target.slice(1));
-      return tryPath(posix.join(docDir, target));
-    },
-    isIgnored(repoPath) {
-      let hit = ignored.get(repoPath);
-      if (hit === undefined) {
-        try {
-          execFileSync("git", ["check-ignore", "-q", repoPath], { cwd: repoRoot, stdio: "ignore" });
-          hit = true;
-        } catch {
-          hit = false;
-        }
-        ignored.set(repoPath, hit);
-      }
-      return hit;
-    },
+    resolve: ({ target, docDir }) =>
+      existingPath(target.startsWith("/") ? target.slice(1) : posix.join(docDir, target)),
+    isIgnored: (repoPath) => isIgnoredByGit({ repoRoot, repoPath }),
   };
 }
 
-/**
- * Folders never walked: git's own, dependencies, agent state, and what is never committed. Named
- * rather than read from git, so a file deleted but not yet staged is simply absent. Symlinks are
- * not followed, so `.ai/local/`'s links into other repos stay out while its own README is checked.
- */
-const SKIP_DIRS = new Set([".git", "node_modules", "coverage", ".claude", "tmp", ".branch-review"]);
-
-export function humanDocs({ repoRoot, dir = "" }: { repoRoot: string; dir?: string }): string[] {
-  const out: string[] = [];
-  for (const entry of readdirSync(join(repoRoot, dir), { withFileTypes: true })) {
-    const relativePath = dir ? `${dir}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name)) out.push(...humanDocs({ repoRoot, dir: relativePath }));
-    } else if (entry.isFile() && isHumanDoc(relativePath)) {
-      out.push(relativePath);
-    }
-  }
-  return out.sort();
+function humanDocs({ repoRoot, dir = "" }: { repoRoot: string; dir?: string }): string[] {
+  return readdirSync(join(repoRoot, dir), { withFileTypes: true })
+    .flatMap((entry) => {
+      const repoPath = posix.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        return SKIPPED_DIRS.has(entry.name) ? [] : humanDocs({ repoRoot, dir: repoPath });
+      }
+      return entry.isFile() && isHumanDoc(repoPath) ? [repoPath] : [];
+    })
+    .sort();
 }
 
-function main(): void {
+function describe(finding: Finding): string {
+  const fix =
+    finding.problem === "unlinked"
+      ? `link its first mention to ${finding.resolved}`
+      : `links agent context ${finding.resolved}; state what the reader needs here instead`;
+  return `${finding.file}:${finding.line}  ${finding.text}  -> ${fix}`;
+}
+
+function main(): number {
   const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], {
     encoding: "utf8",
   }).trim();
   const resolver = fsResolver(repoRoot);
   const docs = humanDocs({ repoRoot });
-  const found = docs.flatMap((doc) =>
-    scanDoc({ content: readFileSync(join(repoRoot, doc), "utf8"), docPath: doc, resolver })
+  const found = docs.flatMap((docPath) =>
+    scanDoc({ content: readFileSync(join(repoRoot, docPath), "utf8"), docPath, resolver })
   );
-  for (const finding of found) {
-    const fix =
-      finding.problem === "unlinked"
-        ? `link its first mention to ${finding.resolved}`
-        : `links agent context ${finding.resolved}; state what the reader needs here instead`;
-    console.error(`${finding.file}:${finding.line}  ${finding.text}  -> ${fix}`);
-  }
+  for (const finding of found) console.error(describe(finding));
   if (found.length) {
     console.error(`\n${found.length} problem(s) across ${docs.length} human doc(s)`);
-    process.exit(1);
+    return 1;
   }
   console.log(
     `The ${docs.length} human doc(s) link every neighbouring path on first mention, and no agent context.`
   );
+  return 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main();
+  process.exitCode = main();
 }

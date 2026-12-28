@@ -1,48 +1,64 @@
-import { Refusal } from "./types.ts";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { type Refusal, refuse } from "./refusal.ts";
+import { type Result, ok } from "./result.ts";
 
-/**
- * A run brief, split in two: what the context agent reads, and the leads it must never see.
- * Leads reach only the merge stage, after every reviewer has run blind, so a suspected defect
- * can be checked against the review rather than steering it.
- */
+// The leads never reach the context agent or a reviewer; `MAINTAINING.md` says why.
 export interface Brief {
-  /** Everything but the `## Leads` section, or null when that leaves nothing but headings. */
   context: string | null;
-  /** The `## Leads` section, heading included, or null when there is none. */
   leads: string | null;
   leadCount: number;
 }
 
 const LEADS_HEADING = /^##\s+leads\s*$/i;
-/** Any heading that reads as a leads section, so a near miss is refused rather than leaked. */
-const LEADS_LIKE = /^#{1,6}\s*leads?\b/i;
+const LOOKS_LIKE_LEADS_HEADING = /^#{1,6}\s*leads?\b/i;
 const LIST_ITEM = /^(?:[-*]|\d+\.)\s/;
 
-export function splitBrief(text: string): Brief {
+function splitAtLeads(lines: string[]): { context: string[]; leads: string[] } {
   const context: string[] = [];
   const leads: string[] = [];
   let inLeads = false;
-  for (const line of text.split("\n")) {
-    if (LEADS_LIKE.test(line) && !LEADS_HEADING.test(line)) {
-      throw new Refusal(
-        `the brief's heading "${line.trim()}" looks like a leads section — rename it to exactly "## Leads" so its leads stay out of the context agent's brief`
-      );
-    }
+  for (const line of lines) {
     if (line.startsWith("## ")) inLeads = LEADS_HEADING.test(line);
     (inLeads ? leads : context).push(line);
   }
-  const leadCount = leads.filter((line) => LIST_ITEM.test(line)).length;
-  const leadBody = leads.slice(1).join("\n").trim();
-  if (leadBody && leadCount === 0) {
-    throw new Refusal(
-      "the brief's ## Leads section has no list items — write each lead as its own bullet or numbered item"
-    );
+  return { context, leads };
+}
+
+function splitBrief(text: string): Result<Brief, Refusal> {
+  const lines = text.split("\n");
+  const unclear = lines.find(
+    (line) => LOOKS_LIKE_LEADS_HEADING.test(line) && !LEADS_HEADING.test(line)
+  );
+  if (unclear !== undefined) {
+    return refuse({ reason: "LEADS_HEADING_UNCLEAR", heading: unclear.trim() });
   }
+
+  const { context, leads } = splitAtLeads(lines);
+  const leadCount = leads.filter((line) => LIST_ITEM.test(line)).length;
+  const hasLeadsText = leads.slice(1).some((line) => line.trim());
+  if (hasLeadsText && leadCount === 0) return refuse({ reason: "LEADS_NOT_LISTED" });
+
   const contextText = context.join("\n").trim();
   const hasContext = contextText.split("\n").some((line) => line.trim() && !line.startsWith("#"));
-  return {
+  return ok({
     context: hasContext ? contextText + "\n" : null,
     leads: leadCount ? leads.join("\n").trim() + "\n" : null,
     leadCount,
-  };
+  });
+}
+
+export function readBrief({
+  cwd,
+  path,
+}: {
+  cwd: string;
+  path: string | undefined;
+}): Result<Brief | null, Refusal> {
+  if (path === undefined) return ok(null);
+  const file = resolve(cwd, path);
+  if (!existsSync(file)) return refuse({ reason: "BRIEF_NOT_FOUND", path });
+  return splitBrief(readFileSync(file, "utf8")).andThen((brief): Result<Brief, Refusal> =>
+    brief.context || brief.leads ? ok(brief) : refuse({ reason: "BRIEF_EMPTY", path })
+  );
 }

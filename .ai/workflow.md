@@ -23,6 +23,13 @@ How to run this repo's checks and how work lands.
 - `tmp/` is the committed-ignored home for anything local that must never be committed — scratch output, and private data kept beside the code — and every formatter and linter skips it, as they do `.branch-review/`, the review skill's run directories.
   The tools name their ignores rather than asking git, so a file deleted but not yet staged never trips them; a folder that ignores itself with a `*` `.gitignore` inside it is invisible to them, which is why private data goes under `tmp/` instead.
 - When a new top-level folder of markdown appears, add it to `lint:links`' roots — never `.`, which reaches the gitignored `.ai/local/personal.md` import and fails on a fresh clone.
+- `lint:links` skips fenced code, a link inside a code span, URLs, root-relative paths, and any `local/` or `node_modules/` folder.
+- `lint:marketplace` exists because `claude plugin validate` does not read the entries' paths.
+  It also refuses an agent listed by two plugins: the second listing runs it under that plugin's name, which a hook keyed on the first doesn't cover.
+- `format:md:check` compares the repo with a formatted mirror, since `remark --output` has no check mode and `--frail` only reports warnings.
+  Formatting in place and asking git what changed would rewrite the working tree, and couldn't tell drift from edits in progress.
+  The mirror sits under `node_modules/` so remark finds its plugins.
+- A check exits 1 for problems it found and 2 when it could not do its job, such as bad arguments or a marketplace file it can't read.
 
 ## Pushing is publishing
 
