@@ -44,7 +44,8 @@ A fact may have moved on a later build; when one seems wrong, check it against t
    What ties a process's files together is the bridge session id (`cse_…`) in their `bridge-session` records, which survives every clear — one session held the same id across seven files.
    So the lookup reads the current file plus every sibling touched since launch that names the same bridge.
    The same rotation makes a cleared session detectable: its current file opens with the `/clear` command and holds no real prompt after it, which `list` shows as `(cleared)`.
-   The Remote Control pill on screen is a fallback only.
+   A recorded disconnect, `archived?` included, is final until a connect, `/remote-control` or `/login` follows it, and the Remote Control pill on screen is not read.
+   Otherwise the pill wins, even over a recorded connect, since it is drawn live and `reconnecting` leaves no trace anywhere else; the connect record counts only when no pill can be read.
    Under `"tui": "fullscreen"` it is drawn on the logo line at the top of the transcript, and fullscreen runs on the alternate screen, so tmux keeps no history and the pill is readable only until that line scrolls off.
 10. **The socket count is not a disconnect signal — measured, not assumed.** One session either side of an archive went from 16 established TLS connections to 15, against a 3–17 spread across healthy sessions and one live session holding none.
     The Remote Control connection terminates on the same host as the API pool, so there is no threshold.
@@ -88,6 +89,7 @@ A fact may have moved on a later build; when one seems wrong, check it against t
     `start` only warns, since trusting a folder is the person's call.
     A `CLAUDE.md` that imports from outside the repo needs `hasClaudeMdExternalIncludesApproved` in `.claude.json` for that exact folder, read once as the process starts; without it the imports are skipped and nothing says so.
     So it is set before each worktree launch.
+    Other running Claude processes write the same file, but they merge into it when they write it back, so an approval added beside them survives.
 17. **A session has two names, and a forwarded flag can swallow the prompt.**
     `--remote-control` sets the name the app lists and `--name` the one `claude agents --json`, `/resume` and the terminal title show; with only the first, the second is the folder's name plus a random suffix, and neither can look up the other.
     A flag that takes several values, such as `--add-dir`, takes a prompt after it as one more, and the session comes up connected and idle with no task; hence the `--` before every prompt.

@@ -38,6 +38,7 @@ function trackedPasses({
 }
 
 function latestDeletions(checkout: Checkout): { path: string; commit: string }[] {
+  // eslint-disable-next-line no-restricted-syntax -- `core.quotepath=false` unescapes the names.
   const flags = ["--all", "--diff-filter=D", "--format=%H", "--name-only"];
   const args = ["-c", "core.quotepath=false", "log", ...flags, "--", "*-code-review*.md"];
   const log = tryGit({ checkout, args });

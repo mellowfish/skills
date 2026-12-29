@@ -34,14 +34,18 @@ export function killCheck({
   return ok({ pid, status });
 }
 
-export const tmuxKill = ({ context, session }: { context: Context; session: string }): RunResult =>
-  context.exec.run({ command: "tmux", args: ["kill-session", "-t", `=${session}`] });
-
-export function killSession(target: { context: Context; session: string }): Result<void, Refusal> {
-  const result = tmuxKill(target);
+export function killSession({
+  context,
+  session,
+}: {
+  context: Context;
+  session: string;
+}): Result<void, Refusal> {
+  const args = ["kill-session", "-t", `=${session}`];
+  const result = context.exec.run({ command: "tmux", args });
   return result.code === 0
     ? ok()
-    : refuse({ reason: "KILL_FAILED", session: target.session, detail: tmuxWhy(result) });
+    : refuse({ reason: "KILL_FAILED", session, detail: tmuxWhy(result) });
 }
 
 /** `forgotten` runs only once the session is gone, or was never there. */

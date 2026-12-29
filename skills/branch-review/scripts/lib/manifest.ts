@@ -8,6 +8,9 @@ export const FIXED_STAGES = [...STAGES_BEFORE_REVIEW, "merge", "fold"] as const;
 
 export const STAGE_STATES = ["done", "failed"] as const;
 export type StageState = (typeof STAGE_STATES)[number];
+export const IS_FINISHED: Record<StageState, boolean> = { done: true, failed: false };
+
+const STAGE_LINE = new RegExp(`^(\\S+): (${STAGE_STATES.join("|")}) \\d\\d:\\d\\d(?: — (.*))?$`);
 
 export interface Manifest {
   title: string;
@@ -72,9 +75,9 @@ export function field({
 export function latestStates(stages: string[]): Map<string, { state: StageState; note: string }> {
   const states = new Map<string, { state: StageState; note: string }>();
   for (const line of stages) {
-    const [, stage, state, note = ""] =
-      /^(\S+): (done|failed) \d\d:\d\d(?: — (.*))?$/.exec(line) ?? [];
-    if (stage) states.set(stage, { state: state as StageState, note });
+    const [, stage, logged, note = ""] = STAGE_LINE.exec(line) ?? [];
+    const state = STAGE_STATES.find((known) => known === logged);
+    if (stage && state) states.set(stage, { state, note });
   }
   return states;
 }

@@ -186,6 +186,14 @@ describe("prepare — own mode", () => {
     expect(testHarness.out[1]).toContain("3 files (2 excluded)");
   });
 
+  it("lists a file with a non-ASCII name as it is", () => {
+    const repo = featureRepo({ branch: "abc-1-x", files: { "docs/café.md": "a\n" } });
+    const testHarness = harness({ cwd: repo });
+    succeed(prepare({ deps: testHarness.deps, args: {} }));
+    const run = runDirOf({ repo, out: testHarness.out });
+    expect(read(run, "changed-files.txt")).toBe("docs/café.md\n");
+  });
+
   it("collides to -2 and -3 within the same minute", () => {
     const repo = featureRepo({ branch: "abc-1-x", files });
     const testHarness = harness({ cwd: repo });

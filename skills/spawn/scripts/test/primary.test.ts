@@ -42,6 +42,7 @@ function makeMachine(options: { repos?: string[]; accounts?: string; roster?: st
   const tmux = new Map<string, TmuxSession>();
   const agents: Record<string, unknown>[] = [];
   let nextPid = 500;
+  const on: { kill?: () => void } = {};
   const exec = fakeExec(({ command, args }: Call) => {
     if (command === claude && args[0] === "agents") return JSON.stringify(agents);
     if (command !== "tmux") return undefined;
@@ -54,6 +55,7 @@ function makeMachine(options: { repos?: string[]; accounts?: string; roster?: st
       case "has-session":
         return tmux.has(target) ? "" : undefined;
       case "kill-session":
+        on.kill?.();
         return tmux.delete(target) ? "" : undefined;
       case "rename-session": {
         const tmuxSession = tmux.get(target);
@@ -131,6 +133,7 @@ function makeMachine(options: { repos?: string[]; accounts?: string; roster?: st
     config,
     tmux,
     agents,
+    on,
     exec,
     io,
     live,
@@ -431,6 +434,26 @@ describe("restart", () => {
     ]);
     expect(readFileSync(machine.config.rosterFile, "utf8")).toBe(before);
     expect(machine.io.stdout).toContain("self-heal");
+  });
+
+  it("keeps the session's current name, whose record goes with the killed process", async () => {
+    const machine = makeMachine();
+    machine.live({ repo: "alpha", agent: { name: "Renamed" } });
+    const record = ({ file, name, updatedAt }: { file: string; name: string; updatedAt: number }) =>
+      write({
+        file: join(machine.home, ".claude", "sessions", file),
+        body: JSON.stringify({
+          cwd: join(machine.root, "alpha"),
+          tmux: "ps-alpha",
+          name,
+          updatedAt,
+        }),
+      });
+    record({ file: "1.json", name: "Left by a crash", updatedAt: 1 });
+    const current = record({ file: "2.json", name: "Renamed", updatedAt: 2 });
+    machine.on.kill = () => rmSync(current);
+    expect(await machine.sessions(["restart", "--dir", "alpha"])).toBe(0);
+    expect(machine.launches()[0]!.args).toContain("Renamed");
   });
 
   it("drops --continue for an explicit --resume, and refuses --continue itself", async () => {

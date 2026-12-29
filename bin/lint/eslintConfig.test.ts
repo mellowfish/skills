@@ -122,6 +122,18 @@ describe("imports", () => {
   });
 });
 
+describe("git path listings", () => {
+  it("are refused without `-z`", async () => {
+    const code = 'export const args = ["diff", "--name-only", "main"];';
+    expect(await brokenRules({ code })).toEqual(["no-restricted-syntax"]);
+  });
+
+  it("are allowed with it", async () => {
+    const code = 'export const args = ["diff", "--name-only", "-z", "main"];';
+    expect(await brokenRules({ code })).toEqual([]);
+  });
+});
+
 describe("file names", () => {
   it.each(["self-reap.ts", "SelfReap.ts", "self_reap.ts", "self-reap.test.ts"])(
     "refuse %s",

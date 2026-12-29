@@ -134,7 +134,9 @@ function removeFromGit({ context: { exec, config }, main, worktree, work }: Link
   if (work && !work.length) rmSync(join(worktree, config.harness.briefPath), { force: true });
   unlockWorktree({ exec, main, worktree });
   // Never --force: git refusing a worktree with unsaved work is the guard.
-  git({ exec, cwd: main, args: ["worktree", "remove", worktree] });
+  // Told to look for untracked files, since the person's config can stop it seeing them.
+  const lookForAll = ["-c", "status.showUntrackedFiles=all"];
+  git({ exec, cwd: main, args: [...lookForAll, "worktree", "remove", worktree] });
   // Not the exit code: a removal that worked can still fail to delete the folder.
   return !isGit(worktree);
 }
@@ -153,8 +155,7 @@ function removeLinked(removal: LinkedRemoval) {
   }
   sub({ context, text: `removed worktree ${worktree}` });
   pruneResidue({ context, dir: worktree });
-  if (!worktreesOf({ exec, repo: main }).length && roster.keepsOnlyWorktrees(main))
-    roster.forget(main);
+  if (!worktreesOf({ exec, repo: main }).length) roster.forgetIfOnlyWorktrees(main);
   finishBranch(removal);
 }
 

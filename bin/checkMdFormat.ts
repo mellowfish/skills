@@ -15,7 +15,7 @@ const MIRROR = join("node_modules", ".cache", "check-md-format");
 type FormatError =
   | { reason: "NO_REMARK_ARGUMENTS" }
   | { reason: "REMARK_NOT_INSTALLED" }
-  | { reason: "REMARK_FAILED"; exitCode: number };
+  | { reason: "REMARK_FAILED" };
 
 interface Comparison {
   files: string[];
@@ -72,9 +72,7 @@ function compareWithFormatted({
   });
   const drifted = files.filter((file) => file.endsWith(".md") && differsFromMirror(file));
   rmSync(MIRROR, { recursive: true, force: true });
-  return run.status === 0
-    ? ok({ files, drifted })
-    : err({ reason: "REMARK_FAILED", exitCode: run.status ?? 1 });
+  return run.status === 0 ? ok({ files, drifted }) : err({ reason: "REMARK_FAILED" });
 }
 
 function report({ files, drifted }: Comparison): number {
@@ -98,7 +96,8 @@ function explain(error: FormatError): number {
       console.error("check-md-format: remark-cli is not installed");
       return 2;
     case "REMARK_FAILED":
-      return error.exitCode;
+      console.error("check-md-format: remark failed, so nothing was compared");
+      return 2;
   }
 }
 

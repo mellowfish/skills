@@ -15,12 +15,12 @@ A shipped entry moves to Done with a `(shipped YYYY-MM-DD)` stamp and gets trimm
 - **`sessions reap --self` can't find its own call when the transcript records it late**, seen on Claude Code 2.1.358.
   It fails safely, with nothing killed or removed, but the session can't reap itself.
 
-  - **Cause:** `turnMark`, in `spawn`'s `harness/claudeCode.ts`, looks for the `assistant` record holding the call, which can be written seconds after the command starts, behind records with later timestamps.
+  - **Cause:** `turnMark`, in `spawn`'s `harness/turns.ts`, looks for the `assistant` record holding the call, which can be written seconds after the command starts, behind records with later timestamps.
     A first try is refused with "its transcript shows no call of its own that ran this".
     A second probably matches the first try's record instead, so the person's prompt in between reads as a new turn and the reap is cancelled.
   - **Likely fix:** use the `call-started` record, which came before the late one both times and holds the command, a `toolUseId` and a `promptUuid`; or wait briefly for the late record.
     Either way, accept only a call from the current turn, so an earlier try can't match.
-  - **Check first** whether older builds write `call-started`, and whether the late write is new in 2.1.358: the comments in `claudeCode.ts` cite 2.1.357.
+  - **Check first** whether older builds write `call-started`, and whether the late write is new in 2.1.358: fact 14 in `spawn`'s `references/environment-facts.md` was checked on 2.1.357.
   - **Tests to add:** a late record, and a late record with an earlier try in the transcript.
 
 ## Later

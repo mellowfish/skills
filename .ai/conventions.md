@@ -54,6 +54,7 @@ ESLint enforces the rules marked *(lint)*.
 - **Chain with `andThen`** when each step needs only the last one's value, and use `safeTry` when a step needs several earlier ones.
 - **A returned `Result` is never ignored** *(lint)*, whether by a bare call, `void`, or a callback whose caller ignores what it returns.
   One kept in a variable and never checked passes, if the variable is read at all.
+  A `Result` is never a condition either *(lint)*: `if (check())` holds for a failure too.
 - **`result.ts` gains only what neverthrow has**, under neverthrow's name, and all three copies change together.
 
 ## Files a script saves

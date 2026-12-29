@@ -3,7 +3,7 @@ import { PRIMARY_PREFIX, WORKTREE_PREFIX } from "./names.ts";
 import { type Err, err } from "./result.ts";
 
 const USABLE_NAME = `letters, digits, - and _ after ${PRIMARY_PREFIX}-`;
-const ROLLED_BACK = "rolled back the worktree and branch";
+const ROLLED_BACK = "rolled back what this start created";
 const NAME_IT = ({ path }: { path: string }) => `\`sessions resume --path ${path} --label <name>\``;
 
 interface Clash {
@@ -247,7 +247,8 @@ const WORKTREE_START = {
     `worktree path already exists: ${path} — \`sessions resume --path ${path}\` puts a session in it, or pick another --label`,
   BRANCH_EXISTS: ({ branch, onOrigin }: { branch: string; onOrigin: boolean }) =>
     `branch ${branch} already exists${onOrigin ? " on origin" : ""} — \`--checkout ${branch}\` takes it over, or pick another --branch/--label`,
-  WORKTREE_ADD_FAILED: ({ detail }: { detail: string }) => `git worktree add failed: ${detail}`,
+  WORKTREE_ADD_FAILED: ({ detail }: { detail: string }) =>
+    `git worktree add failed: ${detail} — ${ROLLED_BACK}`,
   PUSH_REMOTE_FAILED: ({ branch }: { branch: string }) =>
     `could not set branch.${branch}.pushRemote — ${ROLLED_BACK}`,
   BRIEF_COPY_FAILED: ({ path }: { path: string }) =>
@@ -326,6 +327,7 @@ const REAP = {
   UNMERGED: () => "unmerged commits, no merged PR",
   MERGED_WITHOUT_BASE: ({ target }: { target: string }) =>
     `PR merged, but no merge base with ${target}`,
+  MERGED_PATHS_UNREADABLE: () => "PR merged, but git cannot list the files it changed",
   CHANGED_SINCE_MERGE: ({ target }: { target: string }) =>
     `PR merged, but commits after the merge differ from ${target}`,
   HEAD_UNREADABLE: () => "git cannot say what it has checked out",

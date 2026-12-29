@@ -30,7 +30,7 @@ export const realExec: Exec = {
       maxBuffer: 64 * 1024 * 1024,
     });
     if (result.error) return { code: NOT_FOUND, stdout: "", stderr: result.error.message };
-    return { code: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+    return { code: result.status ?? 1, stdout: result.stdout, stderr: result.stderr };
   },
 };
 

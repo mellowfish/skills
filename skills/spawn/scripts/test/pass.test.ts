@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { write } from "./helpers.ts";
+import { readRoster, write } from "./helpers.ts";
 import { makeMachine } from "./machine.ts";
 
 const map = (home: string) => `personal\t${home}/.claude\nwork\t${home}/.claude-work\n`;
@@ -159,5 +159,29 @@ describe("restart resolves every target before it kills anything", () => {
     const worktreeRead = at((call) => call.command === "git" && call.options?.cwd === betaWorktree);
     expect(worktreeRead).toBeGreaterThan(-1);
     expect(worktreeRead).toBeLessThan(firstKill);
+  });
+});
+
+describe("a primary session that cannot be killed", () => {
+  function unkillable() {
+    const machine = makeMachine({ roster: "alpha\tAlpha\n" });
+    machine.live({ name: "ps-alpha", dir: machine.repo({ name: "alpha" }) });
+    machine.fail.killFor.add("ps-alpha");
+    return machine;
+  }
+  const why = "tmux kill-session failed for 'ps-alpha': server is busy";
+
+  it("stays on the roster when stopped", async () => {
+    const machine = unkillable();
+    expect(await machine.sessions({ argv: ["stop", "--dir", "alpha"] })).toBe(1);
+    expect(machine.io.stderr).toContain(why);
+    expect(readRoster(machine.config.rosterFile)).toMatchObject([{ session: "ps-alpha" }]);
+  });
+
+  it("is not launched again when restarted", async () => {
+    const machine = unkillable();
+    expect(await machine.sessions({ argv: ["restart", "--dir", "alpha"] })).toBe(1);
+    expect(machine.io.stderr).toContain(why);
+    expect(machine.launches()).toEqual([]);
   });
 });

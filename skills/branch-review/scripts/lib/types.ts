@@ -42,7 +42,8 @@ export const realExec: Exec = ({ command, args, outFile, append, cwd, input, env
       stdio: [input !== undefined ? "pipe" : "ignore", fileDescriptor ?? "pipe", "pipe"],
     });
     if (result.error) return { code: COULD_NOT_START, stdout: "", stderr: result.error.message };
-    return { code: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- null when written to a file, whatever Node's types say
+    return { code: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr };
   } finally {
     if (fileDescriptor !== undefined) closeSync(fileDescriptor);
   }

@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, posix } from "node:path";
 import { pathToFileURL } from "node:url";
+import { fromThrowable } from "neverthrow";
 
 const HUMAN_DOC = /(^|\/)(README|CREDITS|UPSTREAM|MAINTAINING)\.md$/;
 const EXCLUDED = /(^|\/)(planning|template)\//;
@@ -215,10 +216,12 @@ function describe(finding: Finding): string {
   return `${finding.file}:${finding.line}  ${finding.text}  -> ${fix}`;
 }
 
-function main(): number {
-  const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], {
-    encoding: "utf8",
-  }).trim();
+const findRepoRoot = fromThrowable(
+  () => execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim(),
+  () => ({ reason: "NO_REPO_ROOT" as const })
+);
+
+function checkRepo(repoRoot: string): number {
   const resolver = fsResolver(repoRoot);
   const docs = humanDocs({ repoRoot });
   const found = docs.flatMap((docPath) =>
@@ -233,6 +236,13 @@ function main(): number {
     `The ${docs.length} human doc(s) link every neighbouring path on first mention, and no agent context.`
   );
   return 0;
+}
+
+function main(): number {
+  return findRepoRoot().match(checkRepo, () => {
+    console.error("check-doc-links: git could not name this repo's root folder");
+    return 2;
+  });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
