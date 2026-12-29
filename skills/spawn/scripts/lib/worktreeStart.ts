@@ -95,8 +95,16 @@ function addArgs({ plan, lock }: { plan: StartPlan; lock: string[] }): string[] 
   return [...add, "--no-track", ...lock, "-b", branch, path, base];
 }
 
+/** Of two starts at once only one gets the folder, so a rollback never touches the other's. */
+function claimFolder({ path }: StartPlan): Result<void, Refusal> {
+  mkdirSync(dirname(path), { recursive: true });
+  // With `recursive`, it returns nothing when the folder was already there.
+  return mkdirSync(path, { recursive: true })
+    ? ok()
+    : refuse({ reason: "WORKTREE_PATH_EXISTS", path });
+}
+
 function addWorktree({ context: { exec, config }, plan }: Step): Result<void, Refusal> {
-  mkdirSync(dirname(plan.path), { recursive: true });
   // Unlocked, the harness's own sweep may delete the worktree from under a live session.
   const lock = ["--lock", "--reason", config.harness.lockReason(plan.session)];
   const added = git({ exec, cwd: plan.repo, args: addArgs({ plan, lock }) });
@@ -174,12 +182,13 @@ function startSession({ context, plan, options }: LaunchStep): Result<void, Refu
     : refuse({ reason: "WORKTREE_LAUNCH_FAILED", session });
 }
 
-/** Whatever refuses in here leaves a new worktree for the caller to roll back. */
-function furnishAndLaunch(step: LaunchStep): Result<void, Refusal> {
+/** Whatever refuses in here is for the caller to roll back: a failed add can leave things too. */
+function createAndLaunch(step: LaunchStep): Result<void, Refusal> {
   const { context, plan } = step;
   const { path: worktree, repo, label, branch, session } = plan;
   const { account } = plan.account;
-  return blockPush(step)
+  return addWorktree(step)
+    .andThen(() => blockPush(step))
     .map(() => rememberAccount({ context, worktree, account }))
     .andThen(() => layBrief(step))
     .andThen(() => {
@@ -209,9 +218,9 @@ export function startWorktree({
   return planWorktree({ context, options }).andThen((plan): Result<void, Refusal> => {
     if (!isPlan(plan)) return ok(reportRunning({ context, ...plan }));
     if (options.dry) return ok(reportPlan({ context, plan, install: options.install }));
-    return addWorktree({ context, plan })
+    return claimFolder(plan)
       .andThen(() =>
-        furnishAndLaunch({ context, plan, options }).orElse((refusal) => {
+        createAndLaunch({ context, plan, options }).orElse((refusal) => {
           rollBack({ context, plan });
           return err<void, Refusal>(refusal);
         })

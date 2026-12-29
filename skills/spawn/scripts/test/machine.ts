@@ -27,6 +27,7 @@ export interface WorktreeOptions {
   locked?: string;
   residue?: boolean;
   dirty?: boolean;
+  untracked?: boolean;
   conversation?: boolean;
 }
 
@@ -38,6 +39,8 @@ export interface GitWorktree {
   gitdir: string;
   /** Uncommitted or untracked work: a plain `git worktree remove` refuses it. */
   dirty?: boolean;
+  /** An untracked file, which git misses under `status.showUntrackedFiles=no`. */
+  untracked?: boolean;
 }
 
 export interface GitRepo {
@@ -100,17 +103,21 @@ export function makeMachine(options: { accounts?: string; roster?: string } = {}
   const pointsAt = new Map<string, string>();
   /** What `for-each-ref --contains` answers for a detached worktree, by path; nothing when unset. */
   const heldBy = new Map<string, string>();
-  /** Run as `git fetch` runs, for what changes on the machine meanwhile. */
-  const on: { fetch?: () => void } = {};
+  /** Run as `git fetch` or `git show-ref` runs, for what changes on the machine meanwhile. */
+  const on: { fetch?: () => void; showRef?: () => void } = {};
   const fail = {
     newSession: false,
     /** Session names whose `new-session` fails, while every other launch succeeds. */
     newSessionFor: new Set<string>(),
     /** Session names whose `new-session` succeeds but whose claude exits at once. */
     diesFor: new Set<string>(),
+    /** Session names whose `kill-session` fails, leaving them running. */
+    killFor: new Set<string>(),
     fetch: false,
     checkout: false,
     pushRemote: false,
+    /** `git worktree add` exits non-zero with the worktree made, or with only its branch left. */
+    worktreeAdd: "" as "" | "hook" | "checkout",
     /** The `--install` command exits non-zero. */
     install: false,
     /** The `worktree-created` hook exits non-zero. */
@@ -118,11 +125,16 @@ export function makeMachine(options: { accounts?: string; roster?: string } = {}
     /** `gh pr list`: "missing" is no gh on PATH (exit 127), "error" a failed call. */
     gh: "" as "" | "missing" | "error",
     mergeBase: false,
+    /** `git diff --name-only` exits non-zero. */
+    changedPaths: false,
   };
   /** `rev-list --count <range>` answers, by range; 0 for any other. */
   const revCounts = new Map<string, number>();
   /** Merged PRs by head name: the head oids `gh pr list --state merged` answers. */
   const mergedPrs = new Map<string, string[]>();
+  /** A git call's own words, without the `-C` and `-c` pairs before them. */
+  const gitWords = (args: string[]): string[] =>
+    args[0] === "-C" || args[0] === "-c" ? gitWords(args.slice(2)) : args;
   let nextPid = 500;
   let nextSha = 1;
   const sha = () => `${(nextSha++).toString(16).padStart(7, "0")}${"a".repeat(33)}`;
@@ -168,12 +180,8 @@ export function makeMachine(options: { accounts?: string; roster?: string } = {}
     if (command.endsWith("worktree-created"))
       return fail.hook ? { code: 3, stdout: "copying config\nno .env template\n", stderr: "" } : "";
     if (command === "git") {
-      let args = raw;
-      let cwd = options?.cwd ?? "";
-      if (args[0] === "-C") {
-        cwd = args[1]!;
-        args = args.slice(2);
-      }
+      const args = gitWords(raw);
+      const cwd = raw[0] === "-C" ? raw[1]! : (options?.cwd ?? "");
       const main = repoOf(cwd);
       const repo = main ? repos.get(main) : undefined;
       const here = repo?.worktrees.find((worktree) => worktree.path === cwd);
@@ -201,7 +209,12 @@ export function makeMachine(options: { accounts?: string; roster?: string } = {}
         const head = (branchFlagAt < 0 && repo.tips.get(branch!)) || sha();
         repo.branches.add(branch!);
         repo.tips.set(branch!, head);
+        if (fail.worktreeAdd === "checkout") {
+          rmSync(worktreePath, { recursive: true });
+          return { code: 128, stdout: "", stderr: "smudge filter lfs failed" };
+        }
         repo.worktrees.push({ path: worktreePath, branch, head, locked: reason, gitdir });
+        if (fail.worktreeAdd === "hook") return { code: 1, stdout: "", stderr: "hook failed" };
         return "";
       }
       if (first === "worktree" && second === "remove") {
@@ -210,7 +223,11 @@ export function makeMachine(options: { accounts?: string; roster?: string } = {}
         if (!repo || !worktree) return undefined;
         if (worktree.locked)
           return { code: 128, stdout: "", stderr: "cannot remove a locked working tree" };
-        if ((worktree.dirty || existsSync(join(path, BRIEF))) && !args.includes("--force"))
+        const hidesUntracked =
+          repo.config["status.showUntrackedFiles"] === "no" &&
+          !raw.includes("status.showUntrackedFiles=all");
+        const seen = worktree.dirty || (worktree.untracked && !hidesUntracked);
+        if ((seen || existsSync(join(path, BRIEF))) && !args.includes("--force"))
           return { code: 128, stdout: "", stderr: "contains modified or untracked files" };
         repo.worktrees = repo.worktrees.filter((other) => other !== worktree);
         rmSync(join(path, ".git"), { force: true });
@@ -234,7 +251,7 @@ export function makeMachine(options: { accounts?: string; roster?: string } = {}
       if (first === "status") {
         if (!here) return undefined;
         const brief = existsSync(join(here.path, BRIEF)) ? `?? ${BRIEF}\n` : "";
-        return `${here.dirty ? " M file\n" : ""}${brief}`;
+        return `${here.dirty ? " M file\n" : ""}${here.untracked ? "?? notes.md\n" : ""}${brief}`;
       }
       if (first === "merge-base") {
         const branch = args.find((arg) => arg.startsWith("refs/heads/"))?.slice(11) ?? "";
@@ -246,8 +263,11 @@ export function makeMachine(options: { accounts?: string; roster?: string } = {}
       }
       if (first === "diff") {
         const branch = args.find((arg) => arg.startsWith("refs/heads/"))?.slice(11) ?? "";
-        if (args[1] === "--name-only")
-          return (repo?.changed.get(branch) ?? []).map((file) => `${file}\n`).join("");
+        if (args[1] === "--name-only") {
+          if (fail.changedPaths) return undefined;
+          const end = args.includes("-z") ? "\0" : "\n";
+          return (repo?.changed.get(branch) ?? []).map((file) => `${file}${end}`).join("");
+        }
         if (args[1] === "--quiet") return repo?.landed.has(branch) ? "" : undefined;
       }
       if (first === "config") {
@@ -293,6 +313,7 @@ export function makeMachine(options: { accounts?: string; roster?: string } = {}
         return fail.fetch ? undefined : "";
       }
       if (first === "show-ref") {
+        on.showRef?.();
         const ref = args.at(-1)!;
         if (ref.startsWith("refs/remotes/origin/"))
           return repo?.remotes?.has(ref.slice("refs/remotes/origin/".length)) ? "" : undefined;
@@ -323,6 +344,7 @@ export function makeMachine(options: { accounts?: string; roster?: string } = {}
       case "has-session":
         return tmux.has(target) ? "" : undefined;
       case "kill-session":
+        if (fail.killFor.has(target)) return { code: 1, stdout: "", stderr: "server is busy" };
         return tmux.delete(target) ? "" : undefined;
       case "new-session": {
         const name = raw[raw.indexOf("-s") + 1];
@@ -397,6 +419,7 @@ export function makeMachine(options: { accounts?: string; roster?: string } = {}
       locked: options.locked,
       gitdir,
       dirty: options.dirty,
+      untracked: options.untracked,
     });
     if (options.conversation !== false) conversation({ dir });
     return dir;
@@ -451,7 +474,8 @@ export function makeMachine(options: { accounts?: string; roster?: string } = {}
     exec.calls.filter((call) => call.command === command && (!verb || call.args.includes(verb)));
   const git = (...prefix: string[]) =>
     exec.calls.filter(
-      (call) => call.command === "git" && prefix.every((part, index) => call.args[index] === part)
+      (call) =>
+        call.command === "git" && prefix.every((part, index) => gitWords(call.args)[index] === part)
     );
   const launches = () =>
     exec.calls.filter((call) => call.command === "tmux" && call.args[0] === "new-session");
@@ -461,7 +485,7 @@ export function makeMachine(options: { accounts?: string; roster?: string } = {}
   const gitWrites = () =>
     exec.calls
       .filter((call) => call.command === "git")
-      .map((call) => (call.args[0] === "-C" ? call.args.slice(2) : call.args))
+      .map((call) => gitWords(call.args))
       .filter((args) => {
         const line = args.join(" ");
         return !/^(worktree list|rev-parse|for-each-ref|config --get|symbolic-ref|check-ref-format|show-ref|cat-file|status|merge-base|diff|ls-remote)/.test(

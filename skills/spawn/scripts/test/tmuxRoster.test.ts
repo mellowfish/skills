@@ -99,7 +99,7 @@ describe("roster", () => {
       '{"dir":"/r/alpha","session":"ps-alpha","name":"Alpha renamed","account":"work"}\n' +
         '{"dir":"/r/zeta","session":"ps-zeta","name":"Zeta"}\n'
     );
-    openRoster(file).forget("/r/zeta");
+    openRoster(file).forgetPrimary({ dir: "/r/zeta", session: "ps-zeta" });
     expect(readRoster(file)).toEqual([
       { dir: "/r/alpha", session: "ps-alpha", name: "Alpha renamed", account: "work" },
     ]);
@@ -129,13 +129,16 @@ describe("roster", () => {
     openRoster(file).keepForWorktrees("/r/a"); // a primary entry is left as it is
     expect(readRoster(file)).toEqual([{ dir: "/r/a", session: "ps-a" }]);
     expect(openRoster(file).dirs()).toEqual(["/r/a", "/r/wt"]);
-    expect(openRoster(file).keepsOnlyWorktrees("/r/wt")).toBe(true);
     openRoster(file).upsert({ dir: "/r/wt", session: "ps-wt" });
     expect(readRoster(file)).toEqual([
       { dir: "/r/a", session: "ps-a" },
       { dir: "/r/wt", session: "ps-wt" },
     ]);
-    expect(openRoster(file).keepsOnlyWorktrees("/r/wt")).toBe(false);
+    openRoster(file).forgetIfOnlyWorktrees("/r/wt"); // a primary's now
+    expect(openRoster(file).dirs()).toEqual(["/r/a", "/r/wt"]);
+    openRoster(file).keepForWorktrees("/r/only");
+    openRoster(file).forgetIfOnlyWorktrees("/r/only");
+    expect(openRoster(file).dirs()).toEqual(["/r/a", "/r/wt"]);
   });
 
   it("refuses a line it cannot read rather than dropping it on the next write", () => {
@@ -176,7 +179,7 @@ describe("roster", () => {
     expect(rememberedName({ context: { ...placesFor(config), accounts }, dir: "/r/api" })).toBe(
       "API (CLI)"
     );
-    openRoster(config.rosterFile).forget("/r/api");
+    openRoster(config.rosterFile).forgetPrimary({ dir: "/r/api", session: "ps-api" });
     expect(rememberedName({ context: { ...placesFor(config), accounts }, dir: "/r/api" })).toBe(
       "API (CLI)"
     );
@@ -278,6 +281,63 @@ describe("what the roster reads and writes", () => {
     openRoster(file).upsert({ dir: "/r/b", session: "ps-b" });
     first.upsert({ dir: "/r/c", session: "ps-c" });
     expect(openRoster(file).dirs()).toEqual(["/r/a", "/r/b", "/r/c"]);
+  });
+
+  describe("decides from what another run wrote since it was read", () => {
+    const [dir, session] = ["/r/a", "ps-a"];
+    const openedBefore = ({
+      body = "",
+      change,
+    }: {
+      body?: string;
+      change: (other: Roster) => void;
+    }) => {
+      const file = rosterWith(body);
+      const roster = openRoster(file);
+      change(openRoster(file));
+      return { file, roster };
+    };
+    const started = (other: Roster) => other.upsert({ dir, session });
+    const stopped = (other: Roster) => void other.forgetPrimary({ dir, session });
+
+    it("keeping a repo for its worktrees leaves a primary started meanwhile", () => {
+      const { file, roster } = openedBefore({ change: started });
+      roster.keepForWorktrees(dir);
+      expect(readRoster(file)).toEqual([{ dir, session }]);
+    });
+
+    it("keeping a repo for its worktrees puts back a line dropped meanwhile", () => {
+      const { file, roster } = openedBefore({
+        body: '{"dir":"/r/a","primary":false}\n',
+        change: (other) => other.forgetIfOnlyWorktrees(dir),
+      });
+      roster.keepForWorktrees(dir);
+      expect(openRoster(file).dirs()).toEqual([dir]);
+    });
+
+    it("forgetting a repo's last worktree leaves a primary started meanwhile", () => {
+      const { file, roster } = openedBefore({
+        body: '{"dir":"/r/a","primary":false}\n',
+        change: started,
+      });
+      roster.forgetIfOnlyWorktrees(dir);
+      expect(readRoster(file)).toEqual([{ dir, session }]);
+    });
+
+    it("forgetting a primary finds one started meanwhile", () => {
+      const { file, roster } = openedBefore({ change: started });
+      expect(roster.forgetPrimary({ dir, session })).toBe(dir);
+      expect(readRoster(file)).toEqual([]);
+    });
+
+    it("setting an account leaves a primary stopped meanwhile forgotten", () => {
+      const { file, roster } = openedBefore({
+        body: '{"dir":"/r/a","session":"ps-a"}\n',
+        change: stopped,
+      });
+      roster.setAccount({ dir, account: "work" });
+      expect(readRoster(file)).toEqual([]);
+    });
   });
 
   it.each(['{"dir":"/r/a","session":5}', '{"dir":"/r/a","session":"ps-a","name":{}}', "[]", "{}"])(

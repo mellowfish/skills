@@ -67,8 +67,10 @@ function checkLanded({
   const ref = `refs/heads/${branch}`;
   const base = gitText({ exec, cwd: main, args: ["merge-base", ref, target] });
   if (!base) return refuse({ reason: "MERGED_WITHOUT_BASE", target });
-  const args = ["diff", "--name-only", base, ref];
-  const paths = linesOf(output({ exec, command: "git", args, cwd: main }));
+  const args = ["diff", "--name-only", "--no-renames", "-z", base, ref];
+  const listing = output({ exec, command: "git", args, cwd: main });
+  if (listing === undefined) return refuse({ reason: "MERGED_PATHS_UNREADABLE" });
+  const paths = listing.split("\0").filter(Boolean);
   const same =
     !paths.length ||
     gitSucceeds({ exec, cwd: main, args: ["diff", "--quiet", ref, target, "--", ...paths] });

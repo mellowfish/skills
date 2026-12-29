@@ -16,7 +16,8 @@ Two audiences are hurt by a defect: the people who install a skill, and this rep
 
 - **Steering text fails silently.** An agent follows whichever of two contradicting instructions it read last, or fills a gap with a guess, and nothing errors.
   A contract shared between skill text, agent definitions and scripts — a file name, a manifest field, a stage name, a return line — breaks the same way: a stage is skipped or misread, not stopped.
-- **Scripts fail loudly and locally.** A script that throws leaves its scratch run directory behind and is rerun; that is the intended handling for missing tools, filesystem errors and bad input.
+- **Scripts fail loudly and locally.** A script that throws leaves its scratch run directory behind and is rerun; that is the intended handling for missing tools and filesystem errors.
+  Bad input is refused with a message saying what to fix; a stack trace there is a defect.
 - **A hook fails in either direction.** Failing open lets an agent write where it was fenced off; failing closed, or throwing for a caller it should pass through, blocks the person's own edits in every session with the plugin enabled.
 - **Installed copies are not recalled.** A fix reaches users only when they update the plugin, and a copied skill folder never gets it.
 

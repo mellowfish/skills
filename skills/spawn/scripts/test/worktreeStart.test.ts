@@ -345,7 +345,7 @@ describe("worktree start", () => {
       machine.fail.pushRemote = true;
       expect(await machine.sessions({ argv: ["start", "--dir", "api", "--pr", "1"] })).toBe(1);
       expect(machine.io.stderr).toMatch(
-        /could not set branch\..*\.pushRemote — rolled back the worktree and branch/
+        /could not set branch\..*\.pushRemote — rolled back what this start created/
       );
       expect(machine.repos.get(repo)!.worktrees).toEqual([]);
       expect(machine.repos.get(repo)!.branches.has("PROJ-628-web-app-review")).toBe(false);
@@ -403,13 +403,58 @@ describe("worktree start", () => {
     expect(machine.git("worktree", "add")).toHaveLength(0);
   });
 
+  it.each([
+    ["hook", "hook failed"],
+    ["checkout", "smudge filter lfs failed"],
+  ] as const)("leaves nothing behind when git's add fails at the %s", async (step, detail) => {
+    const machine = makeMachine();
+    const repo = machine.repo({ name: "api" });
+    machine.fail.worktreeAdd = step;
+    const argv = ["start", "--dir", "api", "--label", "x"];
+    expect(await machine.sessions({ argv })).toBe(1);
+    expect(machine.io.stderr).toContain(
+      `git worktree add failed: ${detail} — rolled back what this start created`
+    );
+    expect(machine.launches()).toEqual([]);
+    expect(machine.repos.get(repo)!.worktrees).toEqual([]);
+    expect(machine.repos.get(repo)!.branches.has("x")).toBe(false);
+    expect(existsSync(join(repo, ".claude", "worktrees", "x"))).toBe(false);
+    machine.fail.worktreeAdd = "";
+    expect(await machine.sessions({ argv })).toBe(0);
+  });
+
+  it("keeps a branch that was already local when git's add fails", async () => {
+    const machine = makeMachine();
+    const repo = machine.repo({ name: "api" });
+    machine.repos.get(repo)!.branches.add("mine");
+    machine.fail.worktreeAdd = "hook";
+    expect(await machine.sessions({ argv: ["start", "--dir", "api", "--checkout", "mine"] })).toBe(
+      1
+    );
+    expect(machine.io.stderr).toContain("git worktree add failed: hook failed");
+    expect(machine.repos.get(repo)!.worktrees).toEqual([]);
+    expect(machine.repos.get(repo)!.branches.has("mine")).toBe(true);
+  });
+
+  it("leaves alone a folder another start made after this one checked for it", async () => {
+    const machine = makeMachine();
+    const repo = machine.repo({ name: "api" });
+    const file = join(repo, ".claude", "worktrees", "x", "theirs.txt");
+    machine.on.showRef = () => write({ file, body: "theirs\n" });
+    expect(await machine.sessions({ argv: ["start", "--dir", "api", "--label", "x"] })).toBe(1);
+    expect(machine.io.stderr).toContain("worktree path already exists");
+    expect(existsSync(file)).toBe(true);
+    expect(machine.git("worktree", "add")).toEqual([]);
+    expect(machine.git("worktree", "remove")).toEqual([]);
+  });
+
   it("rolls back the worktree and branch when tmux will not start the session", async () => {
     const machine = makeMachine();
     const repo = machine.repo({ name: "api" });
     machine.fail.newSession = true;
     expect(await machine.sessions({ argv: ["start", "--dir", "api", "--label", "x"] })).toBe(1);
     expect(machine.io.stderr).toContain(
-      "tmux new-session failed for 'wts-x' — rolled back the worktree and branch"
+      "tmux new-session failed for 'wts-x' — rolled back what this start created"
     );
     // The worktree was created locked, and a lock outranks --force, so the rollback unlocks first.
     const verbs = machine.git("worktree").map((call) => call.args[1]);

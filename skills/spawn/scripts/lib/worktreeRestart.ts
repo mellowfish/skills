@@ -12,13 +12,13 @@ import {
   type Running,
   continuesByDefault,
   killCheck,
+  killSession,
   launch,
   launchArgv,
   moveNotes,
   pidText,
   runningAccount,
   stopSession,
-  tmuxKill,
 } from "./sessionProcess.ts";
 import { hasSession, panePid, sessionPath, tmuxWhy } from "./tmux.ts";
 import { rememberAccount, worktreeAccount } from "./worktreeAccount.ts";
@@ -90,7 +90,16 @@ function relaunch({
   account,
   argv,
 }: Ready & { argv: string[] }): Outcome | undefined {
-  tmuxKill({ context, session });
+  const killed = killSession({ context, session });
+  if (killed.isErr() && hasSession({ exec: context.exec, name: session })) {
+    const what = describeRefusal(killed.error);
+    return failed({
+      context,
+      session,
+      what,
+      retry: `sessions restart --label ${labelOf(session)}`,
+    });
+  }
   context.config.harness.prepareWorktree({ context, worktree: dir, account, session });
   const retry = `sessions resume --path ${dir}`;
   const result = launch({ context, session, dir, argv, retry });

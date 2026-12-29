@@ -191,6 +191,7 @@ describe("writeFence.ts", () => {
     expect(
       as({ agent_type: "review:code-reviewer", file_path: `${run}/x`, cwd: makeTempDir() }).stderr
     ).toMatch(/not inside a git repository/);
+    expect(as({ agent_type: "review:code-reviewer", file_path: `${run}/raw/a\0b` }).code).toBe(2);
   });
 
   describe("the probe", () => {

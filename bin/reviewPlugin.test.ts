@@ -5,10 +5,16 @@ import { FENCED, PLUGIN } from "../skills/branch-review/scripts/lib/fence";
 import { hookCommands, readPlugins } from "./checkMarketplace";
 
 const plugin = readPlugins(".")
-  .unwrapOr([])
+  .match(
+    (plugins) => plugins,
+    ({ reason, detail }) => {
+      throw new Error(`${reason}: ${detail}`);
+    }
+  )
   .find(({ name }) => name === PLUGIN);
 const preToolUse =
-  (plugin?.hooks as { PreToolUse?: { matcher?: string; hooks: unknown }[] }).PreToolUse ?? [];
+  (plugin?.hooks as { PreToolUse?: { matcher?: string; hooks: unknown }[] } | undefined)
+    ?.PreToolUse ?? [];
 const fence = preToolUse.find((hook) =>
   hookCommands(hook.hooks).some((command) =>
     command.includes("branch-review/scripts/writeFence.ts")
@@ -19,7 +25,7 @@ const fencedTools = fence?.matcher?.split("|") ?? [];
 // The fence lets an agent it does not name straight through, so a rename on one side opens it.
 describe("the review plugin", () => {
   it("is the plugin the fence names", () => {
-    expect(plugin?.skills).toContain("./skills/branch-review");
+    expect(plugin?.skills ?? []).toContain("./skills/branch-review");
   });
 
   it("lists exactly the agents the fence covers", () => {

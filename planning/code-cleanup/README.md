@@ -63,6 +63,8 @@ Counts are from the start of the work and exclude tests.
 - [x] **Phase 3: The result module** — done on this branch, in the commit that adds `result.ts`; [spec](phases/result-module.md); choices made on the way are in the [log](LOG.md).
 - [x] **Phase 4: `bin/`, `branch-review` and `planning` logic** — done on this branch, in the commit that splits `prepare.ts`; [spec](phases/logic.md); choices made on the way are in the [log](LOG.md).
 - [x] **Phase 5: `spawn` logic** — done on this branch, in the commit that adds `spawn`'s `refusal.ts`; [spec](phases/logic.md); choices made on the way are in the [log](LOG.md); ends the second pull request.
+- [ ] **Phase 6: One home for how we call git** — not specced, and still to be agreed: the same slips keep turning up in different places, such as path lists without `-z`, output that depends on the person's git config, and a failed call read as an empty answer.
+  Gather the calls behind a few functions that get these right, write the rules down in `.ai/conventions.md`, and lint what can be linted; `branch-review` and `spawn` can't share a file, so decide how their copies stay in step.
 
 ## Open questions
 
@@ -95,3 +97,21 @@ No open questions remain.
 - **Phases 3 to 5 review** — branch `code-cleanup-logic`
   - Ran against base `93cb900` at 2026-12-29 10:28 (head was `33ad0e2`), findings in `code-cleanup-phases-3-5-code-review.md`.
   - 2 High · 6 Medium · 10 Low — two older ways `reap` can lose work (one awaiting a git trial), two regressions where a decision reads the machine at the wrong moment, and missing tests, small defects and docs that disagree with the code.
+  - Resolved at 2026-12-30 07:40.
+  - Resolution notes:
+    - A branch counts as landed only on paths listed with `-z` and `--no-renames`, and a listing that fails keeps it; a lint rule refuses `--name-only` without `-z` (finding 1).
+    - Git is told to count untracked files whatever the person's config says, so it refuses to remove a worktree that holds some (finding 2).
+    - A primary's launch line is built before the kill, so it keeps its current name (finding 3).
+    - Every roster change is decided inside the rewrite, from the file as it stands (finding 4).
+    - A worktree add that fails partway is rolled back, and `start` claims the folder first, so two at once cannot undo each other (finding 5).
+    - Added tests for the write fence failing closed, and for a failed kill in each verb that kills (findings 6 and 7).
+    - `prepare` lists changed files with `-z`, so a non-ASCII name is reviewed (finding 8).
+    - Turned on the stock typed rule that refuses a `Result` as a condition (finding 9).
+    - Each verb names the extra words it takes where it is parsed, and the rest are refused (finding 10).
+    - Corrected the maintainer notes, facts 9 and 16, the rollback message and the roadmap (findings 11 to 14, and 16).
+    - A repo check that could not run exits 2 (finding 15).
+    - The review plugin test names the drift instead of crashing (finding 17).
+    - The manifest reader derives its states, and which are finished, from the one list (finding 18).
+    - Rejected a flag for discarding unsaved files: `cleanup.md` already covers it with one command (finding 19).
+    - A worktree `restart` reports a failed kill and launches nothing (finding 20).
+    - The calibration no longer says scripts throw on bad input (Q1).

@@ -46,11 +46,6 @@ const asVerb = (typed: string): Verb | undefined => VERBS.find((verb) => verb ==
 
 const HELP_FLAGS = ["--help", "-h"];
 
-/** The verbs that take words of their own. */
-const TAKES_WORDS: Verb[] = ["rename", "roots"];
-/** The verbs that hand what follows `--` to the harness. */
-const TAKES_EXTRA: Verb[] = ["start", "resume", "stop", "restart"];
-
 /** What a test may stand in for; each is the real thing when absent. */
 export interface Deps {
   exec?: Exec;
@@ -87,23 +82,29 @@ const clockOf = (deps: Deps): Clock => ({
 const inContext = ({ io, deps }: Pick<Call, "io" | "deps">) =>
   openContext({ io, cwd: deps.cwd, ...machineOf(deps) });
 
-function parsed<T extends Spec>({
+/** Refuses whatever the verb does not say it `takes`, and returns nothing it left out. */
+function parsed<OwnSpec extends Spec, Taken extends "positionals" | "rest" = never>({
   argv,
   verb,
   spec,
-}: Pick<VerbCall, "argv" | "verb"> & { spec: T }): Result<Parsed<T>, Refusal> {
-  return parseArgs({ argv, spec, verb }).andThen((args): Result<Parsed<T>, Refusal> => {
+  takes = [],
+}: Pick<VerbCall, "argv" | "verb"> & { spec: OwnSpec; takes?: Taken[] }): Result<
+  Pick<Parsed<OwnSpec>, "flags" | Taken>,
+  Refusal
+> {
+  const taken: string[] = takes;
+  return parseArgs({ argv, spec, verb }).andThen((args): Result<Parsed<OwnSpec>, Refusal> => {
     const [word] = args.positionals;
-    if (word !== undefined && !TAKES_WORDS.includes(verb))
+    if (word !== undefined && !taken.includes("positionals"))
       return refuse({ reason: "UNEXPECTED_WORD", verb, word });
-    return args.rest.length && !TAKES_EXTRA.includes(verb)
+    return args.rest.length && !taken.includes("rest")
       ? refuse({ reason: "NOTHING_AFTER_DASHES", verb })
       : ok(args);
   });
 }
 
 function runList({ call, context }: { call: VerbCall; context: Context }) {
-  return ({ flags }: Parsed<typeof LIST>): ExitCode =>
+  return ({ flags }: Pick<Parsed<typeof LIST>, "flags">): ExitCode =>
     parseKind({ verb: "list", kind: flags.kind }).map((kind) => {
       const { available = false, disconnected = false } = flags;
       const options = { available, kind, disconnected };
@@ -129,22 +130,25 @@ function runReap(call: VerbCall): ExitCode {
 }
 
 function runRename(call: VerbCall): ExitCode {
-  return parsed({ ...call, spec: RENAME }).andThen(({ flags, positionals }) =>
-    inContext(call).andThen((context): ExitCode => {
-      const [from, to, ...others] = positionals;
-      if (from === undefined || to === undefined || others.length)
-        return refuse({ reason: "RENAME_USAGE" });
-      return renameSession({ context, from, to, dry: flags["dry-run"] === true }).map(() => 0);
-    })
+  return parsed({ ...call, spec: RENAME, takes: ["positionals"] }).andThen(
+    ({ flags, positionals }) =>
+      inContext(call).andThen((context): ExitCode => {
+        const [from, to, ...others] = positionals;
+        if (from === undefined || to === undefined || others.length)
+          return refuse({ reason: "RENAME_USAGE" });
+        return renameSession({ context, from, to, dry: flags["dry-run"] === true }).map(() => 0);
+      })
   );
 }
 
 function runRoots(call: VerbCall): ExitCode {
   const { io, deps } = call;
-  return parsed({ ...call, spec: ROOTS }).andThen(({ flags, positionals: words }) => {
-    const { config } = machineOf(deps);
-    return rootsVerb({ io, config, words, flags, cwd: deps.cwd ?? process.cwd() }).map(() => 0);
-  });
+  return parsed({ ...call, spec: ROOTS, takes: ["positionals"] }).andThen(
+    ({ flags, positionals: words }) => {
+      const { config } = machineOf(deps);
+      return rootsVerb({ io, config, words, flags, cwd: deps.cwd ?? process.cwd() }).map(() => 0);
+    }
+  );
 }
 
 function runSetup(call: VerbCall): ExitCode {
@@ -165,11 +169,11 @@ function runVerbCall(call: VerbCall): ExitCode {
         inContext(call).andThen((context) => runList({ call, context })(args))
       );
     case "start":
-      return parsed({ ...call, spec: START }).andThen(({ flags, rest: extra }) =>
+      return parsed({ ...call, spec: START, takes: ["rest"] }).andThen(({ flags, rest: extra }) =>
         inContext(call).andThen((context) => startVerb({ context, flags, extra, now: nowOf(deps) }))
       );
     case "resume":
-      return parsed({ ...call, spec: RESUME }).andThen(({ flags, rest: extra }) =>
+      return parsed({ ...call, spec: RESUME, takes: ["rest"] }).andThen(({ flags, rest: extra }) =>
         inContext(call).andThen((context) => resumeVerb({ context, flags, extra, clock }))
       );
     case "stop":
@@ -177,7 +181,7 @@ function runVerbCall(call: VerbCall): ExitCode {
         inContext(call).andThen((context) => stopVerb({ context, flags }))
       );
     case "restart":
-      return parsed({ ...call, spec: RESTART }).andThen(({ flags, rest: extra }) =>
+      return parsed({ ...call, spec: RESTART, takes: ["rest"] }).andThen(({ flags, rest: extra }) =>
         inContext(call).andThen((context) => restartVerb({ context, flags, extra, clock }))
       );
     case "reap":

@@ -4,6 +4,7 @@ import { parseAreas } from "./areas.ts";
 import { ARMED, PROBE } from "./fence.ts";
 import {
   FIXED_STAGES,
+  IS_FINISHED,
   type Manifest,
   STAGES_BEFORE_REVIEW,
   STAGE_STATES,
@@ -125,7 +126,10 @@ function nextStages({
 export function status({ deps, runArg }: RunCommand): Result<void, Refusal> {
   return openRun({ cwd: deps.cwd, run: runArg }).andThen(({ run, manifest }) => {
     const states = latestStates(manifest.stages);
-    const isPending = (stage: string) => states.get(stage)?.state !== "done";
+    const isPending = (stage: string) => {
+      const latest = states.get(stage);
+      return !latest || !IS_FINISHED[latest.state];
+    };
     return nextStages({ run, isPending }).map((stages) => {
       for (const stage of stages) {
         const latest = states.get(stage);

@@ -701,6 +701,18 @@ describe("restart", () => {
     );
   });
 
+  it("launches nothing over a session that could not be killed", async () => {
+    const machine = makeMachine();
+    machine.repo({ name: "api" });
+    machine.live({ name: "wts-x", dir: machine.worktree({ repoName: "api", label: "x" }) });
+    machine.fail.killFor.add("wts-x");
+    expect(await machine.sessions({ argv: ["restart", "--label", "x"] })).toBe(1);
+    expect(machine.io.stdout).toContain(
+      "FAILED wts-x — tmux kill-session failed for 'wts-x': server is busy\n     retry: sessions restart --label x"
+    );
+    expect(machine.launches()).toEqual([]);
+  });
+
   it("--label with --dir requires the session's worktree to belong to that repo", async () => {
     const machine = makeMachine();
     machine.repo({ name: "api" });
@@ -786,6 +798,15 @@ describe("stop", () => {
     expect(existsSync(worktree)).toBe(true);
     expect(machine.repos.get(repo)!.worktrees).toHaveLength(1);
     expect(machine.gitWrites()).toEqual([]);
+  });
+
+  it("refuses anything after --, so a misplaced -n stops nothing", async () => {
+    const machine = makeMachine();
+    machine.repo({ name: "api" });
+    machine.live({ name: "wts-x", dir: machine.worktree({ repoName: "api", label: "x" }) });
+    expect(await machine.sessions({ argv: ["stop", "--all", "--", "-n"] })).toBe(1);
+    expect(machine.io.stderr).toContain("stop: takes nothing after --");
+    expect(machine.kills()).toEqual([]);
   });
 
   it("refuses busy and unregistered sessions without --force, exiting 1", async () => {

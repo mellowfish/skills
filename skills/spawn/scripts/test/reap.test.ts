@@ -52,6 +52,28 @@ describe("reap", () => {
     expect(ghCalls(machine)).toEqual([]);
   });
 
+  it("touches nothing in git when the session cannot be killed", async () => {
+    const { machine, worktree, repoState, branch } = setup();
+    repoState.merged.add(branch);
+    machine.fail.killFor.add("wts-x");
+    expect(await machine.sessions({ argv: ["reap", "--label", "x"] })).toBe(1);
+    expect(machine.io.stderr).toContain("tmux kill-session failed for 'wts-x': server is busy");
+    expect(machine.gitWrites()).toEqual([]);
+    expect(existsSync(worktree)).toBe(true);
+  });
+
+  it("keeps a worktree holding an untracked file that the person's git config hides", async () => {
+    const { machine, worktree, repoState } = setup({
+      worktreeOptions: { untracked: true },
+      config: { "status.showUntrackedFiles": "no" },
+    });
+    expect(await machine.sessions({ argv: ["reap", "--label", "x"] })).toBe(0);
+    expect(machine.io.stdout).toContain(
+      `KEPT worktree ${worktree} (uncommitted or untracked work: notes.md)`
+    );
+    expect(repoState.worktrees).toHaveLength(1);
+  });
+
   it("keeps a worktree holding work, locks it again, and leaves its branch alone", async () => {
     const { machine, worktree, repoState, branch } = setup({ worktreeOptions: { dirty: true } });
     repoState.merged.add(branch);
@@ -253,6 +275,27 @@ describe("reap", () => {
       expect(noBase.machine.io.stdout).toContain(
         "KEPT branch claude/x (PR merged, but no merge base with origin/main)"
       );
+    });
+
+    it("compares every path under its real name, a renamed file's old one included", async () => {
+      const { machine, repoState, branch } = setup();
+      machine.mergedPrs.set("x", ["older"]);
+      repoState.changed.set(branch, ["docs/café.md"]);
+      await machine.sessions({ argv: ["reap", "--label", "x"] });
+      const listing = machine.git("diff", "--name-only")[0]!.args;
+      expect(listing).toEqual(expect.arrayContaining(["-z", "--no-renames"]));
+      expect(machine.git("diff", "--quiet")[0]!.args.at(-1)).toBe("docs/café.md");
+    });
+
+    it("is kept when git cannot list what it changed", async () => {
+      const { machine, repoState, branch } = setup();
+      machine.mergedPrs.set("x", ["older"]);
+      machine.fail.changedPaths = true;
+      await machine.sessions({ argv: ["reap", "--label", "x"] });
+      expect(machine.io.stdout).toContain(
+        "KEPT branch claude/x (PR merged, but git cannot list the files it changed)"
+      );
+      expect(repoState.branches.has(branch)).toBe(true);
     });
 
     it("is kept, saying why, when gh is missing or fails", async () => {

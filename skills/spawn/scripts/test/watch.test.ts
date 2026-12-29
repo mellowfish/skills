@@ -167,6 +167,21 @@ describe("a bulk restart or resume has what it launched watched", () => {
     expect(launchesOf("ps-beta")).toHaveLength(2);
   });
 
+  it("does not relaunch an archived session it cannot kill, and says why it gave up", async () => {
+    const { machine, go, archive, launchesOf } = setup();
+    const pass = await go({
+      argv: ["restart", "--all"],
+      during: (poll) => {
+        if (poll > 0) return;
+        archive("ps-beta");
+        machine.fail.killFor.add("ps-beta");
+      },
+    });
+    expect(launchesOf("ps-beta")).toHaveLength(1);
+    expect(pass.code).toBe(1);
+    expect(pass.list).toContain("tmux kill-session failed for 'ps-beta': server is busy");
+  });
+
   it("does not count a session stopped or reaped meanwhile", async () => {
     const { machine, go, launches, notes } = setup();
     const pass = await go({

@@ -46,9 +46,9 @@ function changedFiles({
   checkout: Checkout;
   target: Target;
 }): Result<ChangedFiles, Refusal> {
-  const args = ["diff", "--name-only", "--no-renames", base, head];
+  const args = ["diff", "--name-only", "--no-renames", "-z", base, head];
   return git({ checkout, args }).andThen((listing): Result<ChangedFiles, Refusal> => {
-    const changed = nonEmptyLines(listing);
+    const changed = listing.split("\0").filter(Boolean);
     const included = changed.filter((file) => !isExcluded(file));
     return included.length
       ? ok({ included, excluded: changed.filter(isExcluded) })

@@ -43,10 +43,10 @@ Only that harness ships, and there is no `--harness` flag or setting.
 - **A refusal is an `Err` holding a reason and its details**, never a thrown error, and every reason's message sits in one table, [`refusal.ts`](scripts/lib/refusal.ts).
   The type is derived from the table, so a reason without a message does not compile.
   A session a pass skips, and a branch or worktree `reap` keeps, take their reasons from the same table.
-- **What nobody can act on still throws**, such as an unreadable disk or a name that breaks the prefix guard.
+- **What nobody can act on still throws**, such as an unreadable disk or a worktree session's name that breaks the prefix guard.
   The watcher and the reaper catch everything, since nobody is there to see them fail.
 - **The machine is read once per run**, in [`context.ts`](scripts/lib/context.ts): the account map, the roots, the roster and the registry, each checked as it is read.
-  A roster write starts from the file again, so what another run wrote meanwhile is kept.
+  A roster write starts from the file again, and decides from it too, so what another run wrote meanwhile is kept.
 - **A verb plans every session before it acts on one**, so whatever can refuse the whole pass does so with nothing killed.
   [`worktreePlan.ts`](scripts/lib/worktreePlan.ts) holds everything that can refuse a worktree start, and [`worktreeStart.ts`](scripts/lib/worktreeStart.ts) what happens once the worktree exists: any refusal from there rolls it back, until the session is up.
 
@@ -120,6 +120,7 @@ The tool keeps its own guards underneath: the `ps-` and `wts-` prefixes as the a
   1. A `busy` or unregistered session is left alone; `--force` overrides this guard and no other.
   2. A worktree somebody else's session is in is left alone, whatever `--force` says.
   3. The worktree is removed without git's `--force`, so git refuses one with uncommitted or untracked work.
+     Git is told to look for untracked files, since `status.showUntrackedFiles=no` in the person's config would have it delete them unseen.
      Its lock is taken off first, since beating a lock takes `--force` twice, which would override that refusal too; a worktree that stays is locked again.
   4. A detached worktree goes only when some ref holds its commit, since git removes a clean one without a word.
   5. The branch goes only once its work is merged, or the person has said it may; a pushed copy is not proof, since it may since have been deleted or rewritten.

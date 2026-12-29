@@ -38,10 +38,9 @@ import { tmuxWhy } from "./tmux.ts";
 
 /** Only a stop takes a folder off the roster: a session merely absent is still meant to be there. */
 function forgetPrimary({ context: { exec, roster }, dir, session }: { context: Context } & Target) {
-  const entry = roster.byDir(dir) ?? roster.bySession(session);
-  if (!entry) return;
-  roster.forget(entry.dir);
-  if (worktreesOf({ exec, repo: entry.dir }).length) roster.keepForWorktrees(entry.dir);
+  const forgotten = roster.forgetPrimary({ dir, session });
+  if (forgotten && worktreesOf({ exec, repo: forgotten }).length)
+    roster.keepForWorktrees(forgotten);
 }
 
 export function planStop({
@@ -84,10 +83,17 @@ interface Restart extends PrimaryLaunch {
   running?: Running;
 }
 
-function dryRestart({ context, target, account, running, ...options }: Restart): Outcome {
-  const { name, argv } = primaryLine({ context, target, account, ...options });
+type Relaunch = Restart & { line: ReturnType<typeof primaryLine> };
+
+function dryRestart({
+  context,
+  target,
+  account,
+  running,
+  continueConversation,
+  line: { name, argv },
+}: Relaunch): Outcome {
   const was = runningAccount({ context, pid: running?.pid });
-  const { continueConversation } = options;
   return done({
     context,
     text: running
@@ -101,9 +107,14 @@ function dryRestart({ context, target, account, running, ...options }: Restart):
   });
 }
 
-function relaunch({ context, target, account, running, ...options }: Restart): Outcome {
-  const { dir, session } = target;
-  const { argv } = primaryLine({ context, target, account, ...options });
+function relaunch({
+  context,
+  target: { dir, session },
+  account,
+  running,
+  continueConversation,
+  line: { argv },
+}: Relaunch): Outcome {
   const others = context.registry.inCwd({ dir, exceptPid: running?.pid }).length;
   const retry = `sessions resume ${dirFlag({ context, dir })}`;
   const result = launch({ context, session, dir, argv, retry });
@@ -111,11 +122,8 @@ function relaunch({ context, target, account, running, ...options }: Restart): O
     const how = running ? "killed, but it did not come back up" : "tmux new-session failed";
     return failed({ context, session, what: `${how}: ${tmuxWhy(result)}`, retry });
   }
-  const entry = context.roster.byDir(dir);
-  if (!context.accounts.implicit && entry && entry.account !== account)
-    context.roster.upsert({ dir, account });
+  if (!context.accounts.implicit) context.roster.setAccount({ dir, account });
   const was = runningAccount({ context, pid: running?.pid });
-  const { continueConversation } = options;
   return done({
     context,
     text: running
@@ -126,10 +134,13 @@ function relaunch({ context, target, account, running, ...options }: Restart): O
 }
 
 function restart(options: Restart): Result<Outcome, Refusal> {
-  if (options.dry) return ok(dryRestart(options));
-  const { context, running, target } = options;
+  const { dry, running, ...launching } = options;
+  const { context, target } = launching;
+  // Before the kill: the record holding the session's current name goes with its process.
+  const line = primaryLine(launching);
+  if (dry) return ok(dryRestart({ ...options, line }));
   const killed = running ? killSession({ context, session: target.session }) : ok<void, Refusal>();
-  return killed.map(() => relaunch(options));
+  return killed.map(() => relaunch({ ...options, line }));
 }
 
 /** Everything that can refuse is found here, before anything is killed. */

@@ -111,10 +111,6 @@ export class Roster {
     return this.primaries().find((entry) => entry.session === session);
   }
 
-  keepsOnlyWorktrees(dir: string): boolean {
-    return lineFor({ lines: this.lines, dir })?.primary === false;
-  }
-
   nameOf(dir: string): string | undefined {
     return this.byDir(dir)?.name || lineFor({ lines: this.names, dir })?.name;
   }
@@ -142,19 +138,47 @@ export class Roster {
 
   /** So `resume --all` finds a repo's worktrees when no root reaches it. */
   keepForWorktrees(dir: string) {
-    const kept = lineFor({ lines: this.lines, dir });
-    if (kept && (kept.primary === false || kept.session !== undefined)) return;
-    this.rewrite((lines) => [...linesBut({ lines, dir }), { dir, primary: false }]);
+    this.rewrite((lines) => {
+      const kept = lineFor({ lines, dir });
+      if (kept && (kept.primary === false || kept.session !== undefined)) return lines;
+      return [...linesBut({ lines, dir }), { dir, primary: false }];
+    });
   }
 
-  forget(dir: string) {
-    this.rewrite((lines) => linesBut({ lines, dir }));
+  forgetIfOnlyWorktrees(dir: string) {
+    this.rewrite((lines) =>
+      lineFor({ lines, dir })?.primary === false ? linesBut({ lines, dir }) : lines
+    );
+  }
+
+  /** By folder, else by session; answers with the folder it forgot. */
+  forgetPrimary({ dir, session }: { dir: string; session: string }): string | undefined {
+    let forgotten: string | undefined;
+    this.rewrite((lines) => {
+      const primaries = lines.filter(isPrimaryEntry);
+      const entry =
+        primaries.find((line) => samePath(line.dir, dir)) ??
+        primaries.find((line) => line.session === session);
+      forgotten = entry?.dir;
+      return entry ? linesBut({ lines, dir: entry.dir }) : lines;
+    });
+    return forgotten;
+  }
+
+  /** Leaves a folder with no primary entry alone. */
+  setAccount({ dir, account }: { dir: string; account: string }) {
+    this.rewrite((lines) => {
+      const entry = lines.filter(isPrimaryEntry).find((line) => samePath(line.dir, dir));
+      if (!entry || entry.account === account) return lines;
+      return lines.map((line) => (line === entry ? { ...line, account } : line));
+    });
   }
 
   rename({ from, to }: { from: string; to: string }) {
-    if (!this.lines.some((line) => line.session === from)) return;
     this.rewrite((lines) =>
-      lines.map((line) => (line.session === from ? { ...line, session: to } : line))
+      lines.some((line) => line.session === from)
+        ? lines.map((line) => (line.session === from ? { ...line, session: to } : line))
+        : lines
     );
   }
 
@@ -164,8 +188,11 @@ export class Roster {
     this.names = writeLines({ file, lines: [...others, { dir, name }] });
   }
 
+  /** Decide inside `change`: `this.lines` is as old as the run. The same lines back is no write. */
   private rewrite(change: (lines: Line[]) => Line[]) {
-    this.lines = writeLines({ file: this.file, lines: change(this.reread(this.file)) });
+    const lines = this.reread(this.file);
+    const changed = change(lines);
+    this.lines = changed === lines ? lines : writeLines({ file: this.file, lines: changed });
   }
 
   /** Every write starts from the file, so what another run wrote meanwhile is kept. */

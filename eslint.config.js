@@ -58,6 +58,9 @@ const SINGLE_LETTER_TYPE_PARAMETER =
 
 const NAMESPACE_IMPORT = "ImportNamespaceSpecifier";
 
+const ESCAPED_PATHS =
+  "ArrayExpression:has(> Literal[value='--name-only']):not(:has(> Literal[value='-z']))";
+
 const BUILT_IN_NAMES = builtinModules.join("|").replaceAll("/", "\\/");
 
 const DEFAULT_IMPORT_OF_NAMED_EXPORTS =
@@ -112,6 +115,10 @@ export default [
           selector: SINGLE_LETTER_TYPE_PARAMETER,
           message: "Name this with a word; only a type parameter on its own may be `T`.",
         },
+        {
+          selector: ESCAPED_PATHS,
+          message: "Add `-z` and split on NUL: without it git escapes a non-ASCII path.",
+        },
         { selector: NAMESPACE_IMPORT, message: "Import what you use by name." },
         { selector: DEFAULT_IMPORT_OF_NAMED_EXPORTS, message: "Import what you use by name." },
       ],
@@ -131,6 +138,8 @@ export default [
         "error",
         { max: MAX_FUNCTION_LINES, skipBlankLines: true, skipComments: true },
       ],
+      // Alone in catching a `Result` used as a condition, which is always true.
+      "@typescript-eslint/no-unnecessary-condition": "error",
       "local/camel-case-file-name": "error",
       "local/no-ignored-result": "error",
       "local/one-positional-parameter": "error",
