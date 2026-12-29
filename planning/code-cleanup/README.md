@@ -91,3 +91,7 @@ No open questions remain.
     - The lint refuses every namespace import and a built-in's default import however it is spelled; the convention says what it cannot see (finding 2).
     - Renamed the names that said the wrong thing, after a search of every name the branch changed, which found one more in the fake git (finding 3).
     - Updated a comment and test labels that used names from before the renaming (finding 4).
+
+- **Phases 3 to 5 review** — branch `code-cleanup-logic`
+  - Ran against base `93cb900` at 2026-12-29 10:28 (head was `33ad0e2`), findings in `code-cleanup-phases-3-5-code-review.md`.
+  - 2 High · 6 Medium · 10 Low — two older ways `reap` can lose work (one awaiting a git trial), two regressions where a decision reads the machine at the wrong moment, and missing tests, small defects and docs that disagree with the code.
