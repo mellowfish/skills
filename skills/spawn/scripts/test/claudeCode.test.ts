@@ -1,17 +1,17 @@
 import { appendFileSync, symlinkSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type Accounts, loadAccounts } from "../lib/accounts.ts";
 import {
   remoteControlPill,
   remoteControlState,
   transcriptEvent,
-} from "../lib/harness/remoteControl.ts";
-import { hasConversation, sessionCleared, transcriptOf } from "../lib/harness/transcripts.ts";
-import { turnMark, turnSince } from "../lib/harness/turns.ts";
-import { installedVersion, sessionVersion } from "../lib/harness/versions.ts";
-import { Registry, statusDetail, versionColumn } from "../lib/registry.ts";
-import { runsSelfReap } from "../lib/selfReap.ts";
+} from "../harness/remoteControl.ts";
+import { hasConversation, sessionCleared, transcriptOf } from "../harness/transcripts.ts";
+import { turnMark, turnSince } from "../harness/turns.ts";
+import { installedVersion, sessionVersion } from "../harness/versions.ts";
+import { type Accounts, loadAccounts } from "../machine/accounts.ts";
+import { Registry, statusDetail, versionColumn } from "../machine/registry.ts";
+import { runsSelfReap } from "../reap/selfReap.ts";
 import { configFor, fakeExec, jsonl, succeed, tempHome, write } from "./helpers.ts";
 
 const SESSION_ID = "11111111-2222-3333-4444-555555555555";

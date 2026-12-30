@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { type Deps, run } from "../lib/cli.ts";
-import type { Config } from "../lib/config.ts";
+import { type Deps, run } from "../commands/cli.ts";
+import type { Config } from "../machine/config.ts";
 import {
   type Call,
   configFor,

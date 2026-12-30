@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ARMED, FENCED, PROBE, RUNS_DIR, globMatch } from "../lib/fence.ts";
+import { ARMED, FENCED, PROBE, RUNS_DIR, globMatch } from "../run/fence.ts";
 import { initRepo, makeTempDir } from "./helpers.ts";
 
 const HOOK = resolve(import.meta.dirname, "../writeFence.ts");

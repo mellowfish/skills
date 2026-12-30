@@ -105,3 +105,11 @@ Choices made while building, open to revisiting at review.
 
 - **Found on the way, and older than this work:** the trust warning says nothing for a repo inside another trusted one, though Claude asks there ([fact 16](../../skills/spawn/references/environment-facts.md)).
   Not fixed, since one case doesn't show where Claude stops looking.
+
+## Folders for the scripts
+
+- **`lib/` keeps only general-purpose code**, and the rest moved into folders beside it, not under it: `config.ts` and `runDirectory.ts` find files relative to their own folder, so a sibling keeps those paths working.
+- **The seam test reads every folder now**; it listed only the top of `lib/`, so after the move it would have passed while checking almost nothing.
+- **Found on the way, and older than this work:** run from a deleted folder, `sessions list` showed every running session's status as unknown, because the calls it makes failed there.
+  It now runs from the home folder instead, and refuses a relative path.
+  `reap` also ends with a `cd` line when it was run from inside the worktree it removed; a command cannot move the shell that ran it.

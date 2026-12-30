@@ -1,24 +1,25 @@
 #!/usr/bin/env -S tsx
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join, posix } from "node:path";
-import { pathToFileURL } from "node:url";
+import { existsSync, readFileSync } from "node:fs";
+import { join, posix, relative } from "node:path";
 import { fromThrowable } from "neverthrow";
+import { walkFiles } from "./lib/files";
+import {
+  type Line,
+  type Stretch,
+  codeSpansIn,
+  isUrl,
+  linesOutsideFences,
+  linksIn,
+  startsInside,
+  withoutAnchor,
+} from "./lib/markdown";
+import { report, runAsScript } from "./lib/script";
 
 const HUMAN_DOC = /(^|\/)(README|CREDITS|UPSTREAM|MAINTAINING)\.md$/;
 const EXCLUDED = /(^|\/)(planning|template)\//;
-const LINK_WITH_NESTED_BRACKETS = /\[((?:[^[\]]|\[[^\]]*\])*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
-const CODE_SPAN = /`([^`]+)`/g;
-const FENCE = /^\s*(```|~~~)/;
 const EXAMPLE_MARKER = "<!-- doc-links: example -->";
-const SKIPPED_DIRS = new Set([
-  ".git",
-  "node_modules",
-  "coverage",
-  ".claude",
-  "tmp",
-  ".branch-review",
-]);
+const SKIPPED_DIRS = ["coverage", ".claude", "tmp", ".branch-review"];
 
 interface Problem {
   problem: "unlinked" | "context-link";
@@ -36,17 +37,12 @@ export interface Resolver {
   isIgnored(repoPath: string): boolean;
 }
 
-interface Mention {
+interface Mention extends Stretch {
   kind: "link" | "span";
-  start: number;
-  end: number;
   target: string;
-  text: string;
 }
 
-interface ProseLine {
-  text: string;
-  lineNumber: number;
+interface ProseLine extends Line {
   isExample: boolean;
 }
 
@@ -77,42 +73,24 @@ export function isAgentContext(repoPath: string): boolean {
 }
 
 function* proseLines(content: string): Generator<ProseLine> {
-  let inFence = false;
   let isExample = false;
-  for (const [index, text] of content.split("\n").entries()) {
-    if (FENCE.test(text)) {
-      inFence = !inFence;
-    } else if (inFence) {
-      continue;
-    } else if (text.trim() === EXAMPLE_MARKER) {
+  for (const line of linesOutsideFences(content)) {
+    if (line.text.trim() === EXAMPLE_MARKER) {
       isExample = true;
-    } else if (text.trim()) {
-      yield { text, lineNumber: index + 1, isExample };
+    } else if (line.text.trim()) {
+      yield { ...line, isExample };
       isExample = false;
     }
   }
 }
 
 function mentionsInOrder(line: string): Mention[] {
-  const links = [...line.matchAll(LINK_WITH_NESTED_BRACKETS)].map((match): Mention => {
-    const [whole, text = "", target = ""] = match;
-    return { kind: "link", start: match.index, end: match.index + whole.length, target, text };
-  });
-  const isInsideLink = (offset: number) =>
-    links.some((link) => offset >= link.start && offset < link.end);
-  const spans = [...line.matchAll(CODE_SPAN)]
-    .filter((match) => !isInsideLink(match.index))
-    .map((match): Mention => {
-      const [whole, text = ""] = match;
-      return {
-        kind: "span",
-        start: match.index,
-        end: match.index + whole.length,
-        target: text,
-        text,
-      };
-    });
-  return [...links, ...spans].sort((first, second) => first.start - second.start);
+  const links = linksIn(line);
+  const spans = codeSpansIn(line).filter((span) => !startsInside({ inner: span, outer: links }));
+  return [
+    ...links.map((link): Mention => ({ ...link, kind: "link" })),
+    ...spans.map((span): Mention => ({ ...span, kind: "span", target: span.text })),
+  ].sort((first, second) => first.start - second.start);
 }
 
 function checkLink({
@@ -124,9 +102,9 @@ function checkLink({
   link: Mention;
   isExample: boolean;
 }): Problem | undefined {
-  const [target = ""] = link.target.split("#");
-  if (!target || target.includes("://") || target.startsWith("mailto:")) return undefined;
-  for (const [, text = ""] of link.text.matchAll(CODE_SPAN)) doc.linkedTexts.add(text);
+  const target = withoutAnchor(link.target);
+  if (!target || isUrl(target)) return undefined;
+  for (const { text } of codeSpansIn(link.text)) doc.linkedTexts.add(text);
 
   const resolved = doc.resolver.resolve({ target: decodeURI(target), docDir: doc.dir });
   if (!resolved) return undefined;
@@ -196,15 +174,10 @@ function fsResolver(repoRoot: string): Resolver {
   };
 }
 
-function humanDocs({ repoRoot, dir = "" }: { repoRoot: string; dir?: string }): string[] {
-  return readdirSync(join(repoRoot, dir), { withFileTypes: true })
-    .flatMap((entry) => {
-      const repoPath = posix.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        return SKIPPED_DIRS.has(entry.name) ? [] : humanDocs({ repoRoot, dir: repoPath });
-      }
-      return entry.isFile() && isHumanDoc(repoPath) ? [repoPath] : [];
-    })
+function humanDocs(repoRoot: string): string[] {
+  return walkFiles({ dir: repoRoot, skipped: SKIPPED_DIRS })
+    .map((file) => relative(repoRoot, file))
+    .filter(isHumanDoc)
     .sort();
 }
 
@@ -223,19 +196,15 @@ const findRepoRoot = fromThrowable(
 
 function checkRepo(repoRoot: string): number {
   const resolver = fsResolver(repoRoot);
-  const docs = humanDocs({ repoRoot });
+  const docs = humanDocs(repoRoot);
   const found = docs.flatMap((docPath) =>
     scanDoc({ content: readFileSync(join(repoRoot, docPath), "utf8"), docPath, resolver })
   );
-  for (const finding of found) console.error(describe(finding));
-  if (found.length) {
-    console.error(`\n${found.length} problem(s) across ${docs.length} human doc(s)`);
-    return 1;
-  }
-  console.log(
-    `The ${docs.length} human doc(s) link every neighbouring path on first mention, and no agent context.`
-  );
-  return 0;
+  return report({
+    problems: found.map(describe),
+    failure: `${found.length} problem(s) across ${docs.length} human doc(s)`,
+    success: `The ${docs.length} human doc(s) link every neighbouring path on first mention, and no agent context.`,
+  });
 }
 
 function main(): number {
@@ -245,6 +214,4 @@ function main(): number {
   });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exitCode = main();
-}
+runAsScript({ url: import.meta.url, main });

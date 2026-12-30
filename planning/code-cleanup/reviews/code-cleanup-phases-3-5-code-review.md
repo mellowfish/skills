@@ -155,7 +155,7 @@ Dropping "bad input" brings the two into line; keeping it leaves a later reviewe
 - **Decision:** None needed — list the paths with `-z` and `--no-renames`, split on NUL, and refuse when `git diff` itself fails
 - **Lint rule:** a `no-restricted-syntax` selector refusing an argument list that has `--name-only` and no `-z` — the slip is High here, and finding 8 is the same one in another skill
 - **Status:** Fixed
-- **Where:** [branchVerdict.ts](../../../skills/spawn/scripts/lib/branchVerdict.ts) — `checkLanded`, reached through `branchVerdict` from [reap.ts](../../../skills/spawn/scripts/lib/reap.ts) — `deleteBranch`, and from [selfReapCheck.ts](../../../skills/spawn/scripts/lib/selfReapCheck.ts) — `checkBranch`; the fake git's `diff --name-only` in [machine.ts](../../../skills/spawn/scripts/test/machine.ts), which never quotes
+- **Where:** [branchVerdict.ts](../../../skills/spawn/scripts/reap/branchVerdict.ts) — `checkLanded`, reached through `branchVerdict` from [reap.ts](../../../skills/spawn/scripts/reap/reap.ts) — `deleteBranch`, and from [selfReapCheck.ts](../../../skills/spawn/scripts/reap/selfReapCheck.ts) — `checkBranch`; the fake git's `diff --name-only` in [machine.ts](../../../skills/spawn/scripts/test/machine.ts), which never quotes
 
 **Resolution:** `checkLanded` lists the paths with `--no-renames -z`, and a listing that fails keeps the branch, as the new refusal `MERGED_PATHS_UNREADABLE`.
 A trial in a scratch repo confirmed that git reports no difference for the escaped name.
@@ -189,7 +189,7 @@ If the lint rule is taken, `latestDeletions` in `branch-review`'s `priorPasses.t
 - **Effort:** Small
 - **Decision:** in `removeLinked`, keep the worktree when `work` is non-empty, before `git worktree remove` is called, or reject if a trial shows git refusing by itself — to confirm: in a scratch repo set `status.showUntrackedFiles=no`, add an untracked file to a linked worktree, run `git worktree remove` without `--force`, and see whether the folder goes
 - **Status:** Fixed
-- **Where:** [reap.ts](../../../skills/spawn/scripts/lib/reap.ts) — `removeLinked`, `removeFromGit` and its comment that git refusing is the guard; the guard's description in [MAINTAINING.md](../../../skills/spawn/MAINTAINING.md) — "`reap`'s guards", item 3
+- **Where:** [reap.ts](../../../skills/spawn/scripts/reap/reap.ts) — `removeLinked`, `removeFromGit` and its comment that git refusing is the guard; the guard's description in [MAINTAINING.md](../../../skills/spawn/MAINTAINING.md) — "`reap`'s guards", item 3
 
 **Resolution:** `removeFromGit` passes `-c status.showUntrackedFiles=all` to `git worktree remove`, so git itself refuses, whatever the config says.
 This was chosen over checking `work` first: it is one place, and it also covers a file that appears after the check.
@@ -222,7 +222,7 @@ This is older than the branch.
 - **Effort:** Small
 - **Decision:** None needed — build the launch line in `restart` before the kill, and pass it to both `dryRestart` and `relaunch`
 - **Status:** Fixed
-- **Where:** [primaryRestart.ts](../../../skills/spawn/scripts/lib/primaryRestart.ts) — `relaunch`, called from `restart` after `killSession`; the promise it breaks is in the comment on `planRestart` there, in [MAINTAINING.md](../../../skills/spawn/MAINTAINING.md) and in [usage.ts](../../../skills/spawn/scripts/lib/usage.ts), all three true again after the fix
+- **Where:** [primaryRestart.ts](../../../skills/spawn/scripts/primary/restart.ts) — `relaunch`, called from `restart` after `killSession`; the promise it breaks is in the comment on `planRestart` there, in [MAINTAINING.md](../../../skills/spawn/MAINTAINING.md) and in [usage.ts](../../../skills/spawn/scripts/commands/usage.ts), all three true again after the fix
 
 **Resolution:** `restart` builds the launch line before the kill and hands it to `dryRestart` and `relaunch`.
 A case in `primary.test.ts` removes the newer of two records as the session is killed, and fails on the old order.
@@ -252,7 +252,7 @@ A case in `primary.test.ts` would pin it: two `ps-` records for one folder, the 
 - **Effort:** Medium
 - **Decision:** make the two decisions that can lose an entry, in `keepForWorktrees` and `removeLinked`, inside the `rewrite` callback, or move all four that read stale lines into `Roster`, so no caller can pair a read with a later write
 - **Status:** Fixed
-- **Where:** [roster.ts](../../../skills/spawn/scripts/lib/roster.ts) — `Roster.keepForWorktrees`, `Roster.keepsOnlyWorktrees` as used before `forget`, and the comment on `reread`; [reap.ts](../../../skills/spawn/scripts/lib/reap.ts) — `removeLinked`; [primaryRestart.ts](../../../skills/spawn/scripts/lib/primaryRestart.ts) — `relaunch`, `forgetPrimary`; the promise in [MAINTAINING.md](../../../skills/spawn/MAINTAINING.md) — "A roster write starts from the file again"
+- **Where:** [roster.ts](../../../skills/spawn/scripts/machine/roster.ts) — `Roster.keepForWorktrees`, `Roster.keepsOnlyWorktrees` as used before `forget`, and the comment on `reread`; [reap.ts](../../../skills/spawn/scripts/reap/reap.ts) — `removeLinked`; [primaryRestart.ts](../../../skills/spawn/scripts/primary/restart.ts) — `relaunch`, `forgetPrimary`; the promise in [MAINTAINING.md](../../../skills/spawn/MAINTAINING.md) — "A roster write starts from the file again"
 
 **Resolution:** all four decisions moved into `Roster`, inside the `rewrite` callback: `keepForWorktrees`, `forgetIfOnlyWorktrees`, `forgetPrimary` and `setAccount`; `rename`, which checked the same stale lines, moved with them.
 A change that returns the same lines writes nothing.
@@ -295,7 +295,7 @@ A test belongs beside "keeps what another run wrote since it was read" in `tmuxR
 - **Effort:** Medium
 - **Decision:** roll back whatever a failed `git worktree add` left, or judge by the `.git` link as `reap` does and carry on with a warning when the worktree is there — to confirm first, in a scratch repo: run the add with a `post-checkout` hook that exits 1, then with a required filter that fails, and look for the worktree, its lock and the branch after each
 - **Status:** Fixed
-- **Where:** [worktreeStart.ts](../../../skills/spawn/scripts/lib/worktreeStart.ts) — `addWorktree`, `startWorktree`; [refusal.ts](../../../skills/spawn/scripts/lib/refusal.ts) — `WORKTREE_ADD_FAILED`, which says nothing of what may be left; the rollback promises in [environment-facts.md](../../../skills/spawn/references/environment-facts.md) — fact 4, and [MAINTAINING.md](../../../skills/spawn/MAINTAINING.md) — "any refusal from there rolls it back"
+- **Where:** [worktreeStart.ts](../../../skills/spawn/scripts/worktree/start.ts) — `addWorktree`, `startWorktree`; [refusal.ts](../../../skills/spawn/scripts/machine/refusal.ts) — `WORKTREE_ADD_FAILED`, which says nothing of what may be left; the rollback promises in [environment-facts.md](../../../skills/spawn/references/environment-facts.md) — fact 4, and [MAINTAINING.md](../../../skills/spawn/MAINTAINING.md) — "any refusal from there rolls it back"
 
 **Resolution:** `start` makes the worktree's folder itself before asking git, in `claimFolder`, so of two starts at once only one gets it; the other is refused with nothing rolled back.
 The add then sits inside what `rollBack` covers, and `WORKTREE_ADD_FAILED` says that what the start created was rolled back.
@@ -358,7 +358,7 @@ The calibration decided this one: it makes a missing test on what the fence refu
 - **Effort:** Medium
 - **Decision:** add a kill failure to the fake machine and use it in one `reap` case asserting that git is asked to write nothing, or use it on `stop`, the primary `restart` and the watcher as well
 - **Status:** Fixed
-- **Where:** [reap.ts](../../../skills/spawn/scripts/lib/reap.ts) — `reapSession`, also reached from [selfReaper.ts](../../../skills/spawn/scripts/lib/selfReaper.ts) — `reapNow`; the same untested stop in [sessionProcess.ts](../../../skills/spawn/scripts/lib/sessionProcess.ts) — `stopSession`, [primaryRestart.ts](../../../skills/spawn/scripts/lib/primaryRestart.ts) — `restart`, and [watcher.ts](../../../skills/spawn/scripts/lib/watcher.ts) — `relaunchIfArchived`; [machine.ts](../../../skills/spawn/scripts/test/machine.ts) — `fail`, and the `kill-session` case; [reap.test.ts](../../../skills/spawn/scripts/test/reap.test.ts)
+- **Where:** [reap.ts](../../../skills/spawn/scripts/reap/reap.ts) — `reapSession`, also reached from [selfReaper.ts](../../../skills/spawn/scripts/reap/selfReaper.ts) — `reapNow`; the same untested stop in [sessionProcess.ts](../../../skills/spawn/scripts/machine/sessionProcess.ts) — `stopSession`, [primaryRestart.ts](../../../skills/spawn/scripts/primary/restart.ts) — `restart`, and [watcher.ts](../../../skills/spawn/scripts/watch/watcher.ts) — `relaunchIfArchived`; [machine.ts](../../../skills/spawn/scripts/test/machine.ts) — `fail`, and the `kill-session` case; [reap.test.ts](../../../skills/spawn/scripts/test/reap.test.ts)
 
 **Resolution:** the fake machine has a `killFor` switch, and each caller of `killSession` has a case: `reap` in `reap.test.ts`, `stop` and the primary `restart` in `pass.test.ts`, and the watcher in `watch.test.ts`.
 All four fail when a failed kill is reported as a success.
@@ -386,7 +386,7 @@ That is why `reap` alone is recommended, though the switch makes each further ca
 - **Effort:** Extra-small
 - **Decision:** None needed — list the changed files with `-z` and split on NUL, as `filesAt` in `git.ts` does
 - **Status:** Fixed
-- **Where:** [plan.ts](../../../skills/branch-review/scripts/lib/plan.ts) — `changedFiles`; it surfaces in [assemble.ts](../../../skills/branch-review/scripts/lib/assemble.ts) — `writeDiff`
+- **Where:** [plan.ts](../../../skills/branch-review/scripts/prepare/plan.ts) — `changedFiles`; it surfaces in [assemble.ts](../../../skills/branch-review/scripts/commands/assemble.ts) — `writeDiff`
 
 **Resolution:** `changedFiles` lists with `-z` and splits on NUL; a case in `prepare.test.ts` pins `docs/café.md` in `changed-files.txt`.
 Worked in Wave 1, since the lint rule from finding 1 refuses the old listing.
@@ -439,7 +439,7 @@ Those positions leave out a predicate that returns a `Result`, as in `names.filt
 - **Effort:** Extra-small
 - **Decision:** None needed — take `"stop"` out of `TAKES_EXTRA`, so it is refused like the other verbs that launch nothing
 - **Status:** Fixed
-- **Where:** [cli.ts](../../../skills/spawn/scripts/lib/cli.ts) — `TAKES_EXTRA`, and the `"stop"` case of `runVerbCall`
+- **Where:** [cli.ts](../../../skills/spawn/scripts/commands/cli.ts) — `TAKES_EXTRA`, and the `"stop"` case of `runVerbCall`
 
 **Resolution:** a verb now names what it takes besides flags where it parses them, `takes: ["rest"]` or `["positionals"]` in `cli.ts`, and `parsed` refuses the rest.
 The two lists of verbs are gone.
@@ -484,7 +484,7 @@ Followed as written, the sentence would have a maintainer turn the primary's ref
 - **Effort:** Extra-small
 - **Decision:** None needed — add a sentence to fact 16 saying that running Claude processes merge into `.claude.json` when they write it back, so an approval added beside them survives
 - **Status:** Fixed
-- **Where:** [environment-facts.md](../../../skills/spawn/references/environment-facts.md) — fact 16; the code that relies on it is [preLaunch.ts](../../../skills/spawn/scripts/lib/harness/preLaunch.ts) — `approveIncludes`
+- **Where:** [environment-facts.md](../../../skills/spawn/references/environment-facts.md) — fact 16; the code that relies on it is [preLaunch.ts](../../../skills/spawn/scripts/harness/preLaunch.ts) — `approveIncludes`
 
 **Resolution:** fact 16 says that running Claude processes merge into the file when they write it back, with no build or date.
 
@@ -504,7 +504,7 @@ The old comment gave no build or date, so the sentence should not claim one.
 - **Effort:** Extra-small
 - **Decision:** None needed — reword the sentence to the order the code uses
 - **Status:** Fixed
-- **Where:** [environment-facts.md](../../../skills/spawn/references/environment-facts.md) — fact 9, contradicted by [remoteControl.ts](../../../skills/spawn/scripts/lib/harness/remoteControl.ts) — `remoteControlState`
+- **Where:** [environment-facts.md](../../../skills/spawn/references/environment-facts.md) — fact 9, contradicted by [remoteControl.ts](../../../skills/spawn/scripts/harness/remoteControl.ts) — `remoteControlState`
 
 **Resolution:** fact 9 gives the order the code uses, and says that `reconnecting` shows only in the pill.
 
@@ -524,7 +524,7 @@ The new wording should count every recorded event but `active` as final, `archiv
 - **Effort:** Extra-small
 - **Decision:** None needed — word `ROLLED_BACK` so it is true in both cases, such as "rolled back what this start created"
 - **Status:** Fixed
-- **Where:** [refusal.ts](../../../skills/spawn/scripts/lib/refusal.ts) — `ROLLED_BACK`, as used by `BRIEF_COPY_FAILED` and `WORKTREE_LAUNCH_FAILED`; the two assertions on the old words in [worktreeStart.test.ts](../../../skills/spawn/scripts/test/worktreeStart.test.ts)
+- **Where:** [refusal.ts](../../../skills/spawn/scripts/machine/refusal.ts) — `ROLLED_BACK`, as used by `BRIEF_COPY_FAILED` and `WORKTREE_LAUNCH_FAILED`; the two assertions on the old words in [worktreeStart.test.ts](../../../skills/spawn/scripts/test/worktreeStart.test.ts)
 
 **Resolution:** `ROLLED_BACK` reads "rolled back what this start created", and the two assertions follow it.
 
@@ -601,7 +601,7 @@ The suite still goes red, so the fence stays guarded; what is lost is the messag
 - **Effort:** Small
 - **Decision:** build the pattern in `latestStates` from `STAGE_STATES` and find the state in that list instead of casting, or do that and also key which states count as finished by the same set, as a `Record<StageState, boolean>`
 - **Status:** Fixed
-- **Where:** [manifest.ts](../../../skills/branch-review/scripts/lib/manifest.ts) — `latestStates`; for the second option, [stages.ts](../../../skills/branch-review/scripts/lib/stages.ts) — `isPending` in `status`
+- **Where:** [manifest.ts](../../../skills/branch-review/scripts/run/manifest.ts) — `latestStates`; for the second option, [stages.ts](../../../skills/branch-review/scripts/commands/stages.ts) — `isPending` in `status`
 
 **Resolution:** `latestStates` builds its pattern from `STAGE_STATES` and finds the state in that list, and `IS_FINISHED` in `manifest.ts`, a `Record<StageState, boolean>`, says which states count as finished, so a new state does not compile until it is in there.
 
@@ -626,7 +626,7 @@ They are words for a person, not lookups, so they can stay as they are.
 - **Effort:** Medium
 - **Decision:** a flag of its own for discarding unsaved files, or let `--force` cover them, or leave it to deleting the files by hand
 - **Status:** Rejected
-- **Where:** [reap.ts](../../../skills/spawn/scripts/lib/reap.ts) — `removeFromGit`, `removeLinked`; [selfReapCheck.ts](../../../skills/spawn/scripts/lib/selfReapCheck.ts) — `checkWork`; the guards in [MAINTAINING.md](../../../skills/spawn/MAINTAINING.md); "Uncommitted or untracked work" in [cleanup.md](../../../skills/spawn/references/cleanup.md)
+- **Where:** [reap.ts](../../../skills/spawn/scripts/reap/reap.ts) — `removeFromGit`, `removeLinked`; [selfReapCheck.ts](../../../skills/spawn/scripts/reap/selfReapCheck.ts) — `checkWork`; the guards in [MAINTAINING.md](../../../skills/spawn/MAINTAINING.md); "Uncommitted or untracked work" in [cleanup.md](../../../skills/spawn/references/cleanup.md)
 
 **Resolution:** the author is content with the flow `cleanup.md` already gives: `reap -n` names the files, the person says yes, the agent deletes them and reaps.
 A flag would add a way to destroy work for a step that is one command today.
@@ -645,7 +645,7 @@ Raised by the author during burn-down.
 - **Effort:** Extra-small
 - **Decision:** None needed — when the kill fails and the session is still there, report `KILL_FAILED` for that session and launch nothing; when it is already gone, carry on as now
 - **Status:** Fixed
-- **Where:** [worktreeRestart.ts](../../../skills/spawn/scripts/lib/worktreeRestart.ts) — `relaunch`, the only caller of `tmuxKill` outside [sessionProcess.ts](../../../skills/spawn/scripts/lib/sessionProcess.ts)
+- **Where:** [worktreeRestart.ts](../../../skills/spawn/scripts/worktree/restart.ts) — `relaunch`, the only caller of `tmuxKill` outside [sessionProcess.ts](../../../skills/spawn/scripts/machine/sessionProcess.ts)
 
 **Resolution:** `relaunch` in `worktreeRestart.ts` reports the failed kill as that session's `FAILED` line, with a retry, and launches nothing; a session already gone carries on as before.
 A test pins the first.

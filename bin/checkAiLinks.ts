@@ -1,13 +1,20 @@
 #!/usr/bin/env -S tsx
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, normalize, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { type Result, err, ok } from "neverthrow";
+import { walkFiles } from "./lib/files";
+import {
+  codeSpansIn,
+  isUrl,
+  linesOutsideFences,
+  linksIn,
+  startsInside,
+  withoutAnchor,
+} from "./lib/markdown";
+import { report, runAsScript } from "./lib/script";
 
-const LINK = /\[([^\]]+)\]\(([^)#]+?\.md)(?:#[^)]*)?\)/g;
 const IMPORT = /^@(\S+\.md)\s*$/;
-const CODE_SPAN = /`[^`]*`/g;
-const SKIPPED_DIRS = new Set(["local", "node_modules"]);
+const SKIPPED_DIRS = ["local"];
 const DEFAULT_ROOTS = [".ai"];
 
 interface Reference {
@@ -28,7 +35,7 @@ interface NotADirectory {
 }
 
 function isRelative(target: string): boolean {
-  return !target.includes("://") && !target.startsWith("/");
+  return !isUrl(target) && !target.startsWith("/");
 }
 
 function findReferences(line: string): Reference[] {
@@ -38,37 +45,16 @@ function findReferences(line: string): Reference[] {
   }
 
   // Blanking the code spans out first would lose a link whose title is one.
-  const spans = [...line.matchAll(CODE_SPAN)];
-  const isInsideSpan = (offset: number) =>
-    spans.some((span) => offset >= span.index && offset < span.index + span[0].length);
-  return [...line.matchAll(LINK)]
-    .filter((match) => !isInsideSpan(match.index))
-    .map(([, text = "", target = ""]): Reference => ({ kind: "link", text, target }))
-    .filter((reference) => isRelative(reference.target));
-}
-
-function* walkMarkdown(root: string): Generator<string> {
-  for (const entry of readdirSync(root, { withFileTypes: true })) {
-    const entryPath = join(root, entry.name);
-    if (entry.isDirectory()) {
-      if (!SKIPPED_DIRS.has(entry.name)) yield* walkMarkdown(entryPath);
-    } else if (entry.isFile() && entry.name.endsWith(".md")) {
-      yield entryPath;
-    }
-  }
-}
-
-function* linesOutsideFences(text: string): Generator<{ line: string; lineNumber: number }> {
-  let inFence = false;
-  for (const [index, line] of text.split("\n").entries()) {
-    if (line.trim().startsWith("```")) inFence = !inFence;
-    else if (!inFence) yield { line, lineNumber: index + 1 };
-  }
+  const spans = codeSpansIn(line);
+  return linksIn(line)
+    .filter((link) => !startsInside({ inner: link, outer: spans }))
+    .map(({ text, target }): Reference => ({ kind: "link", text, target: withoutAnchor(target) }))
+    .filter(({ target }) => target.endsWith(".md") && isRelative(target));
 }
 
 function brokenReferencesIn(file: string): BrokenReference[] {
-  return [...linesOutsideFences(readFileSync(file, "utf8"))].flatMap(({ line, lineNumber }) =>
-    findReferences(line)
+  return [...linesOutsideFences(readFileSync(file, "utf8"))].flatMap(({ text, lineNumber }) =>
+    findReferences(text)
       .map((reference) => ({
         ...reference,
         file,
@@ -79,9 +65,10 @@ function brokenReferencesIn(file: string): BrokenReference[] {
   );
 }
 
-function filesUnder(roots: string[]): string[] {
+function markdownUnder(roots: string[]): string[] {
   const byAbsolutePath = new Map<string, string>();
-  for (const file of roots.flatMap((root) => [...walkMarkdown(root)])) {
+  for (const file of roots.flatMap((root) => walkFiles({ dir: root, skipped: SKIPPED_DIRS }))) {
+    if (!file.endsWith(".md")) continue;
     const absolutePath = resolve(file);
     if (!byAbsolutePath.has(absolutePath)) byAbsolutePath.set(absolutePath, file);
   }
@@ -102,25 +89,21 @@ function parseRoots(args: string[]): Result<string[], NotADirectory> {
   return wrong === undefined ? ok(roots) : err({ reason: "NOT_A_DIRECTORY", root: wrong });
 }
 
-function report(roots: string[]): number {
-  const broken = filesUnder(roots).flatMap(brokenReferencesIn);
-  for (const reference of broken) console.error(describe(reference));
+function checkRoots(roots: string[]): number {
+  const broken = markdownUnder(roots).flatMap(brokenReferencesIn);
   const where = roots.map((root) => `${root}/`).join(", ");
-  if (broken.length) {
-    console.error(`\n${broken.length} broken reference(s) under ${where}`);
-    return 1;
-  }
-  console.log(`All .md links and @-imports under ${where} resolve.`);
-  return 0;
+  return report({
+    problems: broken.map(describe),
+    failure: `${broken.length} broken reference(s) under ${where}`,
+    success: `All .md links and @-imports under ${where} resolve.`,
+  });
 }
 
 function main(): number {
-  return parseRoots(process.argv.slice(2)).match(report, ({ root }) => {
+  return parseRoots(process.argv.slice(2)).match(checkRoots, ({ root }) => {
     console.error(`check-ai-links: root '${root}' is not a directory`);
     return 2;
   });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exitCode = main();
-}
+runAsScript({ url: import.meta.url, main });

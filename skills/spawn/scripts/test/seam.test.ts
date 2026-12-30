@@ -1,8 +1,13 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const LIB = join(import.meta.dirname, "..", "lib");
+const SCRIPTS = join(import.meta.dirname, "..");
+const INSIDE = ["harness", "test", "node_modules"];
+
+const OUTSIDE = readdirSync(SCRIPTS, { recursive: true, encoding: "utf8" })
+  .filter((name) => name.endsWith(".ts") && !INSIDE.includes(name.split(sep)[0] ?? ""))
+  .sort();
 
 /**
  * Lines that still name Claude outside the harness, each waiting on a later change. Remove an
@@ -16,12 +21,19 @@ function code(text: string): string {
 }
 
 describe("the harness seam", () => {
+  it("is checked in every folder outside the harness", () => {
+    const folders = new Set(OUTSIDE.map((name) => name.split(sep)[0]));
+    expect([...folders]).toEqual(
+      expect.arrayContaining(["commands", "lib", "machine", "primary", "reap", "watch", "worktree"])
+    );
+  });
+
   it("leaves Claude out of every module but the harness and the help text", () => {
     const hits: string[] = [];
-    for (const name of readdirSync(LIB).sort()) {
+    for (const name of OUTSIDE) {
       // The help text describes the one harness that ships, in its terms.
-      if (!name.endsWith(".ts") || name === "usage.ts") continue;
-      const text = code(readFileSync(join(LIB, name), "utf8"));
+      if (name === join("commands", "usage.ts")) continue;
+      const text = code(readFileSync(join(SCRIPTS, name), "utf8"));
       for (const line of text.split("\n"))
         if (/claude/i.test(line) && !PENDING.includes(line.trim()))
           hits.push(`${name}: ${line.trim()}`);
@@ -30,9 +42,9 @@ describe("the harness seam", () => {
   });
 
   it("is the only way in: nothing outside it imports more than its index", () => {
-    const importers = readdirSync(LIB)
-      .filter((name) => name.endsWith(".ts"))
-      .filter((name) => /harness\/(?!index\.ts)/.test(readFileSync(join(LIB, name), "utf8")));
+    const importers = OUTSIDE.filter((name) =>
+      /harness\/(?!index\.ts)/.test(readFileSync(join(SCRIPTS, name), "utf8"))
+    );
     expect(importers).toEqual([]);
   });
 });

@@ -86,8 +86,8 @@ Either way, both parser imports can become `import { meta, parseForESLint } from
 - **Decision:** rename the sites listed, or first look through the rest of the branch's expanded names for more; the reviewers' searches covered only certain shapes
 - **Status:** Fixed
 - **Where:**
-  - [watch.ts](../../../skills/spawn/scripts/lib/watch.ts) — `relaunched` in `keepWatching` (line 187) and `reportWatch` (lines 262-263)
-  - [reap.ts](../../../skills/spawn/scripts/lib/reap.ts) — `text` in `worktreeSessionAt` (lines 555-556)
+  - [watch.ts](../../../skills/spawn/scripts/watch/watch.ts) — `relaunched` in `keepWatching` (line 187) and `reportWatch` (lines 262-263)
+  - [reap.ts](../../../skills/spawn/scripts/reap/reap.ts) — `text` in `worktreeSessionAt` (lines 555-556)
   - [reap.test.ts](../../../skills/spawn/scripts/test/reap.test.ts) — the `write` option of `setup` (lines 12, 14, 17, 20, and its callers at 52, 69, 91, 117, 200, 269, 281, 504, 525) and the `write` parameter of `idle` (lines 367, 370)
   - [worktreeStart.test.ts](../../../skills/spawn/scripts/test/worktreeStart.test.ts) — `unmapped` (lines 291-298 and 307-314)
   - [worktreeVerbs.test.ts](../../../skills/spawn/scripts/test/worktreeVerbs.test.ts) — `twoAccounts`, `personalMachine` (lines 219-233)
@@ -120,7 +120,7 @@ Suggested names: `unconnected`, `session`, `worktreeOptions`, `prefixed` and `la
 - **Effort:** Extra-small
 - **Decision:** None needed — change `{root, rel}` to `{root, relativePath}`, the two `describe` titles to `transcriptEvent` and `remoteControlState`, and `recs` to `records`
 - **Status:** Fixed
-- **Where:** [roots.ts](../../../skills/spawn/scripts/lib/roots.ts) — `rootOf` doc comment (line 239); [claudeCode.test.ts](../../../skills/spawn/scripts/test/claudeCode.test.ts) — `describe("rcTranscriptEvent")` (line 191), `describe("rcStatus")` (line 431), comment on `after` (line 571)
+- **Where:** [roots.ts](../../../skills/spawn/scripts/machine/roots.ts) — `rootOf` doc comment (line 239); [claudeCode.test.ts](../../../skills/spawn/scripts/test/claudeCode.test.ts) — `describe("rcTranscriptEvent")` (line 191), `describe("rcStatus")` (line 431), comment on `after` (line 571)
 
 **Resolution:** The `rootOf` comment, both `describe` titles and the comment on `after` use the current names.
 

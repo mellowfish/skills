@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FENCED, PLUGIN } from "../skills/branch-review/scripts/lib/fence";
+import { FENCED, PLUGIN } from "../skills/branch-review/scripts/run/fence";
 import { hookCommands, readPlugins } from "./checkMarketplace";
 
 const plugin = readPlugins(".")

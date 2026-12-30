@@ -1,8 +1,8 @@
 #!/usr/bin/env -S tsx
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, join, normalize } from "node:path";
-import { pathToFileURL } from "node:url";
 import { Result, err, fromThrowable, ok } from "neverthrow";
+import { report, runAsScript } from "./lib/script";
 
 const MARKETPLACE = join(".claude-plugin", "marketplace.json");
 const SKILLS_DIR = "skills";
@@ -219,14 +219,12 @@ export function checkMarketplace(root: string): Result<string[], MarketplaceErro
   );
 }
 
-function report(problems: string[]): number {
-  for (const problem of problems) console.error(problem);
-  if (problems.length) {
-    console.error(`\n${problems.length} marketplace problem(s)`);
-    return 1;
-  }
-  console.log(`${MARKETPLACE} and ${SKILLS_DIR}/ agree.`);
-  return 0;
+function reportProblems(problems: string[]): number {
+  return report({
+    problems,
+    failure: `${problems.length} marketplace problem(s)`,
+    success: `${MARKETPLACE} and ${SKILLS_DIR}/ agree.`,
+  });
 }
 
 function describe({ reason, detail }: MarketplaceError): string {
@@ -241,12 +239,10 @@ function describe({ reason, detail }: MarketplaceError): string {
 }
 
 function main(): number {
-  return checkMarketplace(process.argv[2] ?? ".").match(report, (error) => {
+  return checkMarketplace(process.argv[2] ?? ".").match(reportProblems, (error) => {
     console.error(describe(error));
     return 2;
   });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exitCode = main();
-}
+runAsScript({ url: import.meta.url, main });

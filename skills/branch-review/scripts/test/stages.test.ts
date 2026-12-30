@@ -1,10 +1,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { run as cli } from "../lib/cli.ts";
-import { ARMED, PROBE } from "../lib/fence.ts";
-import { parseManifest } from "../lib/manifest.ts";
-import { checkFence, logStage, status } from "../lib/stages.ts";
+import { run as cli } from "../commands/cli.ts";
+import { checkFence, logStage, status } from "../commands/stages.ts";
+import { ARMED, PROBE } from "../run/fence.ts";
+import { parseManifest } from "../run/manifest.ts";
 import { armFence, harness, makeTempDir, read, refusalOf, succeed } from "./helpers.ts";
 
 function runDir() {

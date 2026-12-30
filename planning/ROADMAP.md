@@ -8,7 +8,7 @@ A shipped entry moves to Done with a `(shipped YYYY-MM-DD)` stamp and gets trimm
 
 ## In progress
 
-- **[Code cleanup](code-cleanup/README.md)**: full-word names, one-parameter signatures, a neverthrow-shaped `Result`, and data checked once where it comes in.
+- **[Code cleanup](code-cleanup/README.md)**: full-word names, one-parameter signatures, a neverthrow-shaped `Result`, data checked once where it comes in, and one library for the code skills share, checked in CI.
 
 ## Up next
 

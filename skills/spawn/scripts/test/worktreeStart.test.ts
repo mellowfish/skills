@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { sanitizeLabel, timestampLabel } from "../lib/labels.ts";
+import { sanitizeLabel, timestampLabel } from "../worktree/labels.ts";
 import { readRoster, write } from "./helpers.ts";
 import { makeMachine } from "./machine.ts";
 

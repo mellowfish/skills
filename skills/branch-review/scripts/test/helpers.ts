@@ -2,11 +2,11 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { ARMED, PROBE } from "../lib/fence.ts";
+import { checkFence } from "../commands/stages.ts";
 import { type Refusal, describeRefusal } from "../lib/refusal.ts";
 import { type Result } from "../lib/result.ts";
-import { checkFence } from "../lib/stages.ts";
 import { type Deps, type Exec, type ExecResult, realExec } from "../lib/types.ts";
+import { ARMED, PROBE } from "../run/fence.ts";
 
 export const NOW = new Date(2026, 10, 13, 14, 32);
 

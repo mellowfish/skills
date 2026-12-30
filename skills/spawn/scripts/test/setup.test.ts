@@ -1,10 +1,10 @@
 import { chmodSync, existsSync, mkdirSync, readlinkSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { run } from "../lib/cli.ts";
-import type { Config } from "../lib/config.ts";
-import { marketplaceCopy } from "../lib/harness/claudeCode.ts";
-import { nodeOk } from "../lib/setup.ts";
+import { run } from "../commands/cli.ts";
+import { nodeOk } from "../commands/setup.ts";
+import { marketplaceCopy } from "../harness/claudeCode.ts";
+import type { Config } from "../machine/config.ts";
 import { configFor, fakeExec, tempHome, write } from "./helpers.ts";
 
 const executable = ({ file, body = "#!/bin/sh\n" }: { file: string; body?: string }) => {

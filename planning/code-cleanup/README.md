@@ -7,10 +7,10 @@
 The repo's TypeScript has picked up habits that got past review: names cut down to a letter or two, checks repeated far from where the data came in, and long functions whose failure paths are hard to follow.
 This work fixes them in `bin/` and in the scripts of `branch-review`, `planning` and `spawn`, and leaves behind lint rules and conventions that stop them coming back.
 
-Behaviour stays the same throughout.
+Behaviour stays the same until the last phase, which corrects how the scripts call git.
 The tests keep their assertions; only names and call shapes in them change, apart from new tests for new code.
 
-It lands as two pull requests: names and parameters first, which is mechanical and quick to review, then the logic.
+It lands as four pull requests: names and parameters first, which is mechanical and quick to review; then the logic; then a library for the code skills share, with CI to check it; then the git calls.
 
 ## What we know
 
@@ -63,8 +63,12 @@ Counts are from the start of the work and exclude tests.
 - [x] **Phase 3: The result module** — done on this branch, in the commit that adds `result.ts`; [spec](phases/result-module.md); choices made on the way are in the [log](LOG.md).
 - [x] **Phase 4: `bin/`, `branch-review` and `planning` logic** — done on this branch, in the commit that splits `prepare.ts`; [spec](phases/logic.md); choices made on the way are in the [log](LOG.md).
 - [x] **Phase 5: `spawn` logic** — done on this branch, in the commit that adds `spawn`'s `refusal.ts`; [spec](phases/logic.md); choices made on the way are in the [log](LOG.md); ends the second pull request.
-- [ ] **Phase 6: One home for how we call git** — not specced, and still to be agreed: the same slips keep turning up in different places, such as path lists without `-z`, output that depends on the person's git config, and a failed call read as an empty answer.
-  Gather the calls behind a few functions that get these right, write the rules down in `.ai/conventions.md`, and lint what can be linted; `branch-review` and `spawn` can't share a file, so decide how their copies stay in step.
+- [ ] **Phase 6: The shared library** — next; [spec](phases/shared-library.md): one home for code that skills share, and a script that syncs it into them.
+- [ ] **Phase 7: CI** — [spec](phases/ci.md): the repo's checks run on every pull request; ends the third pull request.
+- [ ] **Phase 8: One home for how we call git** — not specced: the same slips keep turning up in different places, such as path lists without `-z`, output that depends on the person's git config, and a failed call read as an empty answer.
+  Gather the calls `branch-review` and `spawn` make behind a few functions in the shared library that get these right, write the rules down in `.ai/conventions.md`, and lint what can be linted.
+  Each skill has its own way of running a command and its own refusals, so the spec has to settle a runner both can pass in, and an error each turns into its own words.
+  A pull request of its own, since it can change behaviour.
 
 ## Open questions
 
@@ -81,6 +85,7 @@ No open questions remain.
 - [0007 — No comments by default](decisions/0007-no-comments-by-default.md) — read before writing a comment, or keeping one.
 - [0008 — One type parameter may be `T`; several get descriptive names](decisions/0008-generic-type-names.md) — read when naming a type parameter, `Result`'s included.
 - [0009 — Named imports everywhere](decisions/0009-named-imports-everywhere.md) — read when writing or converting an import.
+- [0010 — Shared code lives in one library and is synced into the skills](decisions/0010-shared-code-is-synced.md) — read before sharing code between skills, or changing the sync.
 
 ## Local Branch Reviews
 

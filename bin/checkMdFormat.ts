@@ -1,12 +1,12 @@
 #!/usr/bin/env -S tsx
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { type Result, err, ok } from "neverthrow";
+import { walkFiles } from "./lib/files";
+import { report, runAsScript } from "./lib/script";
 
-const SKIPPED_DIRS = new Set(["node_modules", ".git"]);
-const SKIPPED_PATHS = new Set([join(".claude", "worktrees")]);
+const SKIPPED_DIRS = [join(".claude", "worktrees")];
 const REMARK_CONFIG = /^\.remarkrc(\.[^.]+)?$|^\.remarkignore$/;
 
 // Under `node_modules/`, or remark cannot resolve its plugins from the mirror.
@@ -22,16 +22,10 @@ interface Comparison {
   drifted: string[];
 }
 
-function filesToMirror(dir = "."): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      const isSkipped = SKIPPED_DIRS.has(entry.name) || SKIPPED_PATHS.has(path);
-      return isSkipped ? [] : filesToMirror(path);
-    }
-    const isWanted = entry.name.endsWith(".md") || REMARK_CONFIG.test(entry.name);
-    return entry.isFile() && isWanted ? [path] : [];
-  });
+function filesToMirror(): string[] {
+  return walkFiles({ dir: ".", skipped: SKIPPED_DIRS }).filter(
+    (file) => file.endsWith(".md") || REMARK_CONFIG.test(basename(file))
+  );
 }
 
 function mirror(files: string[]): void {
@@ -75,16 +69,12 @@ function compareWithFormatted({
   return run.status === 0 ? ok({ files, drifted }) : err({ reason: "REMARK_FAILED" });
 }
 
-function report({ files, drifted }: Comparison): number {
-  if (drifted.length) {
-    for (const file of drifted) console.error(`not normalized: ${file}`);
-    console.error(
-      `\n${drifted.length} file(s) would be rewritten by remark. Run \`npm run format:md\`.`
-    );
-    return 1;
-  }
-  console.log(`${files.length} file(s) checked, all markdown is normalized.`);
-  return 0;
+function reportDrift({ files, drifted }: Comparison): number {
+  return report({
+    problems: drifted.map((file) => `not normalized: ${file}`),
+    failure: `${drifted.length} file(s) would be rewritten by remark. Run \`npm run format:md\`.`,
+    success: `${files.length} file(s) checked, all markdown is normalized.`,
+  });
 }
 
 function explain(error: FormatError): number {
@@ -105,9 +95,7 @@ function main(): number {
   return parseRemarkArguments(process.argv.slice(2))
     .andThen((remarkArguments) => findRemark().map((remark) => ({ remark, remarkArguments })))
     .andThen(compareWithFormatted)
-    .match(report, explain);
+    .match(reportDrift, explain);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exitCode = main();
-}
+runAsScript({ url: import.meta.url, main });

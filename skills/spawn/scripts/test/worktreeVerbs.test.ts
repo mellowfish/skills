@@ -1,9 +1,9 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type Context } from "../lib/context.ts";
-import { assertWorktreeSession } from "../lib/names.ts";
-import { planStopWorktrees } from "../lib/worktreeRestart.ts";
+import { type Context } from "../machine/context.ts";
+import { assertWorktreeSession } from "../machine/names.ts";
+import { planStopWorktrees } from "../worktree/restart.ts";
 import { jsonl, readRoster, write } from "./helpers.ts";
 import { makeMachine } from "./machine.ts";
 

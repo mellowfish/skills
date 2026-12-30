@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseAreas, validateAreas } from "../lib/areas.ts";
-import { assemble } from "../lib/assemble.ts";
-import { parseManifest } from "../lib/manifest.ts";
-import { prepare } from "../lib/prepare.ts";
+import { assemble } from "../commands/assemble.ts";
+import { prepare } from "../commands/prepare.ts";
+import { parseAreas, validateAreas } from "../run/areas.ts";
+import { parseManifest } from "../run/manifest.ts";
 import { armFence, featureRepo, harness, read, refusalOf, runDirOf, succeed } from "./helpers.ts";
 
 function prepared(extraCal = false) {

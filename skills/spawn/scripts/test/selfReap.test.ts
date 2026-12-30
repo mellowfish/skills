@@ -1,8 +1,8 @@
 import { appendFileSync, existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { run } from "../lib/cli.ts";
-import { LIMIT_MS } from "../lib/selfReap.ts";
+import { run } from "../commands/cli.ts";
+import { LIMIT_MS } from "../reap/selfReap.ts";
 import { jsonl, write } from "./helpers.ts";
 import { type WorktreeOptions, makeMachine } from "./machine.ts";
 

@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { symlinkSync } from "node:fs";
+import { mkdirSync, symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseArgs } from "../lib/args.ts";
-import { run } from "../lib/cli.ts";
-import { USAGE } from "../lib/usage.ts";
+import { parseArgs } from "../commands/args.ts";
+import { run } from "../commands/cli.ts";
+import { refuseRelativePaths } from "../commands/missingCwd.ts";
+import { USAGE } from "../commands/usage.ts";
 import { refusalOf, succeed, tempHome } from "./helpers.ts";
 
 function capture() {
@@ -87,6 +88,29 @@ describe("run", () => {
   });
 });
 
+describe("a run from a folder that no longer exists", () => {
+  it.each([
+    [["reap", "--path", "../x"], "../x"],
+    [["resume", "--path", "/a", "--path", "x"], "x"],
+    [["start", "--dir", "api", "--brief", "brief.md"], "brief.md"],
+    [["stop", "--dir", "."], "."],
+    [["setup", "--root", "code=code"], "code"],
+    [["setup", "--link", "bin"], "bin"],
+    [["roots", "add", "code", "./code"], "./code"],
+  ])("refuses the relative path in %j", async (argv, path) => {
+    const io = capture();
+    expect(await run({ argv, io, deps: { cwdGone: true } })).toBe(1);
+    expect(io.stderr).toContain(`'${path}' is relative to the current folder, which no longer`);
+  });
+
+  it.each([
+    [{ dir: ["api", "~/code/web", "/code/web"], path: ["/code/x"] }],
+    [{ root: ["code=~/code"], link: "~/bin" }],
+  ])("takes the names and full paths in %j", (flags) => {
+    succeed(refuseRelativePaths({ verb: "setup", flags, positionals: [] }));
+  });
+});
+
 describe("launcher", () => {
   const launcher = resolve(__dirname, "..", "sessions");
 
@@ -96,6 +120,30 @@ describe("launcher", () => {
     const result = spawnSync(bin, ["help"], { cwd: "/", encoding: "utf8" });
     expect(result.status).toBe(0);
     expect(result.stdout).toBe(USAGE);
+  });
+
+  const fromDeletedFolder = (...args: string[]) => {
+    const home = tempHome();
+    const gone = join(home, "gone");
+    mkdirSync(gone);
+    const script = 'cd "$1" && rmdir "$1" && shift && exec "$@"';
+    return spawnSync("/bin/bash", ["-c", script, "bash", gone, launcher, ...args], {
+      env: { ...process.env, HOME: home },
+      encoding: "utf8",
+    });
+  };
+
+  it("runs from a folder that no longer exists", () => {
+    const result = fromDeletedFolder("roots", "list");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/^=> no roots/);
+    expect(result.stderr).not.toMatch(/chdir/);
+  });
+
+  it("tells the CLI when that folder is gone", () => {
+    const result = fromDeletedFolder("roots", "add", "code", "code");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/'code' is relative to the current folder, which no longer/);
   });
 
   it("keeps its own exit code when the reader of its output has gone, as under `| head`", () => {
