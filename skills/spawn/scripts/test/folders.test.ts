@@ -1,10 +1,10 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { run } from "../lib/cli.ts";
-import { gitRepos, nameFor, resolveFolder } from "../lib/folders.ts";
+import { run } from "../commands/cli.ts";
 import { branchAt } from "../lib/git.ts";
-import { addRoot, foldersUnder, readRoots, rootOf } from "../lib/roots.ts";
+import { gitRepos, nameFor, resolveFolder } from "../machine/folders.ts";
+import { addRoot, foldersUnder, readRoots, rootOf } from "../machine/roots.ts";
 import {
   configFor,
   fakeExec,

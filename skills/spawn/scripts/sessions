@@ -7,6 +7,14 @@
 # Renaming or moving this file breaks that symlink silently; re-point it in the same change.
 set -euo pipefail
 
+# A terminal is often left in a worktree that has since been reaped, where git, tmux and the harness
+# all fail. Run from home instead, and have the CLI refuse a relative path.
+unset SESSIONS_CWD_GONE
+if ! pwd -P >/dev/null 2>&1; then
+  cd "${HOME:-/}" 2>/dev/null
+  export SESSIONS_CWD_GONE=1
+fi
+
 # Follow the symlink chain to the real file, so the CLI is found from wherever the link lives.
 src=${BASH_SOURCE[0]}
 while [[ -L "$src" ]]; do

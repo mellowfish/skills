@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { type Config } from "./config.ts";
+import { type Config } from "../machine/config.ts";
 import { type Exec, type RunResult, linesOf, output } from "./exec.ts";
 import { isDir, samePath } from "./paths.ts";
 

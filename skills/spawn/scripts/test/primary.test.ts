@@ -1,8 +1,8 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { run } from "../lib/cli.ts";
-import type { Config } from "../lib/config.ts";
+import { run } from "../commands/cli.ts";
+import type { Config } from "../machine/config.ts";
 import {
   type Call,
   configFor,

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readRoster, write } from "./helpers.ts";
@@ -50,6 +50,27 @@ describe("reap", () => {
     expect(repoState.worktrees).toHaveLength(0);
     expect(repoState.branches.has(branch)).toBe(false);
     expect(ghCalls(machine)).toEqual([]);
+  });
+
+  it("ends with the way out when it was run from inside the worktree it removed", async () => {
+    const { machine, repo, worktree } = setup();
+    const inside = join(worktree, "src");
+    mkdirSync(inside);
+    expect(await machine.sessions({ argv: ["reap", "--label", "x", "-n"], cwd: inside })).toBe(0);
+    expect(machine.io.stdout).not.toContain("your shell");
+    expect(await machine.sessions({ argv: ["reap", "--label", "x"], cwd: inside })).toBe(0);
+    expect(machine.io.stdout).toMatch(/your shell is still in the removed worktree/);
+    expect(machine.io.stdout.endsWith(`\ncd ${repo}\n`)).toBe(true);
+  });
+
+  it.each([
+    { name: "run from elsewhere", dirty: false, isInside: false },
+    { name: "the worktree is kept", dirty: true, isInside: true },
+  ])("says nothing about the shell when $name", async ({ dirty, isInside }) => {
+    const { machine, repo, worktree } = setup({ worktreeOptions: { dirty } });
+    const cwd = isInside ? worktree : repo;
+    expect(await machine.sessions({ argv: ["reap", "--label", "x"], cwd })).toBe(0);
+    expect(machine.io.stdout).not.toContain("your shell");
   });
 
   it("touches nothing in git when the session cannot be killed", async () => {

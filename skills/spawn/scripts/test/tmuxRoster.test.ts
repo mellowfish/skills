@@ -1,11 +1,11 @@
 import { mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { loadAccounts } from "../lib/accounts.ts";
-import { recordedName } from "../lib/harness/agents.ts";
-import { Registry } from "../lib/registry.ts";
-import { Roster, defaultName, rememberedName, rosterSync, titleCase } from "../lib/roster.ts";
-import { agentPaneAt, hasSession, isLive, listSessions, panes } from "../lib/tmux.ts";
+import { recordedName } from "../harness/agents.ts";
+import { loadAccounts } from "../machine/accounts.ts";
+import { Registry } from "../machine/registry.ts";
+import { Roster, defaultName, rememberedName, rosterSync, titleCase } from "../machine/roster.ts";
+import { agentPaneAt, hasSession, isLive, listSessions, panes } from "../machine/tmux.ts";
 import {
   configFor,
   fakeExec,

@@ -1,12 +1,12 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { run } from "../lib/cli.ts";
-import { EXCLUSIONS, isExcluded } from "../lib/exclusions.ts";
-import { parseManifest } from "../lib/manifest.ts";
-import { deriveOutputPath, findPlanningDoc } from "../lib/planning.ts";
-import { prepare } from "../lib/prepare.ts";
+import { run } from "../commands/cli.ts";
+import { prepare } from "../commands/prepare.ts";
 import { slugify, ticketFromBranch } from "../lib/util.ts";
+import { EXCLUSIONS, isExcluded } from "../prepare/exclusions.ts";
+import { deriveOutputPath, findPlanningDoc } from "../prepare/planning.ts";
+import { parseManifest } from "../run/manifest.ts";
 import {
   commit,
   featureRepo,

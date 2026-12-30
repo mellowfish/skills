@@ -64,7 +64,7 @@ It is its own small entry script, not a CLI subcommand, so the CLI's modules don
 **A hook that never fires fails open**, so the skill checks for it: the main session writes `fence-probe.md` into the run, the hook leaves `fence-armed` beside it, and `check-fence` logs the stage that `assemble` requires.
 Keep that check whenever the fence changes; without it, a plugin whose hook stopped loading runs every agent unfenced and nothing says so.
 
-The fence's allowlists live in [`scripts/lib/fence.ts`](scripts/lib/fence.ts), which `prepare` shares, so the findings path `prepare` accepts is the one the merger may write.
+The fence's allowlists live in [`scripts/run/fence.ts`](scripts/run/fence.ts), which `prepare` shares, so the findings path `prepare` accepts is the one the merger may write.
 **An agent the fence doesn't name writes unfenced**, so a new agent needs an entry there as well as in the plugin; a repo test ties the two lists together.
 
 Keeping `Bash` behind a hook allowlisting read-only git was considered and rejected: it fails open the same way, with no marker to catch it.
@@ -81,13 +81,13 @@ It stays inside the repo because the fence allows only paths under the repo root
 
 A refusal is an `Err` holding a reason and its details, never a thrown error.
 Every reason and its message sit in one table, [`scripts/lib/refusal.ts`](scripts/lib/refusal.ts), and the `Refusal` type is derived from it, so a reason without a message does not compile.
-Only [`scripts/lib/cli.ts`](scripts/lib/cli.ts) prints one and picks the exit code: 1 for a refusal, 2 for an unknown subcommand.
+Only [`scripts/commands/cli.ts`](scripts/commands/cli.ts) prints one and picks the exit code: 1 for a refusal, 2 for an unknown subcommand.
 The write fence and `fetch` keep small tables of their own, for reasons that never reach the CLI as refusals.
 What nobody can act on, such as an unreadable disk, still throws.
 
 ## What `prepare` decides, and why
 
-`prepare` works everything out first, in [`scripts/lib/plan.ts`](scripts/lib/plan.ts), and writes only once nothing can refuse any more, so a refusal leaves no half-made run behind.
+`prepare` works everything out first, in [`scripts/prepare/plan.ts`](scripts/prepare/plan.ts), and writes only once nothing can refuse any more, so a refusal leaves no half-made run behind.
 
 - **The base comes from `origin`**, refreshed first where the network allows.
   A local copy of the default branch is whatever was last pulled; a stale one moves the merge-base back and sweeps already-merged work into the review, which once doubled a review's file count.

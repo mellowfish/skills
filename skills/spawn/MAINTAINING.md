@@ -24,31 +24,36 @@ Unlike `branch-review`, nothing here needs the plugin: the folder copied into a 
   An update clones the marketplace afresh beside the old clone and swaps it in, so that path stays, and one that fails leaves the old clone (checked through a real install and update on 2.1.354 on 2026-12-21).
   The mapping is the harness's `stablePath`; it is the one path in the tool that depends on how Claude Code lays out plugins, so check it when an install stops linking.
   The linked command can run a newer commit than the installed skill text while an update is pending.
+- **It works from a folder that no longer exists**, since a terminal is often left in a worktree that has just been reaped.
+  The launcher moves to the home folder and says so in `SESSIONS_CWD_GONE`, and the CLI refuses a relative path, which would otherwise be read from home.
+  Bash prints one `shell-init` line of its own before the launcher's first line runs, which nothing here can stop.
 - Renaming or moving the launcher breaks every link to it silently.
 
 ## The harness seam
 
-Everything specific to Claude Code sits in [`scripts/lib/harness/`](scripts/lib/harness/), behind the interface in its [`index.ts`](scripts/lib/harness/index.ts), with a module for each concern: launch arguments, continue and resume, liveness and version from the process, the session registry, Remote Control state, transcripts and the cleared state, include approval and the trust warning, where worktrees go and how they are locked, an account's environment, and the folder marker.
+Everything specific to Claude Code sits in [`scripts/harness/`](scripts/harness/), behind the interface in its [`index.ts`](scripts/harness/index.ts), with a module for each concern: launch arguments, continue and resume, liveness and version from the process, the session registry, Remote Control state, transcripts and the cleared state, include approval and the trust warning, where worktrees go and how they are locked, an account's environment, and the folder marker.
 Only that harness ships, and there is no `--harness` flag or setting.
 
 - **Why a seam with one implementation:** a second harness is a plausible future, and drawing the line while the code was being reworked was cheap; a general abstraction built now would be a guess at its shape.
 - **Names outside the seam are neutral** — the `REMOTE` column, `agentPaneAt`, the `sessions-account` file — and output that names the process takes the harness's `name`.
-- [`scripts/lib/usage.ts`](scripts/lib/usage.ts) is the one file outside the seam allowed to name Claude, since the help describes the harness that ships.
+- [`scripts/commands/usage.ts`](scripts/commands/usage.ts) is the one file outside the seam allowed to name Claude, since the help describes the harness that ships.
 - [`scripts/test/seam.test.ts`](scripts/test/seam.test.ts) is the check: no module outside `harness/` and `usage.ts` names Claude in code, and none imports anything from it but the index.
 
 ## How the scripts are laid out
 
-- **[`scripts/lib/cli.ts`](scripts/lib/cli.ts) picks the verb and is the only place that prints a refusal**, with exit code 1.
-  Each verb's flags are in [`flags.ts`](scripts/lib/flags.ts), and what it does with them in a module of its own.
-- **A refusal is an `Err` holding a reason and its details**, never a thrown error, and every reason's message sits in one table, [`refusal.ts`](scripts/lib/refusal.ts).
+- **A folder per part of the tool**: `commands/` for the command line and each verb, `primary/` and `worktree/` for the two kinds of session, `reap/`, `watch/`, `harness/`, and `machine/` for what the tool reads and keeps about the machine.
+  `lib/` holds only general-purpose code.
+- **[`scripts/commands/cli.ts`](scripts/commands/cli.ts) picks the verb and is the only place that prints a refusal**, with exit code 1.
+  Each verb's flags are in [`flags.ts`](scripts/commands/flags.ts), and what it does with them in a module of its own.
+- **A refusal is an `Err` holding a reason and its details**, never a thrown error, and every reason's message sits in one table, [`refusal.ts`](scripts/machine/refusal.ts).
   The type is derived from the table, so a reason without a message does not compile.
   A session a pass skips, and a branch or worktree `reap` keeps, take their reasons from the same table.
 - **What nobody can act on still throws**, such as an unreadable disk or a worktree session's name that breaks the prefix guard.
   The watcher and the reaper catch everything, since nobody is there to see them fail.
-- **The machine is read once per run**, in [`context.ts`](scripts/lib/context.ts): the account map, the roots, the roster and the registry, each checked as it is read.
+- **The machine is read once per run**, in [`context.ts`](scripts/machine/context.ts): the account map, the roots, the roster and the registry, each checked as it is read.
   A roster write starts from the file again, and decides from it too, so what another run wrote meanwhile is kept.
 - **A verb plans every session before it acts on one**, so whatever can refuse the whole pass does so with nothing killed.
-  [`worktreePlan.ts`](scripts/lib/worktreePlan.ts) holds everything that can refuse a worktree start, and [`worktreeStart.ts`](scripts/lib/worktreeStart.ts) what happens once the worktree exists: any refusal from there rolls it back, until the session is up.
+  [`worktree/plan.ts`](scripts/worktree/plan.ts) holds everything that can refuse a worktree start, and [`worktree/start.ts`](scripts/worktree/start.ts) what happens once the worktree exists: any refusal from there rolls it back, until the session is up.
 
 ## Design calls the code does not explain
 
@@ -130,8 +135,8 @@ The tool keeps its own guards underneath: the `ps-` and `wts-` prefixes as the a
 - **The brief `start` copies in is the only untracked file `reap` ignores.** Counting it kept every worktree started the way the skill says to.
   A lockfile left by `--install` still counts as work, so a repo that commits none needs it deleted first; [cleanup.md](references/cleanup.md) says how to tell.
 - **`reap --self` is two processes**, because `reap` kills before it judges, so a session running it on itself would die with nobody told what was kept.
-  The command half, [`selfReap.ts`](scripts/lib/selfReap.ts), checks and hands over through a job file.
-  The reaper, [`selfReaper.ts`](scripts/lib/selfReaper.ts), waits in a tmux session of its own for the turn to end, checks everything again and runs the ordinary `reap`; it deletes the job once the session is gone, or writes in it why not.
+  The command half, [`selfReap.ts`](scripts/reap/selfReap.ts), checks and hands over through a job file.
+  The reaper, [`selfReaper.ts`](scripts/reap/selfReaper.ts), waits in a tmux session of its own for the turn to end, checks everything again and runs the ordinary `reap`; it deletes the job once the session is gone, or writes in it why not.
   The reaper never waits for the command, so reporting back cannot hold up a reap.
   The command half checks first and stays as a background command, because its exit is the only way to say something in a session without typing into its pane, which could answer an open dialog.
 - **It reads the end of the turn from the transcript, not from `idle`**: that waiting command keeps the session `busy` ([fact 14](references/environment-facts.md)).
@@ -153,7 +158,7 @@ The tool keeps its own guards underneath: the `ps-` and `wts-` prefixes as the a
 
 An update can land while a watcher or a reaper is still running the old code, so `watch.json` and a self-reap job can be written by one version and read by another.
 
-- **Each has a module that alone knows its shapes**, [`watchFile.ts`](scripts/lib/watchFile.ts) and [`selfReapJob.ts`](scripts/lib/selfReapJob.ts): it checks what it reads, turns an older shape into the current one, and writes only the current one.
+- **Each has a module that alone knows its shapes**, [`watchFile.ts`](scripts/watch/watchFile.ts) and [`selfReapJob.ts`](scripts/reap/selfReapJob.ts): it checks what it reads, turns an older shape into the current one, and writes only the current one.
   A file with no `version` is version 1.
 - **A newer version is never guessed at.**
   A watch then counts as absent, and a job is refused with the reason.

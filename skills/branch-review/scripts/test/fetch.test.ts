@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fetchCrossRepo } from "../lib/fetch.ts";
-import { parseRequests } from "../lib/requests.ts";
+import { fetchCrossRepo } from "../commands/fetch.ts";
+import { parseRequests } from "../run/requests.ts";
 import { commit, harness, initRepo, makeTempDir, read, succeed } from "./helpers.ts";
 
 function runWith(requests: string) {

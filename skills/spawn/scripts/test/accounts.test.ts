@@ -1,6 +1,12 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { accountEnv, applyEnv, envWords, loadAccounts, resolveAccount } from "../lib/accounts.ts";
+import {
+  accountEnv,
+  applyEnv,
+  envWords,
+  loadAccounts,
+  resolveAccount,
+} from "../machine/accounts.ts";
 import { configFor, fakeExec, refusalOf, succeed, tempHome, write } from "./helpers.ts";
 
 function withMap({ body, env = {} }: { body: string; env?: NodeJS.ProcessEnv }) {

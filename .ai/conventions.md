@@ -34,6 +34,8 @@ ESLint enforces the rules marked *(lint)*.
 - **Import another folder's code through its `index.ts`** when it has one: what the index leaves out is internal on purpose.
   A test of one of those internals imports its file directly.
 - **A function is at most 40 lines** *(lint)*, blank lines and comments not counted; tests are exempt, and so is `spawn`'s fake machine.
+- **A skill's `scripts/lib/` holds only general-purpose code**, the kind another skill could use.
+  Everything else sits beside it, in a folder named for the part of the tool it serves, and a file name doesn't repeat its folder's.
 - **Classes put public methods first**, then the private ones they rely on.
 - **A fixed set of values is defined once**, and types, lookups and checks derive from it.
   Under `skills/` that is an `as const` list, since Node can't strip an `enum`; see `stack.md`.

@@ -8,7 +8,7 @@ import {
   statSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
-import { type Config } from "./config.ts";
+import { type Config } from "../machine/config.ts";
 
 function statOf(path: string): Stats | undefined {
   try {
