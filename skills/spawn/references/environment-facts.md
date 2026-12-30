@@ -71,8 +71,11 @@ A fact may have moved on a later build; when one seems wrong, check it against t
     A message queued while a tool call is being written is delivered with that call's result, as a `queued_command` attachment, and its `queue-operation` `remove` may come before the call itself.
     When the command exits, a `queue-operation` `enqueue` record lands and a new turn starts, in which the session reads the output.
     A background command takes seconds to start, and a short turn is over by then, so anything it looks for in its own turn has to be read from the tool call that launched it, not from the transcript's end at that moment.
+    That call has two records: a `call-started`, written as it starts, and the `assistant` record of the reply holding it, which can come seconds later, behind records with newer timestamps.
+    Builds before 2.1.349 write only the second.
+    From 2.1.349 to 2.1.358, all 84 background shell calls on the machine checked had a `call-started`, though a quarter of the foreground ones had none, and every one of 3,430 came after the prompt of its own turn.
     Killing the session's tmux session took a command still running with it.
-    Checked on 2.1.357 on 2026-12-23; `reap --self` rests on all of it.
+    Checked on 2.1.357 on 2026-12-23, and the call's two records on 2.1.358 on 2026-12-30; `reap --self` rests on all of it.
 15. **A relaunched session can be archived by nobody, minutes after it reconnects, and stays that way until it is launched again.**
     A relaunch with `--continue` reconnects under the same bridge session id.
     Usually the app shows it archived only until it reconnects, but twice a batch reconnected and was then closed with code 4090, all within seconds of each other: nine sessions on 2.1.355 on 2026-12-22, 99 to 105 seconds after connecting, and seven on 2.1.357 on 2026-12-23, 6 to 17 seconds after.

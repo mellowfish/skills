@@ -12,16 +12,7 @@ A shipped entry moves to Done with a `(shipped YYYY-MM-DD)` stamp and gets trimm
 
 ## Up next
 
-- **`sessions reap --self` can't find its own call when the transcript records it late**, seen on Claude Code 2.1.358.
-  It fails safely, with nothing killed or removed, but the session can't reap itself.
-
-  - **Cause:** `turnMark`, in `spawn`'s `harness/turns.ts`, looks for the `assistant` record holding the call, which can be written seconds after the command starts, behind records with later timestamps.
-    A first try is refused with "its transcript shows no call of its own that ran this".
-    A second probably matches the first try's record instead, so the person's prompt in between reads as a new turn and the reap is cancelled.
-  - **Likely fix:** use the `call-started` record, which came before the late one both times and holds the command, a `toolUseId` and a `promptUuid`; or wait briefly for the late record.
-    Either way, accept only a call from the current turn, so an earlier try can't match.
-  - **Check first** whether older builds write `call-started`, and whether the late write is new in 2.1.358: fact 14 in `spawn`'s `references/environment-facts.md` was checked on 2.1.357.
-  - **Tests to add:** a late record, and a late record with an earlier try in the transcript.
+Nothing yet.
 
 ## Later
 
@@ -43,6 +34,7 @@ A shipped entry moves to Done with a `(shipped YYYY-MM-DD)` stamp and gets trimm
 
 ## Done
 
+- **Let `sessions reap --self` find its call when the transcript records it late (shipped 2026-12-30)**: it now reads the `call-started` record too, whichever of a call's two records comes first; what Claude Code writes, and when, is fact 14 in `spawn`'s `references/environment-facts.md`.
 - **Let a worktree session reap itself (shipped 2026-12-23)**: `sessions reap --self`, so a finished session removes its own worktree, branch and session; plain `reap` now takes one worktree per call, asks before deleting an unmerged branch and keeps commits that no ref holds; the calls behind it are in the skill's `MAINTAINING.md`.
 - **Migrate `sessions` (shipped 2026-12-22)**: the skill and CLI for running durable agent sessions under tmux, one per project folder or worktree, as `spawn` in a new `sessions` plugin; trialled by strangers in scratch homes and through a marketplace install and update, then confirmed on the author's own machine across a full tmux restart; the calls behind it are in the skill's `MAINTAINING.md`.
 - **Migrate `branch-review` (shipped 2026-12-15)**: the two-phase review skill, its four agents and a write-fence hook, in a new `review` plugin; trialled on blind replays of past reviews, a stranger's scratch repo, teammate pull requests and the author's own working repos, then confirmed fencing from a marketplace install; the calls behind it are in the skill's `MAINTAINING.md`.

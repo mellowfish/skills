@@ -19,15 +19,29 @@ function* linesWithEnds(body: Buffer): Generator<{ line: string; end: number }> 
   }
 }
 
-function ran({ record, matches }: { record: TranscriptRecord; matches: Matches }): boolean {
-  if (record.type !== "assistant" || record.isSidechain) return false;
-  return blocksOf(record).some(({ type, input }) => {
-    const command = isRecord(input) ? input.command : undefined;
-    return type === "tool_use" && isString(command) && matches(command);
-  });
+interface ShellCall {
+  id: string;
+  command: string;
 }
 
-/** Just past the newest call that `matches`: by the file's end, a short turn may be over. */
+function shellCall({ id, input }: { id: unknown; input: unknown }): ShellCall[] {
+  const command = isRecord(input) ? input.command : undefined;
+  return isString(id) && isString(command) ? [{ id, command }] : [];
+}
+
+function shellCallsOn(record: TranscriptRecord): ShellCall[] {
+  const { type, toolUseId, input, isSidechain } = record;
+  if (type === "call-started") return shellCall({ id: toolUseId, input });
+  if (type !== "assistant" || isSidechain) return [];
+  return blocksOf(record)
+    .filter((block) => block.type === "tool_use")
+    .flatMap((block) => shellCall({ id: block.id, input: block.input }));
+}
+
+const mayHoldCall = (line: string) =>
+  line.includes('"tool_use"') || line.includes('"call-started"');
+
+/** Just past the newest matching call's first record: the reply holding it can land much later. */
 export function turnMark({
   accounts,
   sessionId,
@@ -39,10 +53,16 @@ export function turnMark({
 }): number | undefined {
   const file = transcriptOf({ accounts, sessionId });
   if (!file) return undefined;
+  const seen = new Set<string>();
   let mark: number | undefined;
-  for (const { line, end } of linesWithEnds(readFileSync(file)))
-    if (line.includes('"tool_use"') && recordsIn(line).some((record) => ran({ record, matches })))
+  for (const { line, end } of linesWithEnds(readFileSync(file))) {
+    if (!mayHoldCall(line)) continue;
+    for (const { id, command } of recordsIn(line).flatMap(shellCallsOn)) {
+      if (seen.has(id) || !matches(command)) continue;
+      seen.add(id);
       mark = end;
+    }
+  }
   return mark;
 }
 

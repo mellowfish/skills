@@ -15,8 +15,14 @@ const toolUse = (command: string) => ({
   type: "assistant",
   message: {
     stop_reason: "tool_use",
-    content: [{ type: "tool_use", name: "Bash", input: { command } }],
+    content: [{ type: "tool_use", id: "call", name: "Bash", input: { command } }],
   },
+});
+const callStarted = (command: string) => ({
+  type: "call-started",
+  toolUseId: "retry",
+  name: "Bash",
+  input: { command },
 });
 const ENQUEUED = { type: "queue-operation", operation: "enqueue", content: "one more thing" };
 
@@ -140,6 +146,19 @@ describe("reap --self", () => {
     scenario.repoState.merged.add("x");
     scenario.say(...TURN_OVER);
     expect(await scenario.reap()).toBe(0);
+    expect(scenario.repoState.worktrees).toEqual([]);
+    expect(scenario.log()).toBe("");
+  });
+
+  it("reaps on a second try whose own call is not in a reply yet", async () => {
+    const scenario = setup();
+    scenario.repoState.merged.add("x");
+    scenario.say(
+      ...TURN_OVER,
+      { type: "user", message: { content: "try again" } },
+      callStarted("sessions reap --self")
+    );
+    expect(await scenario.reap({ during: endTurn(scenario) })).toBe(0);
     expect(scenario.repoState.worktrees).toEqual([]);
     expect(scenario.log()).toBe("");
   });
