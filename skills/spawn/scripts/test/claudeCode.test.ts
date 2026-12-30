@@ -589,9 +589,15 @@ describe("turnSince", () => {
   const closed = { type: "system", subtype: "turn_duration" };
   const calling = { type: "assistant", message: { stop_reason: "tool_use", content: [] } };
   const result = { type: "user", message: { content: [{ type: "tool_result", content: "ok" }] } };
-  const call = (command: string) => ({
+  const callAs = ({ command, id }: { command: string; id: string }) => ({
     type: "assistant",
-    message: { stop_reason: "tool_use", content: [{ type: "tool_use", input: { command } }] },
+    message: { stop_reason: "tool_use", content: [{ type: "tool_use", id, input: { command } }] },
+  });
+  const call = (command: string) => callAs({ command, id: command });
+  const started = ({ command, id }: { command: string; id: string }) => ({
+    type: "call-started",
+    toolUseId: id,
+    input: { command },
   });
   /** The state after `records` land on a transcript marked while its turn was running. */
   function after(...records: object[]) {
@@ -643,16 +649,48 @@ describe("turnSince", () => {
     expect(turnSince({ accounts, sessionId: "id", mark })).toBe("ended");
   });
 
+  it("marks a call by its first record, however late the reply holding it is written", () => {
+    const home = tempHome();
+    const accounts = { implicit: true, list: [{ name: "", dir: home }] } as unknown as Accounts;
+    const command = "sessions reap --self";
+    const prompt = { type: "user", message: { content: "try again" } };
+    const file = join(home, "projects", "p", "id.jsonl");
+    const stateAfter = (...records: object[]) => {
+      const before = jsonl(
+        started({ command, id: "first" }),
+        over,
+        closed,
+        prompt,
+        started({ command, id: "second" })
+      );
+      write({ file, body: before + jsonl(...records) });
+      const mark = turnMark({ accounts, sessionId: "id", matches: runsSelfReap })!;
+      expect(mark).toBe(Buffer.byteLength(before));
+      return turnSince({ accounts, sessionId: "id", mark });
+    };
+    expect(stateAfter({ type: "tools-used" })).toBe("running");
+    expect(stateAfter(callAs({ command, id: "second" }), result, over, closed)).toBe("ended");
+    expect(stateAfter(callAs({ command, id: "first" }), callAs({ command, id: "second" }))).toBe(
+      "running"
+    );
+    const queued = { type: "queue-operation", operation: "enqueue" };
+    expect(stateAfter(queued, callAs({ command, id: "second" }), over, closed)).toBe("new-turn");
+  });
+
   it("has no mark when only a dry run, or something merely naming the command, matches", () => {
     const home = tempHome();
     const accounts = { implicit: true, list: [{ name: "", dir: home }] } as unknown as Accounts;
-    const edit = { type: "tool_use", input: { new_string: "sessions reap --self" } };
+    const edit = { type: "tool_use", id: "edit", input: { new_string: "sessions reap --self" } };
     write({
       file: join(home, "projects", "p", "id.jsonl"),
-      body: jsonl(call("sessions reap --self -n"), {
-        type: "assistant",
-        message: { content: [edit] },
-      }),
+      body: jsonl(
+        started({ command: "sessions reap --self -n", id: "dry" }),
+        call("sessions reap --self -n"),
+        {
+          type: "assistant",
+          message: { content: [edit] },
+        }
+      ),
     });
     expect(turnMark({ accounts, sessionId: "id", matches: runsSelfReap })).toBeUndefined();
   });

@@ -140,6 +140,7 @@ The tool keeps its own guards underneath: the `ps-` and `wts-` prefixes as the a
   The reaper never waits for the command, so reporting back cannot hold up a reap.
   The command half checks first and stays as a background command, because its exit is the only way to say something in a session without typing into its pane, which could answer an open dialog.
 - **It reads the end of the turn from the transcript, not from `idle`**: that waiting command keeps the session `busy` ([fact 14](references/environment-facts.md)).
+  It counts from the first record of its own call, and matches a call's two records by id: the later one may not be there yet, and an earlier try's must not pass for this one's.
 - **Any new turn cancels a self-reap**, rather than reaping at the next idle, since whoever sent the message is still using the session; a slash command counts.
 - **The wait gives up after five minutes, with no setting for it**; `LIMIT_MS` is the one place to tune it.
   A reap that does not happen is always said in the session, because the person has just been told that it is about to go.
