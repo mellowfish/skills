@@ -15,7 +15,8 @@ How to run this repo's checks and how work lands.
 | `npm run lint:doc-links`   | Every human doc links a neighbouring file or folder on first mention, and none links agent context; see `human-docs.md`                                                                                      |
 | `npm run lint:marketplace` | Marketplace `skills` and `agents` paths and the `skills/` folders agree, each `SKILL.md`'s and agent file's `name` matches its file and has no value YAML would cut short, and every hook script path exists |
 | `npm run typecheck`        | `tsc --noEmit`, once for the repo, and once each for `skills/` and `lib/skill-safe/` under the stricter config                                                                                               |
-| `npm test`                 | Vitest                                                                                                                                                                                                       |
+| `npm test`                 | Vitest; `test:skills` runs only the skills' tests                                                                                                                                                            |
+| `npm run validate:check`   | What CI runs: `validate` with `format:check` and `sync:check` in place of the commands that write                                                                                                            |
 
 - Run `format`, never `format:check`; the check variants exist for CI.
 - `AGENTS.md`, `CLAUDE.md` and every `INDEX.md` / `MEMORY.md` are skipped by remark, because their line shape is load-bearing for `@`-imports; edit them by hand.
@@ -32,6 +33,18 @@ How to run this repo's checks and how work lands.
   Formatting in place and asking git what changed would rewrite the working tree, and couldn't tell drift from edits in progress.
   The mirror sits under `node_modules/` so remark finds its plugins.
 - A check exits 1 for problems it found and 2 when it could not do its job, such as bad arguments, or a marketplace file or `shared.json` it can't read.
+
+## CI
+
+[`validate.yml`](../.github/workflows/validate.yml) runs on every pull request and on pushes to `main`, on Linux, as two jobs:
+
+- **`validate`** runs `npm run validate:check` on the Node in `.tool-versions`; run the same command to reproduce a failure, and `npm run validate` to fix drift.
+- **`skills-on-oldest-node`** runs `npm run test:skills` on the oldest Node that skill scripts support; when `stack.md`'s floor moves, move the version in the workflow with it.
+
+Rules for changing it:
+
+- A new check joins the `checks` script in `package.json`, which `validate` and `validate:check` share, so the workflow never lists checks.
+- The repo is public, so the workflow stays on `pull_request`, never `pull_request_target`, with read-only permissions, no secrets, and actions pinned by commit SHA.
 
 ## Pushing is publishing
 

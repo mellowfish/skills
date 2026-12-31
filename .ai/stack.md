@@ -23,7 +23,7 @@ Update this file when a choice changes, and record *why* for the non-obvious one
 
 - **Skill scripts run on Node's type stripping, not `tsx`.** An installed skill has no `node_modules`, whether its folder was copied by hand or came with a plugin (`project.md` says why), so a script can rely on nothing but Node itself.
   `npx tsx` would work, but it downloads an unpinned package on every run, which is a supply-chain exposure for strangers installing from a public repo.
-  The cost is a Node floor (22.18 or later, where stripping is on by default) and three rules, for scripts under `skills/` and `lib/skill-safe/` only: no runtime dependencies, only erasable TypeScript (no `enum`, parameter properties or namespaces), and relative imports that spell out `.ts`.
+  The cost is a Node floor (22.18 or later, where stripping is on by default, and which CI tests) and three rules, for scripts under `skills/` and `lib/skill-safe/` only: no runtime dependencies, only erasable TypeScript (no `enum`, parameter properties or namespaces), and relative imports that spell out `.ts`.
   `skills/tsconfig.json` enforces them, with `erasableSyntaxOnly` and `nodenext` resolution, `lib/skill-safe/tsconfig.json` extends it, and the root `tsconfig.json` leaves both folders to them.
 - **Code that skills share has one original in `lib/skill-safe/`, and a script copies it into each skill that uses it.**
   A skill can't import a package, for the reason above, nor a file outside itself, since its folder can be copied on its own.
