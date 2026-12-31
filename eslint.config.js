@@ -67,6 +67,11 @@ const DEFAULT_IMPORT_OF_NAMED_EXPORTS =
   `ImportDeclaration[source.value=/^(node:|\\.|(${BUILT_IN_NAMES})$)/]` +
   " > ImportDefaultSpecifier";
 
+const PACKAGE_IMPORT = "^(?!node:|\\.)";
+
+// Scripts sit at most one folder below `scripts/`, so none needs to climb twice.
+const IMPORT_TWO_FOLDERS_UP = "\\.\\./.*\\.\\./";
+
 export default [
   {
     // `.ai/workflow.md` says why each of these is skipped.
@@ -153,6 +158,28 @@ export default [
   {
     files: ["**/*.config.ts"],
     rules: { "no-restricted-exports": "off" },
+  },
+  {
+    // An installed skill is only its own folder; `.ai/stack.md` has the rule.
+    files: ["skills/**/*.ts", "lib/skill-safe/**/*.ts"],
+    ignores: ["**/*.test.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: PACKAGE_IMPORT,
+              message: "An installed skill has no packages; import a `node:` built-in or a copy.",
+            },
+            {
+              regex: IMPORT_TWO_FOLDERS_UP,
+              message: "This can leave the skill's folder; import the copy in `scripts/shared/`.",
+            },
+          ],
+        },
+      ],
+    },
   },
   {
     // It copies neverthrow's signatures.

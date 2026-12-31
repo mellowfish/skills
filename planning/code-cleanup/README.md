@@ -120,3 +120,10 @@ No open questions remain.
     - Rejected a flag for discarding unsaved files: `cleanup.md` already covers it with one command (finding 19).
     - A worktree `restart` reports a failed kill and launches nothing (finding 20).
     - The calibration no longer says scripts throw on bad input (Q1).
+
+- **Phases 6 and 7 review** — branch `shared-library`
+  - Ran against base `9512d37` at 2026-12-30 21:07 (head was `f8246b6`), findings in `code-cleanup-phases-6-7-code-review.md`, deleted once resolved.
+  - 0 High · 1 Medium · 0 Low — a rule the docs say is enforced and nothing enforces: skill scripts import only Node's built-ins and their own folder's files.
+  - Resolved at 2026-12-30 21:50.
+  - Resolution notes:
+    - ESLint refuses a skill script that imports a package or reaches outside its skill, and `stack.md` says which tool enforces which rule (finding 1).

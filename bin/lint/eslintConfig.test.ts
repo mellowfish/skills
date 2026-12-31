@@ -20,6 +20,8 @@ const eslint = new ESLint({
   },
 });
 
+const OUTSIDE_SKILLS = "example.ts";
+
 async function brokenRules({
   code,
   filePath = "skills/example/scripts/example.ts",
@@ -111,14 +113,43 @@ describe("imports", () => {
     ["a package's namespace", 'import * as ts from "typescript"; ts.createScanner();'],
     ["our own module's default", 'import other from "./other.ts"; other();'],
   ])("refuse %s", async (_, code) => {
-    expect(await brokenRules({ code })).toEqual(["no-restricted-syntax"]);
+    expect(await brokenRules({ code, filePath: OUTSIDE_SKILLS })).toEqual(["no-restricted-syntax"]);
   });
 
   it.each([
     ["names from a built-in", 'import { join } from "node:path"; join();'],
     ["a package's default", 'import globals from "globals"; globals();'],
   ])("allow %s", async (_, code) => {
+    expect(await brokenRules({ code, filePath: OUTSIDE_SKILLS })).toEqual([]);
+  });
+});
+
+describe("a skill script's imports", () => {
+  it.each([
+    ["a package", "neverthrow"],
+    ["a built-in without `node:`", "path"],
+    ["the library's original", "../../../lib/skill-safe/result.ts"],
+    ["another skill's script", "../../other/scripts/other.ts"],
+    ["the repo's own tooling", "../../../bin/lib/json.ts"],
+    ["a file outside, by way of its own folder", "./../../other/scripts/other.ts"],
+  ])("refuse %s", async (_, source) => {
+    const code = `import { ok } from "${source}"; export const one = ok;`;
+    expect(await brokenRules({ code })).toEqual(["no-restricted-imports"]);
+  });
+
+  it.each([
+    ["a built-in", "node:path"],
+    ["a neighbour", "./other.ts"],
+    ["another folder of its own", "../shared/result.ts"],
+  ])("allow %s", async (_, source) => {
+    const code = `import { ok } from "${source}"; export const one = ok;`;
     expect(await brokenRules({ code })).toEqual([]);
+  });
+
+  it("allow a package in a test", async () => {
+    const code = 'import { ok } from "neverthrow"; export const one = ok;';
+    const filePath = "skills/example/scripts/example.test.ts";
+    expect(await brokenRules({ code, filePath })).toEqual([]);
   });
 });
 
@@ -155,10 +186,12 @@ describe("file names", () => {
 describe("results", () => {
   it("refuse one that is dropped", async () => {
     const code = `
-      import { ok } from "../../../lib/skill-safe/result.ts";
+      import { ok } from "./lib/skill-safe/result.ts";
       ok(1);
     `;
-    expect(await brokenRules({ code })).toEqual(["local/no-ignored-result"]);
+    expect(await brokenRules({ code, filePath: OUTSIDE_SKILLS })).toEqual([
+      "local/no-ignored-result",
+    ]);
   });
 });
 
