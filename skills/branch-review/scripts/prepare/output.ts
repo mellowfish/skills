@@ -2,8 +2,8 @@ import { existsSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import { type Checkout, git, tryGit } from "../lib/git.ts";
 import { type Refusal, refuse } from "../lib/refusal.ts";
-import { type Result, ok } from "../lib/result.ts";
 import { FINDINGS_PATTERN, globMatch, resolveFile } from "../run/fence.ts";
+import { type Result, ok } from "../shared/result.ts";
 import { type Work, deriveOutputPath } from "./planning.ts";
 
 interface OutputOptions {

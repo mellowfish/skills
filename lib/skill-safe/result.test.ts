@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import {
   Err as NeverthrowErr,
   Ok as NeverthrowOk,
@@ -9,21 +8,7 @@ import {
   safeTry as neverthrowSafeTry,
 } from "neverthrow";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import {
-  Err,
-  Ok,
-  Result,
-  err,
-  fromThrowable,
-  ok,
-  safeTry,
-} from "../skills/spawn/scripts/lib/result";
-
-const COPIES = [
-  "skills/branch-review/scripts/lib/result.ts",
-  "skills/planning/scripts/result.ts",
-  "skills/spawn/scripts/lib/result.ts",
-];
+import { Err, Ok, Result, err, fromThrowable, ok, safeTry } from "./result.ts";
 
 const ours = { Err, Ok, Result, err, fromThrowable, ok, safeTry };
 const neverthrow = {
@@ -39,11 +24,6 @@ const neverthrow = {
 const refuseToRun = (): never => {
   throw new Error("This should not have been called.");
 };
-
-it("is the same file in every skill", () => {
-  const [first, ...others] = COPIES.map((file) => readFileSync(file, "utf8"));
-  for (const other of others) expect(other).toBe(first);
-});
 
 describe.each([
   { name: "our module", module: ours },

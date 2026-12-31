@@ -1,7 +1,8 @@
 #!/usr/bin/env -S tsx
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, join, normalize } from "node:path";
-import { Result, err, fromThrowable, ok } from "neverthrow";
+import { Result, err, ok } from "neverthrow";
+import { type JsonError, isListOfStrings, readJson } from "./lib/json";
 import { report, runAsScript } from "./lib/script";
 
 const MARKETPLACE = join(".claude-plugin", "marketplace.json");
@@ -14,36 +15,17 @@ export interface PluginEntry {
   hooks: unknown;
 }
 
-export type MarketplaceError =
-  | { reason: "UNREADABLE"; detail: string }
-  | { reason: "NOT_JSON"; detail: string }
-  | { reason: "MALFORMED"; detail: string };
+export type MarketplaceError = JsonError | { reason: "MALFORMED"; detail: string };
 
 interface Checkout {
   root: string;
   plugins: PluginEntry[];
 }
 
-const detailOf = (thrown: unknown) => (thrown instanceof Error ? thrown.message : String(thrown));
-
-const readText = fromThrowable(
-  (file: string) => readFileSync(file, "utf8"),
-  (thrown): MarketplaceError => ({ reason: "UNREADABLE", detail: detailOf(thrown) })
-);
-
-const parseJson = fromThrowable(
-  (text: string): unknown => JSON.parse(text),
-  (thrown): MarketplaceError => ({ reason: "NOT_JSON", detail: detailOf(thrown) })
-);
-
 const malformed = (detail: string) => err<never, MarketplaceError>({ reason: "MALFORMED", detail });
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isListOfStrings(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
 function decodePlugin(value: unknown): Result<PluginEntry, MarketplaceError> {
@@ -63,7 +45,7 @@ function decodePlugins(value: unknown): Result<PluginEntry[], MarketplaceError> 
 }
 
 export function readPlugins(root: string): Result<PluginEntry[], MarketplaceError> {
-  return readText(join(root, MARKETPLACE)).andThen(parseJson).andThen(decodePlugins);
+  return readJson(join(root, MARKETPLACE)).andThen(decodePlugins);
 }
 
 function frontmatter(text: string): string {

@@ -1,9 +1,9 @@
 import { resolvedPath } from "../lib/paths.ts";
-import { type Result } from "../lib/result.ts";
 import { type Context } from "../machine/context.ts";
 import { type Refusal } from "../machine/refusal.ts";
 import { type Planned, type VerbInfo, info, runPass } from "../machine/report.ts";
 import { type Clock } from "../reap/selfReap.ts";
+import { type Result } from "../shared/result.ts";
 import { startWatch } from "../watch/watch.ts";
 import { type Kind, listAll } from "./list.ts";
 

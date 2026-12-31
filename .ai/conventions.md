@@ -36,6 +36,9 @@ ESLint enforces the rules marked *(lint)*.
 - **A function is at most 40 lines** *(lint)*, blank lines and comments not counted; tests are exempt, and so is `spawn`'s fake machine.
 - **A skill's `scripts/lib/` holds only general-purpose code**, the kind another skill could use.
   Everything else sits beside it, in a folder named for the part of the tool it serves, and a file name doesn't repeat its folder's.
+- **Never edit a file under a skill's `scripts/shared/`**: it is a copy, and the next `validate` overwrites it.
+  Change the original in `lib/skill-safe/`, then run `npm run sync`.
+  To share another file, move it there and list it in the `shared.json` of each skill that uses it.
 - **Classes put public methods first**, then the private ones they rely on.
 - **A fixed set of values is defined once**, and types, lookups and checks derive from it.
   Under `skills/` that is an `as const` list, since Node can't strip an `enum`; see `stack.md`.
@@ -45,7 +48,7 @@ ESLint enforces the rules marked *(lint)*.
 
 ## Failures
 
-`Result` is neverthrow's: `bin/` imports the package, and each skill with scripts has its own `result.ts`, for the reason in `stack.md`.
+`Result` is neverthrow's: `bin/` imports the package, and each skill with scripts gets a copy of `lib/skill-safe/result.ts`, for the reason in `stack.md`.
 
 - **Return a `Result`** for a refusal the person can act on, or an outcome the caller branches on.
   A union written by hand, such as `{ ok: true } | { ok: false; reason }`, is a `Result` that isn't one.
@@ -57,7 +60,7 @@ ESLint enforces the rules marked *(lint)*.
 - **A returned `Result` is never ignored** *(lint)*, whether by a bare call, `void`, or a callback whose caller ignores what it returns.
   One kept in a variable and never checked passes, if the variable is read at all.
   A `Result` is never a condition either *(lint)*: `if (check())` holds for a failure too.
-- **`result.ts` gains only what neverthrow has**, under neverthrow's name, and all three copies change together.
+- **`result.ts` gains only what neverthrow has**, under neverthrow's name.
 
 ## Files a script saves
 

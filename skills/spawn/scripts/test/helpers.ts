@@ -9,12 +9,12 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import type { Exec, RunOptions, RunResult } from "../lib/exec.ts";
-import { type Result } from "../lib/result.ts";
 import { type Config, loadConfig } from "../machine/config.ts";
 import { type Places } from "../machine/context.ts";
 import { type Refusal, describeRefusal } from "../machine/refusal.ts";
 import { readRoots } from "../machine/roots.ts";
 import { Roster } from "../machine/roster.ts";
+import { type Result } from "../shared/result.ts";
 
 export function succeed<T>(result: Result<T, Refusal>): T {
   if (result.isErr()) throw new Error(`refused: ${describeRefusal(result.error)}`);

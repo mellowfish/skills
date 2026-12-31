@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { type ErrorIn, describerFor } from "../lib/errorTable.ts";
-import { type Result, err, ok } from "../lib/result.ts";
+import { type ErrorIn, describerFor } from "../shared/errorTable.ts";
+import { type Result, err, ok } from "../shared/result.ts";
 
 export const RUNS_DIR = ".branch-review";
 

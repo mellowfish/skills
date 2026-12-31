@@ -17,7 +17,7 @@ import {
 import type { Node } from "typescript";
 import { describe, expect, it } from "vitest";
 
-const OURS = readFileSync("skills/spawn/scripts/lib/result.ts", "utf8");
+const OURS = readFileSync("lib/skill-safe/result.ts", "utf8");
 const NEVERTHROW = readFileSync("node_modules/neverthrow/dist/index.d.ts", "utf8");
 
 // Ours is written more simply, so `result.test.ts` compares what it infers instead.

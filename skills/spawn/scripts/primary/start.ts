@@ -1,5 +1,4 @@
 import { tilde } from "../lib/paths.ts";
-import { type Result, ok, safeTry } from "../lib/result.ts";
 import { type AccountChoice, resolveAccount } from "../machine/accounts.ts";
 import { type Context } from "../machine/context.ts";
 import { dirFlag, nameFor } from "../machine/folders.ts";
@@ -25,6 +24,7 @@ import {
   runningAccount,
 } from "../machine/sessionProcess.ts";
 import { hasSession, panePid, tmuxWhy } from "../machine/tmux.ts";
+import { type Result, ok, safeTry } from "../shared/result.ts";
 import { type Target } from "./targets.ts";
 
 export interface PrimaryLaunch {

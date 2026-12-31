@@ -1,5 +1,5 @@
 import { type RunResult } from "../lib/exec.ts";
-import { type Result, ok } from "../lib/result.ts";
+import { type Result, ok } from "../shared/result.ts";
 import { type AccountChoice, accountEnv, envWords } from "./accounts.ts";
 import { type Context } from "./context.ts";
 import { type Refusal, describeRefusal, refuse } from "./refusal.ts";

@@ -1,0 +1,5 @@
+{
+  // These files are copied into skills, so they follow the rules for skill scripts.
+  "extends": "../../skills/tsconfig.json",
+  "include": ["**/*.ts"]
+}

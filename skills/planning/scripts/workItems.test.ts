@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type Result } from "./result.ts";
+import { type Result } from "./shared/result.ts";
 import {
   type WorkItemError,
   describe as describeError,

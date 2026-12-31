@@ -1,7 +1,7 @@
 import { type Checkout, currentBranch, git, resolves, tryGit } from "../lib/git.ts";
 import { pullRequest } from "../lib/github.ts";
 import { type Refusal, refuse } from "../lib/refusal.ts";
-import { type Result, ok, safeTry } from "../lib/result.ts";
+import { type Result, ok, safeTry } from "../shared/result.ts";
 
 interface Tips {
   branch: string;

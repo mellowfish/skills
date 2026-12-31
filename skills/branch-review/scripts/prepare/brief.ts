@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Refusal, refuse } from "../lib/refusal.ts";
-import { type Result, ok } from "../lib/result.ts";
+import { type Result, ok } from "../shared/result.ts";
 
 // The leads never reach the context agent or a reviewer; `MAINTAINING.md` says why.
 export interface Brief {

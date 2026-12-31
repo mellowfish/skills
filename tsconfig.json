@@ -16,5 +16,5 @@
     "verbatimModuleSyntax": true
   },
   "include": ["**/*.ts"],
-  "exclude": ["node_modules", ".ai/local", ".claude", "skills"]
+  "exclude": ["node_modules", ".ai/local", ".claude", "skills", "lib/skill-safe"]
 }

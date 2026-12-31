@@ -14,7 +14,6 @@ import {
   worktreesOf,
 } from "../lib/git.ts";
 import { resolvedPath } from "../lib/paths.ts";
-import { type Result, ok } from "../lib/result.ts";
 import { type Context } from "../machine/context.ts";
 import { assertWorktreeSession, worktreeSessionFor } from "../machine/names.ts";
 import { type Refusal, describeRefusal } from "../machine/refusal.ts";
@@ -22,6 +21,7 @@ import { occupantAt } from "../machine/registry.ts";
 import { info, shQuote, skip, sub } from "../machine/report.ts";
 import { killCheck, killSession, pidText } from "../machine/sessionProcess.ts";
 import { panes, sessionPath } from "../machine/tmux.ts";
+import { type Result, ok } from "../shared/result.ts";
 import { labelForWorktree } from "../worktree/labels.ts";
 import { pruneResidue } from "../worktree/start.ts";
 import {

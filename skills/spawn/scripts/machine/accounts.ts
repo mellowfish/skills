@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { type Harness } from "../harness/index.ts";
 import { type Exec } from "../lib/exec.ts";
-import { type Result, ok, safeTry } from "../lib/result.ts";
+import { type Result, ok, safeTry } from "../shared/result.ts";
 import { type Config } from "./config.ts";
 import { type Refusal, type RefusalOf, refuse } from "./refusal.ts";
 

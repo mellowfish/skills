@@ -63,8 +63,8 @@ Counts are from the start of the work and exclude tests.
 - [x] **Phase 3: The result module** — done on this branch, in the commit that adds `result.ts`; [spec](phases/result-module.md); choices made on the way are in the [log](LOG.md).
 - [x] **Phase 4: `bin/`, `branch-review` and `planning` logic** — done on this branch, in the commit that splits `prepare.ts`; [spec](phases/logic.md); choices made on the way are in the [log](LOG.md).
 - [x] **Phase 5: `spawn` logic** — done on this branch, in the commit that adds `spawn`'s `refusal.ts`; [spec](phases/logic.md); choices made on the way are in the [log](LOG.md); ends the second pull request.
-- [ ] **Phase 6: The shared library** — next; [spec](phases/shared-library.md): one home for code that skills share, and a script that syncs it into them.
-- [ ] **Phase 7: CI** — [spec](phases/ci.md): the repo's checks run on every pull request; ends the third pull request.
+- [x] **Phase 6: The shared library** — done on this branch, in the commit that adds `lib/skill-safe/`; [spec](phases/shared-library.md); choices made on the way are in the [log](LOG.md).
+- [ ] **Phase 7: CI** — next; [spec](phases/ci.md): the repo's checks run on every pull request; ends the third pull request.
 - [ ] **Phase 8: One home for how we call git** — not specced: the same slips keep turning up in different places, such as path lists without `-z`, output that depends on the person's git config, and a failed call read as an empty answer.
   Gather the calls `branch-review` and `spawn` make behind a few functions in the shared library that get these right, write the rules down in `.ai/conventions.md`, and lint what can be linted.
   Each skill has its own way of running a command and its own refusals, so the spec has to settle a runner both can pass in, and an error each turns into its own words.

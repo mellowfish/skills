@@ -1,5 +1,5 @@
-import { type Result, ok, safeTry } from "../lib/result.ts";
 import { type Refusal, refuse } from "../machine/refusal.ts";
+import { type Result, ok, safeTry } from "../shared/result.ts";
 import { type Kind } from "./list.ts";
 
 interface Naming {

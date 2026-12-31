@@ -156,7 +156,7 @@ export default [
   },
   {
     // It copies neverthrow's signatures.
-    files: ["skills/**/result.ts"],
+    files: ["lib/skill-safe/result.ts", "skills/*/scripts/shared/result.ts"],
     rules: {
       "local/one-positional-parameter": "off",
       "@typescript-eslint/no-explicit-any": "off",

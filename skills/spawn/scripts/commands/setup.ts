@@ -1,11 +1,11 @@
 import { type Exec } from "../lib/exec.ts";
 import { realPath, tilde } from "../lib/paths.ts";
-import { type Result, ok, safeTry } from "../lib/result.ts";
 import { loadAccounts } from "../machine/accounts.ts";
 import { type Config } from "../machine/config.ts";
 import { type Io } from "../machine/context.ts";
 import { type Refusal, describeRefusal, refuse } from "../machine/refusal.ts";
 import { type NewRoot, type Root, addRoot, readRoots } from "../machine/roots.ts";
+import { type Result, ok, safeTry } from "../shared/result.ts";
 import { hookState } from "../worktree/hook.ts";
 import {
   commandOnPath,

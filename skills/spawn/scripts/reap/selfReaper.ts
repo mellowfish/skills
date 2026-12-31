@@ -1,10 +1,10 @@
 import { rmSync } from "node:fs";
 import { type TurnState } from "../harness/index.ts";
 import { branchTip, isGit } from "../lib/git.ts";
-import { type Result, err, ok, safeTry } from "../lib/result.ts";
 import { type Context, type Io } from "../machine/context.ts";
 import { type Refusal, describeRefusal } from "../machine/refusal.ts";
 import { hasSession, panePid } from "../machine/tmux.ts";
+import { type Result, err, ok, safeTry } from "../shared/result.ts";
 import { isReviewBranch } from "./branchVerdict.ts";
 import { reapWorktree } from "./reap.ts";
 import { type Clock, LIMIT_MS, POLL_MS, logSelfReap } from "./selfReap.ts";

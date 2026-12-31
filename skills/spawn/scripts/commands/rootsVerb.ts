@@ -1,9 +1,9 @@
 import { tilde } from "../lib/paths.ts";
-import { type Result } from "../lib/result.ts";
 import { type Config } from "../machine/config.ts";
 import { type Io } from "../machine/context.ts";
 import { type Refusal, refuse } from "../machine/refusal.ts";
 import { type Root, addRoot, readRoots, removeRoot } from "../machine/roots.ts";
+import { type Result } from "../shared/result.ts";
 import { type Flags } from "./args.ts";
 import { type ROOTS } from "./flags.ts";
 import { describeRootAdded } from "./setup.ts";

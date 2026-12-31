@@ -1,10 +1,10 @@
 import { relative } from "node:path";
 import { type Refusal } from "../lib/refusal.ts";
-import { type Result } from "../lib/result.ts";
 import { type Deps } from "../lib/types.ts";
 import { shortSha } from "../lib/util.ts";
 import { type PrepareArgs, type ReviewPlan, planReview } from "../prepare/plan.ts";
 import { type Run, createRun } from "../prepare/runDirectory.ts";
+import { type Result } from "../shared/result.ts";
 
 function summarize({ plan, run: { fields } }: { plan: ReviewPlan; run: Run }): string {
   const { target, planning, included, excluded, calibrationRef } = plan;

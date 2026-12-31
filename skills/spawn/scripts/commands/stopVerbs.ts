@@ -1,4 +1,3 @@
-import { type Result, ok, safeTry } from "../lib/result.ts";
 import { type Context } from "../machine/context.ts";
 import { type Refusal } from "../machine/refusal.ts";
 import { PASSES, type Planned, info } from "../machine/report.ts";
@@ -12,6 +11,7 @@ import {
   stopTargets,
 } from "../primary/targets.ts";
 import { type Clock } from "../reap/selfReap.ts";
+import { type Result, ok, safeTry } from "../shared/result.ts";
 import { planRestartWorktrees, planStopWorktrees } from "../worktree/restart.ts";
 import { sessionsForLabels } from "../worktree/select.ts";
 import { type Flags } from "./args.ts";

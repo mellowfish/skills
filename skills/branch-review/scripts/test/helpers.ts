@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { checkFence } from "../commands/stages.ts";
 import { type Refusal, describeRefusal } from "../lib/refusal.ts";
-import { type Result } from "../lib/result.ts";
 import { type Deps, type Exec, type ExecResult, realExec } from "../lib/types.ts";
 import { ARMED, PROBE } from "../run/fence.ts";
+import { type Result } from "../shared/result.ts";
 
 export const NOW = new Date(2026, 10, 13, 14, 32);
 

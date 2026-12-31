@@ -1,12 +1,12 @@
 import { basename, resolve } from "node:path";
 import { type Worktree, isGit, mainCheckoutOf, repoOfWorktree, worktreesOf } from "../lib/git.ts";
 import { isDir, samePath, tilde, uniqueByPath } from "../lib/paths.ts";
-import { Result, ok, safeTry } from "../lib/result.ts";
 import { type Context } from "../machine/context.ts";
 import { dirFlag, gitRepos, resolveFolder } from "../machine/folders.ts";
 import { isWorktreeSession, worktreeSessionFor } from "../machine/names.ts";
 import { type Refusal, refuse } from "../machine/refusal.ts";
 import { hasSession, sessionPath } from "../machine/tmux.ts";
+import { Result, ok, safeTry } from "../shared/result.ts";
 import { labelForWorktree, sanitizeLabel } from "./labels.ts";
 
 export interface WorktreeSelection {

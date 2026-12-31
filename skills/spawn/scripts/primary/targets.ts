@@ -1,6 +1,5 @@
 import { basename, dirname } from "node:path";
 import { samePath, tilde } from "../lib/paths.ts";
-import { Result, ok, safeTry } from "../lib/result.ts";
 import { type Context, type Places } from "../machine/context.ts";
 import { type Folder, dirFlag, resolveFolder } from "../machine/folders.ts";
 import {
@@ -13,6 +12,7 @@ import {
 import { type Refusal, refuse } from "../machine/refusal.ts";
 import { isFolder, rootOf } from "../machine/roots.ts";
 import { hasSession, primarySessions, sessionPath } from "../machine/tmux.ts";
+import { Result, ok, safeTry } from "../shared/result.ts";
 
 export interface Target {
   dir: string;

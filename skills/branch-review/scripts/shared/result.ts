@@ -1,4 +1,7 @@
-// neverthrow's interface, synchronous part: add only what neverthrow has. See `MAINTAINING.md`.
+// A copy of `lib/skill-safe/result.ts`: edit that, then run `npm run sync`.
+
+// neverthrow's interface, synchronous part: add only what neverthrow has.
+// Its notice is in the `MAINTAINING.md` of each skill that carries this.
 
 type InferOkTypes<T> = T extends Result<infer Value, unknown> ? Value : never;
 type InferErrTypes<T> = T extends Result<unknown, infer Failure> ? Failure : never;

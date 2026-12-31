@@ -1,6 +1,6 @@
 import { isAbsolute } from "node:path";
-import { type Result, ok } from "../lib/result.ts";
 import { type Refusal, refuse } from "../machine/refusal.ts";
+import { type Result, ok } from "../shared/result.ts";
 
 interface Typed {
   verb: string;

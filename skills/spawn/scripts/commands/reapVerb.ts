@@ -1,9 +1,9 @@
-import { type Result, ok } from "../lib/result.ts";
 import { type Context } from "../machine/context.ts";
 import { type Refusal, refuse } from "../machine/refusal.ts";
 import { type BranchChoice, reapWorktree } from "../reap/reap.ts";
 import { type Clock, reapSelf } from "../reap/selfReap.ts";
 import { reapTargetAtPath, reapTargetByLabel } from "../reap/target.ts";
+import { type Result, ok } from "../shared/result.ts";
 import { type Flags } from "./args.ts";
 import { type REAP } from "./flags.ts";
 

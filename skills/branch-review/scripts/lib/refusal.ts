@@ -1,5 +1,5 @@
-import { type ErrorIn, describerFor } from "./errorTable.ts";
-import { type Err, err } from "./result.ts";
+import { type ErrorIn, describerFor } from "../shared/errorTable.ts";
+import { type Err, err } from "../shared/result.ts";
 
 const bulleted = (items: string[]) => items.map((item) => `  - ${item}`).join("\n");
 

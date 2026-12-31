@@ -113,3 +113,13 @@ Choices made while building, open to revisiting at review.
 - **Found on the way, and older than this work:** run from a deleted folder, `sessions list` showed every running session's status as unknown, because the calls it makes failed there.
   It now runs from the home folder instead, and refuses a relative path.
   `reap` also ends with a `cd` line when it was run from inside the worktree it removed; a command cannot move the shell that ran it.
+
+## The shared library
+
+- **A manifest is a plain list of file names**, and a skill without one shares nothing.
+  Taking a manifest away therefore removes the skill's `scripts/shared/`.
+- **The sync refuses a library file that imports anything but Node's built-ins, as `node:…`, or a neighbour**, so the rule that the library stands alone is checked, not only written down.
+- **A folder with anything wrong in it is removed and written afresh**, so one replaced by a symlink to the library is never written through.
+- **Prettier skips the copies**, so nothing but the sync decides what they hold.
+- **`lib/skill-safe/` has a `tsconfig.json` of its own**, extending the skills' one, because ESLint looks for the nearest config to each file.
+- **`bin/lib/json.ts` holds the JSON reading** the marketplace check had and the sync needs too.

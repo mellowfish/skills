@@ -1,12 +1,12 @@
 import { basename } from "node:path";
 import { worktreesOf } from "../lib/git.ts";
 import { resolvedPath } from "../lib/paths.ts";
-import { Result, ok, safeTry } from "../lib/result.ts";
 import { type Context } from "../machine/context.ts";
 import { gitRepos } from "../machine/folders.ts";
 import { type Refusal, refuse } from "../machine/refusal.ts";
 import { info } from "../machine/report.ts";
 import { hasSession } from "../machine/tmux.ts";
+import { Result, ok, safeTry } from "../shared/result.ts";
 import { sessionsByPath } from "../worktree/resume.ts";
 import {
   resolveWorktreeRepos,

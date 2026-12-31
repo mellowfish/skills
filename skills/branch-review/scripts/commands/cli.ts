@@ -1,7 +1,7 @@
 import { type Refusal, describeRefusal, refuse } from "../lib/refusal.ts";
-import { type Result, ok } from "../lib/result.ts";
 import { type Deps } from "../lib/types.ts";
 import { type PrepareArgs } from "../prepare/plan.ts";
+import { type Result, ok } from "../shared/result.ts";
 import { assemble } from "./assemble.ts";
 import { fetchCrossRepo } from "./fetch.ts";
 import { prepare } from "./prepare.ts";

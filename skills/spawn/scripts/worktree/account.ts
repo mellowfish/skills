@@ -2,10 +2,10 @@ import { writeFileSync } from "node:fs";
 import { type Exec } from "../lib/exec.ts";
 import { gitPath } from "../lib/git.ts";
 import { readText } from "../lib/paths.ts";
-import { type Result } from "../lib/result.ts";
 import { type AccountChoice, type AccountSources, resolveAccount } from "../machine/accounts.ts";
 import { type Context } from "../machine/context.ts";
 import { type RefusalOf } from "../machine/refusal.ts";
+import { type Result } from "../shared/result.ts";
 
 interface Place {
   exec: Exec;

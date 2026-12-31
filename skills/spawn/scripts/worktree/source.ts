@@ -9,10 +9,10 @@ import {
   originHas,
   worktreesOf,
 } from "../lib/git.ts";
-import { type Result, ok } from "../lib/result.ts";
 import { decodeJson, hasShape, isOptional, isString } from "../lib/shape.ts";
 import { type Context } from "../machine/context.ts";
 import { type Refusal, refuse } from "../machine/refusal.ts";
+import { type Result, ok } from "../shared/result.ts";
 
 interface InRepo {
   context: Context;

@@ -9,7 +9,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit && tsc --noEmit -p skills",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p skills && tsc --noEmit -p lib/skill-safe",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "lint:links": "tsx bin/checkAiLinks.ts .ai planning skills",
@@ -21,9 +21,11 @@
     "format:code:check": "prettier --check \"**/*.ts\"",
     "format:md": "textlint --fix \"**/*.md\" && remark --ignore-path .remarkignore . --ext md --quiet --output",
     "format:md:check": "textlint \"**/*.md\" && tsx bin/checkMdFormat.ts --ignore-path .remarkignore . --ext md --quiet",
+    "sync": "tsx bin/syncShared.ts",
+    "sync:check": "tsx bin/syncShared.ts --check",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
-    "validate": "npm run format && npm run lint && npm run lint:links && npm run lint:doc-links && npm run lint:marketplace && npm run typecheck && npm run test"
+    "validate": "npm run format && npm run sync && npm run lint && npm run lint:links && npm run lint:doc-links && npm run lint:marketplace && npm run typecheck && npm run test"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

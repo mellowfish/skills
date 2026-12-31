@@ -18,6 +18,8 @@ Everything committed here is world-readable, and so is every pushed branch.
 ## Layout
 
 - `bin/` — repo tooling, TypeScript run with `tsx`; `bin/lib/` holds what the checks share, and `bin/lint/` holds the repo's own ESLint rules.
+- `lib/skill-safe/` — the originals of code that skills share, with their tests.
+  A skill lists the files it uses in `skills/<skill-name>/shared.json`, and `npm run sync` copies them, with whatever they import, into its `scripts/shared/`.
 - `skills/<skill-name>/SKILL.md` — every skill, flat, in the cross-agent `SKILL.md` format, so agents other than Claude Code can use a folder as is.
   The exception is a skill that relies on subagents or hooks its plugin ships, as `branch-review` does on the `review` plugin's; it works only through that plugin.
   A skill adapted from someone else's carries `CREDITS.md` (source link and its license notice) and `UPSTREAM.md` (how it differs, and the upstream commit it was compared against).
