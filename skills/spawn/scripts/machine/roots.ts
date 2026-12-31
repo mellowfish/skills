@@ -2,8 +2,8 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { isGit } from "../lib/git.ts";
 import { expandPath, isDir, namesIn, readText } from "../lib/paths.ts";
-import { Result, ok } from "../lib/result.ts";
 import { writeFileAtomic } from "../lib/writeFile.ts";
+import { Result, ok } from "../shared/result.ts";
 import { type Config } from "./config.ts";
 import { type Refusal, refuse } from "./refusal.ts";
 

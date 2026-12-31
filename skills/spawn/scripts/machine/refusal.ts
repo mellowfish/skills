@@ -1,5 +1,5 @@
-import { type ErrorIn, describerFor } from "../lib/errorTable.ts";
-import { type Err, err } from "../lib/result.ts";
+import { type ErrorIn, describerFor } from "../shared/errorTable.ts";
+import { type Err, err } from "../shared/result.ts";
 import { PRIMARY_PREFIX, WORKTREE_PREFIX } from "./names.ts";
 
 const USABLE_NAME = `letters, digits, - and _ after ${PRIMARY_PREFIX}-`;

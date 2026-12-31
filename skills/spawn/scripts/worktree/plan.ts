@@ -2,13 +2,13 @@ import { existsSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { gitConfig, gitSucceeds, hasBranch, originHas, shortSha } from "../lib/git.ts";
 import { isFile, samePath } from "../lib/paths.ts";
-import { type Result, ok, safeTry } from "../lib/result.ts";
 import { type AccountChoice, resolveAccount } from "../machine/accounts.ts";
 import { type Context } from "../machine/context.ts";
 import { isUsableName, worktreeSessionFor } from "../machine/names.ts";
 import { type Refusal, refuse } from "../machine/refusal.ts";
 import { launchArgv } from "../machine/sessionProcess.ts";
 import { hasSession, sessionPath } from "../machine/tmux.ts";
+import { type Result, ok, safeTry } from "../shared/result.ts";
 import { labelForWorktree, repoShortName, sanitizeLabel, timestampLabel } from "./labels.ts";
 import { resolveWorktreeRepo } from "./select.ts";
 import {

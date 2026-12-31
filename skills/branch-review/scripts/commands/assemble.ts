@@ -9,13 +9,13 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { type Refusal, refuse } from "../lib/refusal.ts";
-import { type Result, ok, safeTry } from "../lib/result.ts";
 import { type Deps, failureDetail } from "../lib/types.ts";
 import { nonEmptyLines } from "../lib/util.ts";
 import { type Area, parseAreas, validateAreas } from "../run/areas.ts";
 import { type Manifest, field, latestStates, openRun } from "../run/manifest.ts";
 import { type ReviewFacts, diffFile, renderPrompt } from "../run/prompt.ts";
 import { type RepoRequest, factsFile, parseRequests } from "../run/requests.ts";
+import { type Result, ok, safeTry } from "../shared/result.ts";
 
 const FILES_PER_DIFF_CALL = 500;
 

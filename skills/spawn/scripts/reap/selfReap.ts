@@ -1,12 +1,12 @@
 import { appendFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { type Result, ok, safeTry } from "../lib/result.ts";
 import { type Context } from "../machine/context.ts";
 import { detach } from "../machine/detach.ts";
 import { isWorktreeSession, sanitize } from "../machine/names.ts";
 import { type Refusal, describeRefusal, refuse } from "../machine/refusal.ts";
 import { info, skip } from "../machine/report.ts";
 import { hasSession, ownSessionOf, panePid, sessionPath, tmuxWhy } from "../machine/tmux.ts";
+import { type Result, ok, safeTry } from "../shared/result.ts";
 import { type BranchChoice, reapWorktree } from "./reap.ts";
 import { type Doomed, checkSelf } from "./selfReapCheck.ts";
 import { type Job, jobAnswer, writeJob } from "./selfReapJob.ts";

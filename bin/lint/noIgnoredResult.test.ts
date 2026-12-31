@@ -21,8 +21,8 @@ const tester = new RuleTester({
 });
 
 const DECLARATIONS = `
-  import { ok } from "./skills/spawn/scripts/lib/result";
-  import type { Result } from "./skills/spawn/scripts/lib/result";
+  import { ok } from "./lib/skill-safe/result";
+  import type { Result } from "./lib/skill-safe/result";
   declare function remove(name: string): Result<number, string>;
   declare function log(text: string): void;
   declare function each(options: { onName: (name: string) => void }): void;

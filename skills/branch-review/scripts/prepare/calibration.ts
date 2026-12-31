@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Checkout, fileAt, resolves } from "../lib/git.ts";
 import { type Refusal, refuse } from "../lib/refusal.ts";
-import { type Result, ok } from "../lib/result.ts";
+import { type Result, ok } from "../shared/result.ts";
 
 const CALIBRATION_FILE = ".ai/review-calibration.md";
 

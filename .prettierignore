@@ -8,3 +8,6 @@
 
 node_modules/
 coverage/
+
+# Copies that `npm run sync` writes, byte for byte, from `lib/skill-safe/`.
+skills/*/scripts/shared/

@@ -1,10 +1,10 @@
 import { lstatSync, mkdirSync, readlinkSync, symlinkSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expandPath, isExecutable, isFile, realPath, tilde } from "../lib/paths.ts";
-import { type Result, ok } from "../lib/result.ts";
 import { type Config } from "../machine/config.ts";
 import { type Io } from "../machine/context.ts";
 import { type Refusal, refuse } from "../machine/refusal.ts";
+import { type Result, ok } from "../shared/result.ts";
 
 const pathDirs = (config: Config) => (config.env.PATH ?? "").split(":").filter(Boolean);
 

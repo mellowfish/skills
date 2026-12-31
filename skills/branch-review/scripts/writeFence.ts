@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fromThrowable } from "./lib/result.ts";
 import { ARMED, type Denial, describeDenial, judge } from "./run/fence.ts";
+import { fromThrowable } from "./shared/result.ts";
 
 const ALLOW = 0;
 const BLOCK = 2;

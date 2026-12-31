@@ -182,13 +182,14 @@ Taking Linux on needs a trial there with liveness and the version reading correc
 
 ## The `Result` module
 
-[`scripts/lib/result.ts`](scripts/lib/result.ts) is the synchronous part of [neverthrow](https://github.com/supermacro/neverthrow) 8.2.0's interface: the same names, signatures and behaviour, so anyone who knows the package can already use it.
+[`scripts/shared/result.ts`](scripts/shared/result.ts) is the synchronous part of [neverthrow](https://github.com/supermacro/neverthrow) 8.2.0's interface: the same names, signatures and behaviour, so anyone who knows the package can already use it.
 
 - **It is a copy because an installed skill has no `node_modules`**, and most of the package is for async code these scripts don't have.
 - **Left out:** everything async, `andTee`, `orTee`, `andThrough`, `combineWithAllErrors`, `safeUnwrap`, the `_unsafeUnwrap` pair, and `Result.fromThrowable`, which is exported on its own.
 - **A method neverthrow has is added under its name when it is needed; one it doesn't have is never added.**
-- **The same file sits in `branch-review`, `planning` and `spawn`**, since a skill folder can be copied on its own.
-  Change all three together: the repo's tests fail when they differ, or when a signature stops matching neverthrow's.
+- **Never edit it here.** Everything in [`scripts/shared/`](scripts/shared) is a copy, since a skill folder can be copied on its own.
+  The original is in [`lib/skill-safe/`](../../lib/skill-safe), [`shared.json`](shared.json) lists what this skill takes, and `npm run sync` in the repo writes the copies.
+  The tests beside the original fail when a signature stops matching neverthrow's.
 
 Its types are adapted from neverthrow's, so that package's notice travels with it:
 

@@ -1,6 +1,5 @@
 import { worktreesOf } from "../lib/git.ts";
 import { isDir, tilde } from "../lib/paths.ts";
-import { Result, ok } from "../lib/result.ts";
 import { type Context } from "../machine/context.ts";
 import { dirFlag, nameFor } from "../machine/folders.ts";
 import { isPrimarySession } from "../machine/names.ts";
@@ -28,6 +27,7 @@ import {
   stopSession,
 } from "../machine/sessionProcess.ts";
 import { tmuxWhy } from "../machine/tmux.ts";
+import { Result, ok } from "../shared/result.ts";
 import { type PrimaryLaunch, primaryAccountChoice, primaryLine, sharedCheckout } from "./start.ts";
 import { type Named, type Target } from "./targets.ts";
 

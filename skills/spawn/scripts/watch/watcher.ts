@@ -1,5 +1,4 @@
 import { type RemoteState } from "../harness/index.ts";
-import { type Result, ok } from "../lib/result.ts";
 import { type Context, type Io } from "../machine/context.ts";
 import { type Refusal, describeRefusal } from "../machine/refusal.ts";
 import { Registry } from "../machine/registry.ts";
@@ -7,6 +6,7 @@ import { type Launch, checkLaunches } from "../machine/report.ts";
 import { killCheck, killSession, launch } from "../machine/sessionProcess.ts";
 import { hasSession, panePid, tmuxWhy } from "../machine/tmux.ts";
 import { type Clock } from "../reap/selfReap.ts";
+import { type Result, ok } from "../shared/result.ts";
 import { outcomeOf } from "./watch.ts";
 import { type Watch, readWatch, writeWatch } from "./watchFile.ts";
 

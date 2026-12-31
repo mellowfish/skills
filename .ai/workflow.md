@@ -4,16 +4,17 @@ How to run this repo's checks and how work lands.
 
 ## Checks
 
-`npm run validate` is the full gate: it formats, then lints, checks links, human docs' links and the marketplace, typechecks and tests.
+`npm run validate` is the full gate: it formats, syncs the shared files, then lints, checks links, human docs' links and the marketplace, typechecks and tests.
 
 | Command                    | What                                                                                                                                                                                                         |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `npm run format`           | Prettier on TypeScript, then textlint and remark on markdown; fixes in place                                                                                                                                 |
+| `npm run sync`             | Rewrites every skill's `scripts/shared/` from `lib/skill-safe/` and says what it fixed; `sync:check` changes nothing and names each copy that is missing, different or left over                             |
 | `npm run lint`             | ESLint over the repo (`lint:fix` to apply fixes)                                                                                                                                                             |
 | `npm run lint:links`       | Every relative `.md` link and `@`-import under `.ai/`, `planning/` and `skills/` resolves                                                                                                                    |
 | `npm run lint:doc-links`   | Every human doc links a neighbouring file or folder on first mention, and none links agent context; see `human-docs.md`                                                                                      |
 | `npm run lint:marketplace` | Marketplace `skills` and `agents` paths and the `skills/` folders agree, each `SKILL.md`'s and agent file's `name` matches its file and has no value YAML would cut short, and every hook script path exists |
-| `npm run typecheck`        | `tsc --noEmit`, once for the repo and once for `skills/` under its stricter config                                                                                                                           |
+| `npm run typecheck`        | `tsc --noEmit`, once for the repo, and once each for `skills/` and `lib/skill-safe/` under the stricter config                                                                                               |
 | `npm test`                 | Vitest                                                                                                                                                                                                       |
 
 - Run `format`, never `format:check`; the check variants exist for CI.
@@ -26,10 +27,11 @@ How to run this repo's checks and how work lands.
 - `lint:links` skips fenced code, a link inside a code span, URLs, root-relative paths, and any `local/` or `node_modules/` folder.
 - `lint:marketplace` exists because `claude plugin validate` does not read the entries' paths.
   It also refuses an agent listed by two plugins: the second listing runs it under that plugin's name, which a hook keyed on the first doesn't cover.
+- Prettier skips `scripts/shared/`, so a copy stays byte for byte what the sync wrote; it formats the originals, which is why `sync` runs after `format`.
 - `format:md:check` compares the repo with a formatted mirror, since `remark --output` has no check mode and `--frail` only reports warnings.
   Formatting in place and asking git what changed would rewrite the working tree, and couldn't tell drift from edits in progress.
   The mirror sits under `node_modules/` so remark finds its plugins.
-- A check exits 1 for problems it found and 2 when it could not do its job, such as bad arguments or a marketplace file it can't read.
+- A check exits 1 for problems it found and 2 when it could not do its job, such as bad arguments, or a marketplace file or `shared.json` it can't read.
 
 ## Pushing is publishing
 

@@ -8,7 +8,6 @@ import {
   shortSha,
 } from "../lib/git.ts";
 import { resolvedPath, samePath } from "../lib/paths.ts";
-import { type Result } from "../lib/result.ts";
 import { type AccountChoice } from "../machine/accounts.ts";
 import { type Context } from "../machine/context.ts";
 import { nameFor } from "../machine/folders.ts";
@@ -27,6 +26,7 @@ import {
 } from "../machine/tmux.ts";
 import { primaryAccountChoice } from "../primary/start.ts";
 import { type Target } from "../primary/targets.ts";
+import { type Result } from "../shared/result.ts";
 import { worktreeAccount } from "../worktree/account.ts";
 import { labelForWorktree } from "../worktree/labels.ts";
 

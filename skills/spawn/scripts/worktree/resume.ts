@@ -7,7 +7,6 @@ import {
   shortSha,
 } from "../lib/git.ts";
 import { resolvedPath } from "../lib/paths.ts";
-import { type Result, ok } from "../lib/result.ts";
 import { type AccountChoice } from "../machine/accounts.ts";
 import { type Context } from "../machine/context.ts";
 import { isUsableName, worktreeSessionFor } from "../machine/names.ts";
@@ -39,6 +38,7 @@ import {
   tmuxWhy,
   worktreeSessions,
 } from "../machine/tmux.ts";
+import { type Result, ok } from "../shared/result.ts";
 import { rememberAccount, worktreeAccount } from "./account.ts";
 import { hookPlan, runWorktreeCreated } from "./hook.ts";
 import { labelForWorktree, sanitizeLabel } from "./labels.ts";

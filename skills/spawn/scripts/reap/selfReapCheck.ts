@@ -1,8 +1,8 @@
 import { branchAt, branchTip, isGit, isLinkedWorktree, repoOfWorktree } from "../lib/git.ts";
-import { type Result, ok, safeTry } from "../lib/result.ts";
 import { type Context } from "../machine/context.ts";
 import { type Refusal, describeRefusal, refuse } from "../machine/refusal.ts";
 import { panePid } from "../machine/tmux.ts";
+import { type Result, ok, safeTry } from "../shared/result.ts";
 import {
   branchVerdict,
   branchWhereabouts,

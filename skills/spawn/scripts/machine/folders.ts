@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import { isMainCheckout } from "../lib/git.ts";
 import { expandPath, isDir, resolvedPath, samePath, tilde, uniqueByPath } from "../lib/paths.ts";
-import { type Result, ok } from "../lib/result.ts";
+import { type Result, ok } from "../shared/result.ts";
 import { type Places } from "./context.ts";
 import { PRIMARY_PREFIX } from "./names.ts";
 import { type Refusal, refuse } from "./refusal.ts";

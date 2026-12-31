@@ -1,9 +1,9 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isFile, namesIn, readText, realPath } from "../lib/paths.ts";
-import { fromThrowable } from "../lib/result.ts";
 import { decodeJson, isRecord, isString } from "../lib/shape.ts";
 import { type Accounts, accountDir } from "../machine/accounts.ts";
+import { fromThrowable } from "../shared/result.ts";
 
 export type TranscriptRecord = Record<string, unknown>;
 

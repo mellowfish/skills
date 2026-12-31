@@ -1,9 +1,9 @@
-import { type Result } from "../lib/result.ts";
 import { type Context } from "../machine/context.ts";
 import { type Refusal, refuse } from "../machine/refusal.ts";
 import { PASSES } from "../machine/report.ts";
 import { planStart } from "../primary/start.ts";
 import { startTargets } from "../primary/targets.ts";
+import { type Result } from "../shared/result.ts";
 import { startWorktree } from "../worktree/start.ts";
 import { type Flags } from "./args.ts";
 import { type START, isWorktreeStart } from "./flags.ts";

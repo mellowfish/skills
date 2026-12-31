@@ -1,4 +1,4 @@
-import { type Result, err, fromThrowable, ok } from "./result.ts";
+import { type Result, err, fromThrowable, ok } from "../shared/result.ts";
 
 type Check<Value> = (value: unknown) => value is Value;
 

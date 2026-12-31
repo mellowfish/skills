@@ -1,3 +1,5 @@
+// A copy of `lib/skill-safe/errorTable.ts`: edit that, then run `npm run sync`.
+
 type Messages = Record<string, (details: never) => string>;
 
 type DetailsOf<T> = T extends (details: infer Details) => string ? Details : never;

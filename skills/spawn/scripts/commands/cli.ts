@@ -1,11 +1,11 @@
 import { type Exec, realExec } from "../lib/exec.ts";
-import { type Result, ok } from "../lib/result.ts";
 import { type Config, loadConfig } from "../machine/config.ts";
 import { type Context, type Io, openContext } from "../machine/context.ts";
 import { type Refusal, describeRefusal, refuse } from "../machine/refusal.ts";
 import { pause } from "../machine/report.ts";
 import { type Clock, REAPER_VERB } from "../reap/selfReap.ts";
 import { selfReaper } from "../reap/selfReaper.ts";
+import { type Result, ok } from "../shared/result.ts";
 import { WATCHER_VERB, reportWatch } from "../watch/watch.ts";
 import { watcher } from "../watch/watcher.ts";
 import { type Parsed, type Spec, parseArgs } from "./args.ts";

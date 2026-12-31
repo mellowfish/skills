@@ -1,13 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type ErrorIn, describerFor } from "../lib/errorTable.ts";
 import { type Refusal, refuse } from "../lib/refusal.ts";
-import { type Result, err, ok } from "../lib/result.ts";
 import { type Deps, type ExecResult, failureDetail } from "../lib/types.ts";
 import { fenced } from "../lib/util.ts";
 import { resolveRun } from "../run/manifest.ts";
 import { type RepoRequest, factsName, parseRequests } from "../run/requests.ts";
+import { type ErrorIn, describerFor } from "../shared/errorTable.ts";
+import { type Result, err, ok } from "../shared/result.ts";
 
 const MAX_LINES_PER_ITEM = 400;
 const GREP_FOUND_NOTHING = 1;

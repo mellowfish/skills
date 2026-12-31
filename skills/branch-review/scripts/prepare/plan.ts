@@ -1,9 +1,9 @@
 import { type Checkout, filesAt, git, openCheckout, tryGit } from "../lib/git.ts";
 import { type PendingReview, pendingReview } from "../lib/github.ts";
 import { type Refusal, refuse } from "../lib/refusal.ts";
-import { type Result, ok, safeTry } from "../lib/result.ts";
 import { type Deps } from "../lib/types.ts";
 import { nonEmptyLines, ticketFromBranch } from "../lib/util.ts";
+import { type Result, ok, safeTry } from "../shared/result.ts";
 import { type Brief, readBrief } from "./brief.ts";
 import { readCalibration } from "./calibration.ts";
 import { isExcluded } from "./exclusions.ts";

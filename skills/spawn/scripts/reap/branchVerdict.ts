@@ -10,9 +10,9 @@ import {
   originHas,
   shortSha,
 } from "../lib/git.ts";
-import { type Result, ok, safeTry } from "../lib/result.ts";
 import { type Context } from "../machine/context.ts";
 import { type Refusal, refuse } from "../machine/refusal.ts";
+import { type Result, ok, safeTry } from "../shared/result.ts";
 
 interface Branch {
   context: Context;

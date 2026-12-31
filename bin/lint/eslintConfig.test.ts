@@ -11,7 +11,7 @@ const eslint = new ESLint({
           allowDefaultProject: [
             "*.ts",
             "skills/example/scripts/*.ts",
-            "skills/example/scripts/lib/*.ts",
+            "skills/example/scripts/shared/*.ts",
           ],
           maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 20,
         },
@@ -155,7 +155,7 @@ describe("file names", () => {
 describe("results", () => {
   it("refuse one that is dropped", async () => {
     const code = `
-      import { ok } from "../../spawn/scripts/lib/result.ts";
+      import { ok } from "../../../lib/skill-safe/result.ts";
       ok(1);
     `;
     expect(await brokenRules({ code })).toEqual(["local/no-ignored-result"]);
@@ -170,8 +170,8 @@ describe("parameters", () => {
   });
 
   it("allow one in `result.ts`, which copies neverthrow's signatures", async () => {
-    expect(await brokenRules({ code, filePath: "skills/example/scripts/lib/result.ts" })).toEqual(
-      []
-    );
+    expect(
+      await brokenRules({ code, filePath: "skills/example/scripts/shared/result.ts" })
+    ).toEqual([]);
   });
 });

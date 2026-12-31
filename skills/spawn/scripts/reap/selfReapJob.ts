@@ -1,6 +1,5 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { type Result, ok } from "../lib/result.ts";
 import {
   decodeJson,
   hasShape,
@@ -13,6 +12,7 @@ import {
 } from "../lib/shape.ts";
 import { writeFileAtomic } from "../lib/writeFile.ts";
 import { type Refusal, refuse } from "../machine/refusal.ts";
+import { type Result, ok } from "../shared/result.ts";
 import { BRANCH_CHOICES, type BranchChoice } from "./reap.ts";
 
 const VERSION = 2;

@@ -1,10 +1,10 @@
-import { type Result, ok, safeTry } from "../lib/result.ts";
 import { type Context } from "../machine/context.ts";
 import { isUsablePrimaryName, isWorktreeSession, primarySession } from "../machine/names.ts";
 import { type Refusal, refuse } from "../machine/refusal.ts";
 import { info } from "../machine/report.ts";
 import { isFolder } from "../machine/roots.ts";
 import { hasSession, sessionPath, tmuxWhy } from "../machine/tmux.ts";
+import { type Result, ok, safeTry } from "../shared/result.ts";
 
 interface Names {
   from: string;

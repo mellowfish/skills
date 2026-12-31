@@ -1,5 +1,5 @@
 import { type Exec } from "../lib/exec.ts";
-import { type Result, ok, safeTry } from "../lib/result.ts";
+import { type Result, ok, safeTry } from "../shared/result.ts";
 import { type Accounts, loadAccounts } from "./accounts.ts";
 import { type Config } from "./config.ts";
 import { type Refusal, refuse } from "./refusal.ts";

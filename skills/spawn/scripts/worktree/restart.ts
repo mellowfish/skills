@@ -1,6 +1,5 @@
 import { branchAt, isGit, repoOfWorktree } from "../lib/git.ts";
 import { isDir } from "../lib/paths.ts";
-import { type Result, ok, safeTry } from "../lib/result.ts";
 import { type AccountChoice, resolveAccount } from "../machine/accounts.ts";
 import { type Context } from "../machine/context.ts";
 import { assertWorktreeSession, labelOf } from "../machine/names.ts";
@@ -28,6 +27,7 @@ import {
 } from "../machine/sessionProcess.ts";
 import { hasSession, panePid, sessionPath, tmuxWhy } from "../machine/tmux.ts";
 import { type RestartOptions } from "../primary/restart.ts";
+import { type Result, ok, safeTry } from "../shared/result.ts";
 import { rememberAccount, worktreeAccount } from "./account.ts";
 import { hookPlan, runWorktreeCreated } from "./hook.ts";
 

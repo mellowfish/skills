@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Refusal, refuse } from "../lib/refusal.ts";
-import { type Result, ok } from "../lib/result.ts";
+import { type Result, ok } from "../shared/result.ts";
 
 export const STAGES_BEFORE_REVIEW = ["prepare", "fence", "context", "fetch", "assemble"] as const;
 export const FIXED_STAGES = [...STAGES_BEFORE_REVIEW, "merge", "fold"] as const;

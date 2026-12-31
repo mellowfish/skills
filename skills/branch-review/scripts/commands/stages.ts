@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Refusal, refuse } from "../lib/refusal.ts";
-import { type Result, ok, safeTry } from "../lib/result.ts";
 import { type Deps } from "../lib/types.ts";
 import { clockTime } from "../lib/util.ts";
 import { parseAreas } from "../run/areas.ts";
@@ -17,6 +16,7 @@ import {
   openRun,
   writeManifest,
 } from "../run/manifest.ts";
+import { type Result, ok, safeTry } from "../shared/result.ts";
 
 const STAGE = new RegExp(
   `^(?:${FIXED_STAGES.join("|")}|review:[A-Za-z0-9-]+|sweep:[A-Za-z0-9-]+)$`

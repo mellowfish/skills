@@ -1,10 +1,10 @@
-import { type Result, ok, safeTry } from "../lib/result.ts";
 import { type Context } from "../machine/context.ts";
 import { type Refusal, refuse } from "../machine/refusal.ts";
 import { PASSES, type Planned, info } from "../machine/report.ts";
 import { planStart } from "../primary/start.ts";
 import { type Target, rosterTargets, startTargets } from "../primary/targets.ts";
 import { type Clock } from "../reap/selfReap.ts";
+import { type Result, ok, safeTry } from "../shared/result.ts";
 import { planResume } from "../worktree/resume.ts";
 import { selectWorktrees } from "../worktree/select.ts";
 import { type Flags } from "./args.ts";

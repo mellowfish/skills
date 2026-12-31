@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { Result, err, ok } from "./result.ts";
+import { Result, err, ok } from "./shared/result.ts";
 
 const STATUSES = ["todo", "in flight", "done"] as const;
 export type Status = (typeof STATUSES)[number];

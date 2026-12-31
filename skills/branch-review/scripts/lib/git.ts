@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
+import { type Result, ok } from "../shared/result.ts";
 import { type Refusal, refuse } from "./refusal.ts";
-import { type Result, ok } from "./result.ts";
 import { type Deps, type ExecResult, failureDetail } from "./types.ts";
 
 export interface Checkout {

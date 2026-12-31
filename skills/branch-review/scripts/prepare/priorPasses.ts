@@ -1,8 +1,8 @@
 import { posix } from "node:path";
 import { type Checkout, fileAt, filesAt, git, tryGit } from "../lib/git.ts";
 import { type Refusal } from "../lib/refusal.ts";
-import { Result, ok, safeTry } from "../lib/result.ts";
 import { shortSha } from "../lib/util.ts";
+import { Result, ok, safeTry } from "../shared/result.ts";
 import { isFindingsFileFor } from "./planning.ts";
 import { type Target } from "./target.ts";
 

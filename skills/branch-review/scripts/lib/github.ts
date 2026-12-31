@@ -1,6 +1,6 @@
+import { type Result, fromThrowable, ok, safeTry } from "../shared/result.ts";
 import { type Checkout } from "./git.ts";
 import { type Refusal, refuse } from "./refusal.ts";
-import { type Result, fromThrowable, ok, safeTry } from "./result.ts";
 import { failureDetail } from "./types.ts";
 
 export interface PullRequest {
