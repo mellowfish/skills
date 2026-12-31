@@ -123,3 +123,9 @@ Choices made while building, open to revisiting at review.
 - **Prettier skips the copies**, so nothing but the sync decides what they hold.
 - **`lib/skill-safe/` has a `tsconfig.json` of its own**, extending the skills' one, because ESLint looks for the nearest config to each file.
 - **`bin/lib/json.ts` holds the JSON reading** the marketplace check had and the sync needs too.
+
+## CI
+
+- **The checks that never write are one script, `checks`**, which `validate` and `validate:check` share, so a new check cannot reach one and miss the other.
+- **The oldest supported Node gets only the skills' tests**, since `bin/` and the dev tooling need the newer one.
+- **Checked in Linux containers**, from a clean clone and as an ordinary user: both jobs passed, and `validate:check` failed on an edited copy and on an unformatted file.
